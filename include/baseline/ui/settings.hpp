@@ -20,7 +20,7 @@ namespace baseline::ui {
 using Json=nlohmann::json;
 struct Settings {
     bool vsync=true, boxes=true, labels=true, fullscreen=false;
-    bool filled=false,health_bars=true,corner_boxes=true,evolved=false;
+    bool filled=false,health_bars=true,corner_boxes=true,evolved=false,skeletons=true;
     float box_thickness=2.f;
     int fps_limit=120, stale_ms=500;
     float font_px=18.f;
@@ -45,7 +45,7 @@ inline Json encode(const Settings& s) {
     return {{"schema_version",1},{"vsync",s.vsync},{"fps_limit",s.fps_limit},{"stale_ms",s.stale_ms},
       {"font_px",s.font_px},{"boxes",s.boxes},{"labels",s.labels},{"fullscreen",s.fullscreen},
       {"box_color",s.box_color},{"text_color",s.text_color},{"monitor_device",s.monitor_device},
-      {"visuals",{{"filled",s.filled},{"health_bars",s.health_bars},{"corner_boxes",s.corner_boxes},{"evolved",s.evolved},{"box_thickness",s.box_thickness}}},
+      {"visuals",{{"skeletons",s.skeletons},{"filled",s.filled},{"health_bars",s.health_bars},{"corner_boxes",s.corner_boxes},{"evolved",s.evolved},{"box_thickness",s.box_thickness}}},
       {"keys",{{"menu",s.menu_key},{"fullscreen",s.fullscreen_key},{"esp",s.esp_key}}}};
 }
 inline Settings decode(const Json& j) {
@@ -66,7 +66,7 @@ inline Settings decode(const Json& j) {
     s.box_color=color(j.at("box_color")); s.text_color=color(j.at("text_color"));
     s.monitor_device=j.at("monitor_device").get<std::string>();
     s.menu_key=integer(j.at("keys").at("menu")); s.fullscreen_key=integer(j.at("keys").at("fullscreen")); s.esp_key=integer(j.at("keys").at("esp"));
-    if(j.contains("visuals")){const auto& v=j.at("visuals");s.filled=v.at("filled").get<bool>();s.health_bars=v.at("health_bars").get<bool>();s.corner_boxes=v.at("corner_boxes").get<bool>();s.evolved=v.at("evolved").get<bool>();s.box_thickness=v.at("box_thickness").get<float>();}
+    if(j.contains("visuals")){const auto& v=j.at("visuals");s.skeletons=v.value("skeletons",true);s.filled=v.at("filled").get<bool>();s.health_bars=v.at("health_bars").get<bool>();s.corner_boxes=v.at("corner_boxes").get<bool>();s.evolved=v.at("evolved").get<bool>();s.box_thickness=v.at("box_thickness").get<float>();}
     validate(s); return s; // caller applies only after the entire document validates.
 }
 inline bool valid_name(const std::string& name) {

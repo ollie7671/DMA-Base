@@ -125,3 +125,24 @@ CONTROLLED-DMA-TEST.md. Keep acquisition view distinct from local feature fixtur
 Test target does not read other processes, use DMA or emit physical input itself.
 Remaining: user two-PC hardware verification, true skeletal data and production
 coherence. No user computer/browser was opened by the agent.
+
+
+## 0.5.4 controlled skeleton and scaling checkpoint
+
+User confirmed all 0.5.3 cross-PC controls looked correct and supplied a live report:
+119.84 draw FPS, 0.6202 ms sampled snapshot age, 4,568 updates, one scatter handle,
+zero failed ranges and full requested byte counts. This is physical validation of
+the owned three-entity test, not game offsets or 512-entity performance.
+
+New flat-records-v2 requires the explicit goji-humanoid14-world-f64-v1 contract.
+GojiTest generates offsetof/sizeof-derived metadata, supports 0/1/3/32/128/512
+entities and independent B arm animation/P motion. Bones are published as world
+vectors and decoded into immutable snapshots in the existing contiguous batch.
+Renderer draws the supplied bones; replay preserves them and caps serialized data.
+Latest sample_ms, skeleton_entities, bone_points and rejected_skeletons join reports.
+Old v1 profiles and bone-free recordings remain supported. Both PCs must upgrade
+and the profile must be regenerated/copied. See CONTROLLED-DMA-TEST.md.
+
+Remaining: user hardware timing at 32/128/512 and visual bone checks; atomic
+cross-read coherence, game adapters and game skeletal transforms are not claimed.
+No user computer/browser was opened. Aim lab/device output remains separate.
