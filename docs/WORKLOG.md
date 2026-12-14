@@ -58,3 +58,8 @@ Added behavioral tests for pointer semantics, overflow, invalid/partial/non-fini
 reads, session invalidation, evidence and atomic candidate storage, recording
 limits, malformed imports, playback timing and stale source age. Updated docs and
 packaging. Local and CI verification results are recorded in VALIDATION.md.
+
+The first 0.4 Windows CI run (49389660965) caught an SDK macro collision in a
+test variable named `small` (the Microsoft RPC headers define that token).
+Renamed it to `empty_snapshot`; production code is unchanged. Linux CI passed
+that run. The corrected Windows run is recorded in VALIDATION.md after completion.
