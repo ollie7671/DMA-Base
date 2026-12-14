@@ -104,3 +104,14 @@ before PID lookup, even when launched from the runtime directory. Added
 console/file logging. Each attempt writes unique startup-*.txt and memprocfs-*.log
 under %TEMP%/GojiWare. Wrapper logs requested/loaded DLL paths and startup stage.
 This is a diagnostic fix, not a confirmed hardware resolution. No offsets changed.
+
+## 0.5.2 API argument correction
+
+The user's console showed only an ImGui default-font heuristic warning. Inspection
+of upstream VmmDllCore_InitializeConfig shows parsing starts at argv[0] and unknown
+arguments return FALSE. Our wrapper prepended baseline/GojiWare, causing rejection
+before -printf/device options. Removed this executable-name argument and put
+-printf/-v first. Retained memmap auto and per-attempt logs. Explicitly selected
+ImGui's bundled vector font to remove the separate initialization warning.
+Source: https://github.com/ufrisk/MemProcFS/blob/master/vmm/vmmdll_core.c
+Hardware confirmation is still required; the font issue is separate from DMA.

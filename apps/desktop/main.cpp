@@ -71,6 +71,7 @@ struct ImGuiSession {
         try {
             auto& io=ImGui::GetIO();io.ConfigFlags|=ImGuiConfigFlags_NavEnableKeyboard|ImGuiConfigFlags_DockingEnable|ImGuiConfigFlags_ViewportsEnable;
             io.ConfigDpiScaleFonts=true;io.ConfigDpiScaleViewports=true;io.IniFilename=ini;
+            io.Fonts->AddFontDefaultVector(); // Explicit choice, independent of backend startup flags.
             ImGui::StyleColorsDark();auto& style=ImGui::GetStyle();style.WindowRounding=4;style.FrameRounding=4;
             style.Colors[ImGuiCol_CheckMark]=ImVec4(.35f,.9f,.69f,1);
             style.Colors[ImGuiCol_SliderGrab]=ImVec4(.35f,.9f,.69f,1);
@@ -246,7 +247,7 @@ int main(int argc,char** argv){
                     ImGui::Text("Scatter handles opened: %llu",static_cast<unsigned long long>(snapshot->telemetry.handles_opened));
                     ImGui::Text("Scatter handles closed: %llu",static_cast<unsigned long long>(snapshot->telemetry.handles_closed));
                     if(ImGui::Button("Copy report")) {
-                        auto data=diagnostics.replay?diag::encode(diagnostics.replay->frame()):report(*snapshot);data["build"]="GojiWare 0.5.1";data["mode"]=diagnostics.replay?"replay":demo?"synthetic demo":inspection_only?"live inspection":"live";
+                        auto data=diagnostics.replay?diag::encode(diagnostics.replay->frame()):report(*snapshot);data["build"]="GojiWare 0.5.2";data["mode"]=diagnostics.replay?"replay":demo?"synthetic demo":inspection_only?"live inspection":"live";
                         data["draw_fps"]=ImGui::GetIO().Framerate;data["draw_ms"]=draw_ms;data["present_ms"]=present_ms;data["snapshot_age_ms"]=age;
                         ImGui::SetClipboardText(data.dump(2).c_str());
                     }
