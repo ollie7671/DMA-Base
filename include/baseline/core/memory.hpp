@@ -16,7 +16,7 @@ using ReadCount = unsigned long; // DWORD, including its exact pointer type.
 using ReadCount = std::uint32_t;
 #endif
 static_assert(sizeof(ReadCount) == 4);
-enum class Phase : unsigned { Discovery, Position, Details, Camera, Count };
+enum class Phase : unsigned { Discovery, Position, Details, Camera, Diagnostics, Count };
 struct Read {
     Address address{};
     std::uint32_t size{};

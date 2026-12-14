@@ -47,3 +47,18 @@ changing historical ASA offsets cannot make that layout a UE5 reader.
 The v0.1 portable core also passed ASan/UBSan with leak detection disabled in a
 ptrace environment. That earlier result does not cover the new desktop or prove
 leak freedom. v0.2 added the ABCurves loader and wrapper tests now rerun above.
+
+## 0.4 diagnostic extension
+
+Local Release configure/build and all **7/7** native tests passed, including the
+new diagnostic suite. That suite covers hex/address overflow, pointer-chain
+semantics, typed/raw reads, incomplete and non-finite values, diagnostic phase
+accounting, stale/duplicate completion rejection, candidate evidence/persistence,
+recording round trips/caps, invalid JSON/finite data, deterministic playback and
+original source-age preservation. Existing core/settings/ABCurves/MAKCU contract
+tests also passed.
+
+The 0.4 Windows x64 cross-build completed, including the live backend, desktop
+and diagnostics test EXE. No new compiler warnings were emitted in that final
+incremental build. This is not a visual or hardware test. Windows CI results for
+0.4 are recorded below when available; the earlier run above applies to 0.3.

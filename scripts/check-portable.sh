@@ -10,3 +10,6 @@ cxx=${CXX:-g++}
 
 "$cxx" -std=c++17 -Wall -Wextra -Wpedantic -pthread -Iinclude -Ivendor tests/settings_test.cpp -o build-portable/settings_tests
 ./build-portable/settings_tests
+
+"$cxx" -std=c++17 -Wall -Wextra -Wpedantic -pthread -Iinclude -Ivendor tests/diagnostics_test.cpp -o build-portable/diagnostics_tests
+./build-portable/diagnostics_tests

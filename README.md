@@ -5,7 +5,7 @@ The desktop uses DirectX 11 and Dear ImGui; its renderer consumes completed
 snapshots without issuing memory or mouse-device calls.
 
 **Windows test package: run `dma_base.exe`.** It opens a synthetic three-entity
-scene without DMA hardware. The 0.3 package contains a cross-compiled x64 EXE;
+scene without DMA hardware. The 0.4 package contains a cross-compiled x64 EXE;
 Windows graphics and physical hardware still need runtime testing.
 
 ## Included
@@ -21,6 +21,23 @@ Windows graphics and physical hardware still need runtime testing.
 - Pinned ABCurves native renderer/model, dry-run demo and transport adapter.
 - Synthetic adapter, blank game profile, historical ASA reference information,
   build workflows, task list, review notes and agent handoff.
+
+## Diagnostics added in 0.4
+
+Open **Memory inspection** or **Recording / replay** from the top menu. Inspect
+supplied addresses as numeric values/vectors/pointers; save named candidate notes
+and evidence; record bounded snapshots and inspection samples; replay them with
+pause, stepping and scrubbing while disconnected from hardware.
+
+Inspection-only live mode works before a game adapter exists:
+
+```bat
+dma_base.exe --inspect PROCESS.exe MODULE.exe C:\MemProcFS
+```
+
+See [DIAGNOSTICS.md](docs/DIAGNOSTICS.md) for the synthetic test, pointer-chain
+convention, recording limits and file locations. This is not an offset finder or
+a Marathon entity reader. The inspector adds no automatic physical input.
 
 ## Run the Windows test
 
@@ -80,6 +97,7 @@ reattachment after a process restart is not implemented.
 | `include/baseline/devices` | Abstract mouse and MAKCU integration |
 | `include/baseline/motion` | ABCurves wrapper |
 | `include/baseline/games` | Profiles and synthetic adapter |
+| `include/baseline/diagnostics` | Typed inspection, candidate files and bounded replay |
 | `include/baseline/ui` | Settings/presets and DirectX host |
 | `apps` | Desktop, probes and demos |
 | `tests`, `scripts`, `.github/workflows` | Verification and packaging |

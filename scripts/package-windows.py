@@ -14,7 +14,7 @@ if not (binaries/'dma_base.exe').is_file(): raise SystemExit('Missing dma_base.e
 revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
 with tempfile.TemporaryDirectory() as tmp:
     stage=Path(tmp)/'DMA-Base-Windows';stage.mkdir()
-    for name in ('dma_base','baseline_demo','esp_window','dma_probe','abcurves_demo','baseline_tests','settings_tests','abcurves_tests','abcurves_loader_tests','abcurves_math_tests','makcu_contract_tests'):
+    for name in ('dma_base','baseline_demo','esp_window','dma_probe','abcurves_demo','baseline_tests','settings_tests','diagnostics_tests','abcurves_tests','abcurves_loader_tests','abcurves_math_tests','makcu_contract_tests'):
         source=binaries/(name+'.exe')
         if source.exists(): shutil.copy2(source,stage/source.name)
     shutil.copytree(root/'profiles',stage/'profiles')
@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for source,name in [(root/'vendor/imgui/LICENSE.txt','ImGui.txt'),(root/'vendor/JSON-LICENSE.txt','JSON.txt'),(root/'vendor/abcurves/LICENSE','ABCurves.txt'),(root/'vendor/abcurves/DATASET_LICENSE.md','ABCurves-dataset-notice.md')]:
         if not source.is_file(): raise SystemExit(f'Missing dependency license: {source}')
         shutil.copy2(source,licenses/name)
-    (stage/'BUILD-INFO.json').write_text(json.dumps({'version':'0.3.0','source_revision':revision,'source_url':'https://github.com/ollie7671/DMA-Base','build':a.build_label,'hardware_tested':False},indent=2)+'\n')
+    (stage/'BUILD-INFO.json').write_text(json.dumps({'version':'0.4.0','source_revision':revision,'source_url':'https://github.com/ollie7671/DMA-Base','build':a.build_label,'hardware_tested':False},indent=2)+'\n')
     hashes={str(p.relative_to(stage)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(stage.rglob('*')) if p.is_file()}
     (stage/'SHA256SUMS.json').write_text(json.dumps(hashes,indent=2)+'\n')
     output.parent.mkdir(parents=True,exist_ok=True)
