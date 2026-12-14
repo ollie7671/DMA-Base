@@ -95,3 +95,12 @@ The code commit is 12ab4a530c01e5f91484e66f4d0407c24dcc5418; final changes after
 that commit are documentation only. Packaged GojiWare-Windows-v0.5.zip with CRC,
 file-hash, PE-signature and source-revision checks. UI concept image is illustrative,
 not a screenshot or evidence of a Windows graphics test.
+
+## 0.5.1 initialization diagnostics
+
+User confirmed standalone MemProcFS can enumerate Marathon but GojiWare fails
+before PID lookup, even when launched from the runtime directory. Added
+-memmap auto to match the successful standalone command and enabled SDK
+console/file logging. Each attempt writes unique startup-*.txt and memprocfs-*.log
+under %TEMP%/GojiWare. Wrapper logs requested/loaded DLL paths and startup stage.
+This is a diagnostic fix, not a confirmed hardware resolution. No offsets changed.
