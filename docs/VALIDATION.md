@@ -1,0 +1,42 @@
+# Verification record — 0.3.0
+
+Date: 2026-12-14. Build host: Linux. Windows target: x86_64.
+
+## Passed
+
+- `scripts/check-portable.sh`: scatter lifecycle, failure handling, bounds,
+  profile parsing, projection, snapshots, dry-run input and settings persistence.
+- `scripts/check-abcurves.sh`: pinned-file hashes, native C loader/math tests,
+  ownership/history/cancellation/Q16/transport tests and synthetic demo.
+- CMake Release configure/build with GCC 14.2, ABCurves enabled, and MAKCU
+  contract-test header: **6/6 CTest tests passed** (settings, core, ABCurves bridge,
+  upstream loader/math, MAKCU contract).
+- Windows CMake cross-build with official LLVM MinGW 20261202 / Clang 23.1.7:
+  `dma_base`, `esp_window`, `dma_probe`, portable demos and test EXEs.
+  ABCurves and MemProcFS compile options enabled. Official header revisions:
+  MemProcFS `4ab7925a6afea1d269f472f615a2014efadc16ad`,
+  LeechCore `23f1919853d4e365e6873576e0f58176c84f81a4`.
+- `dma_base.exe` inspected as PE32+ Windows x64. Imports are Windows system/UCRT
+  DLLs; C++ runtime is statically linked in the cross-built package.
+
+Native tests run on Linux. Windows test EXEs were built, not executed here.
+Upstream GCC C99 array-qualifier warnings remain unchanged. CMake uses MSVC
+through the supplied Windows workflow, whose actual run status must be checked
+on GitHub; merely adding the workflow is not a test pass.
+
+## Not verified
+
+- Windows visual behavior, GPU support, mixed DPI, 120 Hz performance or fuser.
+- Installed MemProcFS DLL compatibility, real DMA timing and process restarts.
+- MAKCU hardware, COM/firmware, delivered motion or real 1 kHz output.
+- A live game adapter, current offsets, UE5 enumeration or bone targeting.
+
+The delivered Windows executable is a test build. Its default scene is synthetic.
+The live path needs compatible runtime DLLs and a validated flat-record profile;
+changing historical ASA offsets cannot make that layout a UE5 reader.
+
+## Earlier verification
+
+The v0.1 portable core also passed ASan/UBSan with leak detection disabled in a
+ptrace environment. That earlier result does not cover the new desktop or prove
+leak freedom. v0.2 added the ABCurves loader and wrapper tests now rerun above.

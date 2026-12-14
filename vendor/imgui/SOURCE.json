@@ -1,0 +1,22 @@
+{
+  "repository": "https://github.com/ocornut/imgui",
+  "branch": "docking",
+  "commit": "8e37352da450748cb038ea9f80b5d320be070ac2",
+  "files": {
+    "LICENSE.txt": "173506a2d6f7fb67990d257fb2507f188690eca39060c39469ae7bef43aae2a3",
+    "backends/imgui_impl_dx11.cpp": "98fb39cd55ed45b20ac13588d983322d455a41f1338bb2e2d185193c60a1742e",
+    "backends/imgui_impl_dx11.h": "2c304759b10a30952684fb1e5cb3ad7e1a71065c0b2466b23beb95d8b045d44d",
+    "backends/imgui_impl_win32.cpp": "6c3acd7a0b9b00eb3f37539f029aecc96e38b09788b05a261205dbaa126f2881",
+    "backends/imgui_impl_win32.h": "f214707a01a86daf98b28c65a2c9b4be8b64327d70b14cae9e812ef17cfc4054",
+    "imconfig.h": "74634a2b2ac59b84436b1817c9846ba05541c97f4432ab2d0026f903ef078e47",
+    "imgui.cpp": "583154d0850a847b32ae7dd09d5bad3fb4856a39e1beb60f90dfd7d2431e9bcc",
+    "imgui.h": "8f84af885908e30123574fc226fc1ef9b41f734b51f621a04772ec8189b99043",
+    "imgui_draw.cpp": "450f1a8412aeffd84ccbe4a3af330cd59874fea204139aa797d49d1d9b49afe7",
+    "imgui_internal.h": "26895e4eca914382ca18098c0bf3a00c0bfd5dc8c32cf2bc3173dfbbac5da348",
+    "imgui_tables.cpp": "83c0461543e93783493e30972b4922abfd22b2b93535cd3979190a50e92d6078",
+    "imgui_widgets.cpp": "2fc6bb8a5dbff721050266943fd37bf06f1ef352a7d3f46108c5c5f8f479db8d",
+    "imstb_rectpack.h": "c2fd035bb5579aaaaf8481501ade939020234426474717c02841729b43fa88ff",
+    "imstb_textedit.h": "1596ceb3f28e83dbfe690e4bf525e2a77abde8002fae2eb15508c37a8583fca7",
+    "imstb_truetype.h": "e5d9abe6e4b99ac827d4830330014d766d0cdd85c5b206284a9920ebe7132f8f"
+  }
+}

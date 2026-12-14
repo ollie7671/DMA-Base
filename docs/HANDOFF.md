@@ -1,0 +1,50 @@
+# Agent handoff — DMA Base 0.3
+
+Repository: https://github.com/ollie7671/DMA-Base (private).
+User wanted a clean reusable baseline, MAKCU/ESP and ABCurves components,
+CyNickal-inspired UI/config improvements, Windows binaries and GitHub tracking.
+Preserve the older DMA-Baseline and historical ASA project separately.
+
+## Current implementation
+
+Read README for module layout. `apps/desktop/main.cpp` is the new DX11/ImGui
+entry point. Its acquisition worker uses `Backend`, `FlatRecordAdapter`, and
+`Mailbox`; the render thread only reads completed snapshots. Demo defaults to
+three synthetic entities. Live mode is optional at build time and needs a valid
+profile/runtime. Connect/disconnect creates/destroys the acquisition backend.
+
+The desktop owns named settings via `ui/settings.hpp`, validated before applying.
+The config directory is LocalAppData/DMA-Base. `ui/dx11_host.hpp` owns checked
+DX11 resources and Win32 monitor placement. Controls include font size, colors,
+three local hotkeys, main-window VSync and an unsynchronized frame cap.
+ImGui docking/viewports are enabled. `Copy report` exports acquisition totals
+plus observed frame/snapshot timing; counters are cumulative per backend.
+
+Existing MAKCU wrapper and pinned ABCurves integration were retained. They do
+not supply target selection, bone transforms, physical history or an aim loop.
+`docs/reviews/CYNICKAL.md` records exactly what was reviewed and why.
+
+## Verification and limits
+
+See VALIDATION.md. Six native Linux tests passed, and x64 Windows targets
+cross-compiled with LLVM MinGW, including the live MemProcFS adapter. Windows
+native runtime/graphics, DLL compatibility, actual DMA and MAKCU are untested.
+Do not turn a successful compile or synthetic timing into a hardware claim.
+No current ASA/dumpspace offset comparison was performed in this baseline turn.
+The historical values remain reference data, not a runnable UE5 adapter.
+
+## Continue
+
+1. Inspect repository HEAD and outstanding GitHub issues; preserve user changes.
+2. Run/inspect Windows workflow if available. Fix actual compiler failures before
+   treating CI as passed; don't rerun tests just to fill time.
+3. Ask for user Copy Report plus display/DPI observations from the Windows demo.
+4. For live work, obtain exact installed SDK/runtime versions and current dump.
+   Match the target's layout before writing an adapter.
+5. Record changes, commands, result limits and remaining work in WORKLOG and the
+   matching GitHub issue. Update this handoff after each substantive change.
+
+The original local history starts with the v0.2 import (`e229a6e`) and folder
+reorganization (`946f0db`). A source checkpoint bundle preserves local history;
+connector publication may have separate GitHub commit IDs. Never assume IDs
+match without checking. The archive metadata identifies its source revision.

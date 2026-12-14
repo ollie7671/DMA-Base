@@ -1,0 +1,45 @@
+#pragma once
+#include "baseline/core/memory.hpp"
+#include <atomic>
+#include <cmath>
+#include <optional>
+#include <string>
+
+namespace baseline {
+struct Vec3 { double x{},y{},z{}; };
+struct Point { double x{},y{}; };
+struct Matrix { std::array<float,16> m{}; }; // row-major, clip = M * [x,y,z,1]
+struct Entity { std::uint64_t id{}; Vec3 feet, head; std::string label; float health{}; };
+struct Snapshot {
+    bool process_connected{}, world_ready{};
+    std::uint64_t generation{}, sequence{};
+    std::chrono::steady_clock::time_point captured=std::chrono::steady_clock::now();
+    Matrix view_projection;
+    std::vector<Entity> entities;
+    Telemetry telemetry;
+    std::string status;
+};
+inline std::optional<Point> project(Vec3 p, const Matrix& matrix, double width, double height) {
+    if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z)||width<=0||height<=0) return {};
+    const auto& m=matrix.m;
+    const double x=m[0]*p.x+m[1]*p.y+m[2]*p.z+m[3];
+    const double y=m[4]*p.x+m[5]*p.y+m[6]*p.z+m[7];
+    const double w=m[12]*p.x+m[13]*p.y+m[14]*p.z+m[15];
+    if(!std::isfinite(w)||w<=1e-5||!std::isfinite(x)||!std::isfinite(y)) return {};
+    // Conservative viewport clipping; near-plane depth convention is adapter-specific.
+    if(std::abs(x/w)>1 || std::abs(y/w)>1) return {};
+    return Point{(x/w+1)*width/2,(1-y/w)*height/2};
+}
+class Mailbox {
+    std::shared_ptr<const Snapshot> latest_;
+public:
+    void publish(Snapshot s) { std::atomic_store(&latest_, std::make_shared<const Snapshot>(std::move(s))); }
+    std::shared_ptr<const Snapshot> latest() const { return std::atomic_load(&latest_); }
+};
+class GameAdapter {
+public:
+    virtual ~GameAdapter()=default;
+    virtual Snapshot sample(Backend&, Address module_base)=0;
+    virtual void reset(std::uint64_t generation)=0;
+};
+}

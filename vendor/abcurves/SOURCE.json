@@ -1,0 +1,32 @@
+{
+  "repository": "https://github.com/optima-manent/ABCurves",
+  "commit": "e197441f8d343d3b4a4069c7cae20764d0953d15",
+  "scope": "Unmodified native C renderer and selected renderer model. Planners, training code and datasets are not bundled.",
+  "license": "MIT; dataset license retained for reference, no datasets bundled",
+  "files": {
+    "DATASET_LICENSE.md": "e92f806a6e972ec1f873eda40d50c12c03befbf8554c2dcdc2d76858d8374fec",
+    "LICENSE": "72f517523eb57a5f35f10a65ae684dbd54377d1e2bec4bd13fcd7a4968602416",
+    "models/README.md": "f5ad5dce4b23449dfaa66fe4c4aeb2374c4a044844e79de0f764d5131747389e",
+    "models/manifest.json": "3d0542acd04b54c3bddc017098e0c419adcb93f91774ccdead18915cdab02898",
+    "models/renderer_global_h80.bin": "405c34bceb55485dfd6bd3c0368bce079feea680a64c6b261904ef5b4713e240",
+    "runtime/c/CMakeLists.txt": "25c10cfe6b6e550973ab48e7e893047248fcd1cb2b4b94bef59ab8b4801f35aa",
+    "runtime/c/README.md": "a28b35ec5c815ab8ad53b41d8f6cc3522d6c9ddc51299f04a450a34ac84ce433",
+    "runtime/c/include/abc_fixed.h": "e1c60e8d75ac769a63be31aabc9aac67c308e8e8a70e544688a19fd9eaede993",
+    "runtime/c/include/abc_online.h": "36aad00397b67b486fce43e1705534ddf9267af00f1746185def3506318a0e5d",
+    "runtime/c/include/abc_w5_stream.h": "18ef264383d79481f9b81ba949e8988f083c59c220c5fcb11c32bad3dda2e000",
+    "runtime/c/src/abc_fixed.c": "b6a213d0908f7893f5a5a11bd0db3df1a135dcb43fdeeaa0291a6de32013347b",
+    "runtime/c/src/abc_fixed_internal.h": "ace03785af29aaa3cf43f716e1f5a5105e460b2bd20e60bb8172c6c7978417e4",
+    "runtime/c/src/abc_fixed_parts/abc_fixed_000.inc": "17d373dd3ac5b95443a7242c78d96c3a70d078486c62d02f119277200767d34f",
+    "runtime/c/src/abc_fixed_parts/abc_fixed_001.inc": "a294ca3482cf6d0abbf8ad14a1a7c3c380864f3e0f5bdcc52c2360b4faad6934",
+    "runtime/c/src/abc_fixed_parts/abc_fixed_002.inc": "19501cc74bbff68c3d752205b95df47a1a4a91a82c4d0fc5337b03038b03c0c1",
+    "runtime/c/src/abc_fixed_parts/abc_fixed_003.inc": "80ace17df0628eb511a5eec98098ec932dff54fd9ffc07cc286dc72f852dfb28",
+    "runtime/c/src/abc_fixed_parts/abc_fixed_004.inc": "6a83e48b1ffe9f9a8c3835b12016912d76bd2f2dcecfc138f0ef5aacf524a5b0",
+    "runtime/c/src/abc_fixed_parts/abc_fixed_005.inc": "210ea86b5273c8f886b85cd626f2190dd3a6212f701c1cb45865e21c0214f89c",
+    "runtime/c/src/abc_fixed_parts/abc_fixed_006.inc": "721e7ce9809dc292524e4d62aaae42197eab9ab3784cac6211987bc548649b56",
+    "runtime/c/src/abc_online.c": "359e187d02295c2e6b30aa3e003626d4167d0686c37946fa4e07ea35039ed2ec",
+    "runtime/c/src/abc_w5_stream.c": "e7ebde9d387f814a0dc54737f6920b0414bad4342e6a85fd904f6a51f21112f3",
+    "runtime/c/tests/benchmark_runtime.c": "be5e8b22dff0a468a8bc83da259837f2675c49a247d0e67aca8481a64cfa8d14",
+    "runtime/c/tests/test_fixed_math.c": "1df59fe5efaa87921dab6d0adb4cf9c76335b600ac4e977194695253daf684ed",
+    "runtime/c/tests/test_loader.c": "a891812c7aa8bc2cecc69985429422c54aa67e8d466456a04ff8fb0cf060bc18"
+  }
+}

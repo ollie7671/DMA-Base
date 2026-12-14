@@ -1,0 +1,56 @@
+{
+  "purpose": "Historical reference only; not a runnable profile",
+  "runtime_validated": false,
+  "warning": "Do not transfer these globals to other games or assume they still match ASA. Member layout matches do not prove runtime validity.",
+  "original_game": "Ark Ascended",
+  "game_hash": "12026972",
+  "source": "https://raw.githubusercontent.com/Spuckwaffel/dumpspace/refs/heads/main/Games/Unreal-Engine-5/Ark-Ascended/",
+  "global_provenance": {
+    "source": "User-supplied Basic.hpp",
+    "sha256": "36f2657db919e7b67d6aa0f79f555e7f7df40683777298d78dffcaa89df09c6c",
+    "sdk_build": "5.5.4-829410+++ARK1+Rel-1.93",
+    "runtime_validated": false,
+    "changes": {
+      "OFFSET_GWORLD": {
+        "previous": 221652232,
+        "current": 221668936
+      },
+      "OFFSET_GNAMES": {
+        "previous": 221952000,
+        "current": 221968768
+      },
+      "OFFSET_GOBJECTS": {
+        "previous": 217883168,
+        "current": 217899552
+      },
+      "OFFSET_APPENDSTRING": {
+        "previous": 25432656,
+        "current": 25433040
+      },
+      "OFFSET_PROCESSEVENT": {
+        "previous": 27842752,
+        "current": 27843056
+      },
+      "OFFSET_GETNAMEENTRY": {
+        "previous": null,
+        "current": 25436416
+      }
+    },
+    "note": "GWorld is supplied as a constant; SDK recommends its own GetWorld helper. Member catalog timestamp remains the upstream timestamp."
+  },
+  "globals": {
+    "OFFSET_GOBJECTS": "0xcfce220",
+    "OFFSET_APPENDSTRING": "0x18413d0",
+    "OFFSET_GNAMES": "0xd3af980",
+    "OFFSET_GWORLD": "0xd366648",
+    "OFFSET_PROCESSEVENT": "0x1a8d9f0",
+    "OFFSET_GETNAMEENTRY": "0x1842100"
+  },
+  "selected_members": {
+    "UWorld::PersistentLevel": "0x300",
+    "UWorld::Levels": "0x448",
+    "AActor::RootComponent": "0x3a0",
+    "USceneComponent::RelativeLocation": "0x158",
+    "ULevel::WorldPartitionRuntimeCell": "0x3a0"
+  }
+}

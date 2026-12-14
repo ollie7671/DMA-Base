@@ -1,0 +1,58 @@
+#pragma once
+#include "baseline/devices/input.hpp"
+#include <makcu/makcu_c.h>
+#include <stdexcept>
+
+namespace baseline {
+// Wraps makcu-cpp's C API; serial protocol is owned by the dependency.
+// One input worker owns this object. No direct device access from rendering.
+class MakcuMouse final : public Mouse {
+    makcu_device_t* device_=makcu_device_create();
+    std::array<bool,5> held_{};
+    std::string error_;
+    static makcu_mouse_button_t native(Button b) {
+        switch(b) {
+        case Button::Left:return MAKCU_MOUSE_LEFT;
+        case Button::Right:return MAKCU_MOUSE_RIGHT;
+        case Button::Middle:return MAKCU_MOUSE_MIDDLE;
+        case Button::Side1:return MAKCU_MOUSE_SIDE1;
+        case Button::Side2:return MAKCU_MOUSE_SIDE2;
+        }
+        return MAKCU_MOUSE_LEFT;
+    }
+    bool result(makcu_error_t e) { error_=e==MAKCU_SUCCESS?"":makcu_error_string(e); return e==MAKCU_SUCCESS; }
+public:
+    MakcuMouse() { if(!device_) throw std::runtime_error("MAKCU device allocation failed"); }
+    MakcuMouse(const MakcuMouse&)=delete;
+    MakcuMouse& operator=(const MakcuMouse&)=delete;
+    ~MakcuMouse() override { disconnect(); makcu_device_destroy(device_); }
+    bool connect(const std::string& port) override {
+        disconnect(); return result(makcu_connect(device_,port.empty()?nullptr:port.c_str()));
+    }
+    bool connected() const override { return makcu_is_connected(device_); }
+    bool move(int x,int y) override {
+        if(x < -32768 || x>32767 || y < -32768 || y>32767) { error_="Movement outside SDK range"; return false; }
+        return result(makcu_mouse_move(device_,x,y));
+    }
+    bool down(Button b) override {
+        auto i=static_cast<unsigned>(b); if(i>=5) { error_="Invalid button"; return false; }
+        // Mark pending before sending: cleanup also covers an ambiguous failure.
+        held_[i]=true; return result(makcu_mouse_down(device_,native(b)));
+    }
+    bool up(Button b) override {
+        auto i=static_cast<unsigned>(b); if(i>=5) { error_="Invalid button"; return false; }
+        if(!result(makcu_mouse_up(device_,native(b)))) return false;
+        held_[i]=false; return true;
+    }
+    bool state(Button b,bool& pressed) override {
+        if(static_cast<unsigned>(b)>=5) { error_="Invalid button"; return false; }
+        return result(makcu_mouse_button_state(device_,native(b),&pressed));
+    }
+    void disconnect() noexcept override {
+        if(!device_) return;
+        for(unsigned i=0;i<held_.size();++i) if(held_[i]) makcu_mouse_up(device_,native(static_cast<Button>(i)));
+        held_.fill(false); makcu_disconnect(device_);
+    }
+    std::string error() const override { return error_; }
+};
+}
