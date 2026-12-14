@@ -63,3 +63,8 @@ Start next work with docs/DIAGNOSTICS.md. No Marathon addresses or adapter were
 introduced. Automatic reattachment, a full memory replay backend and independent
 production camera/detail scheduling remain future work. Candidate validation
 status is user-entered evidence, never inferred from one successful read.
+
+0.4 Windows/Ubuntu CI run 49390081416 passed (six tests each); local testing also
+included the seventh MAKCU fake-API contract test. See issue #4 for new diagnostic
+visual/hardware acceptance checks. The corrected source commit is
+829de9cbca66345c958b10e7f270a48e5507eb44. No graphic/device test is implied by CI.
