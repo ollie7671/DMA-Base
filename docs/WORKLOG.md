@@ -45,3 +45,16 @@ MAKCU SDK is supplied there (six tests ran locally with the contract header).
 - Windows warnings include SDK/header extensions, explicit numeric conversions
   and strncpy deprecation; no build or unit-test failures. These warnings do not
   establish a runtime defect or claim warning-free builds.
+
+## 2026-12-14 — 0.4 diagnostics and replay
+
+User asked for useful engine-independent framework work before investigating a
+non-UE game's offsets. Added typed inspection, a saved candidate notebook, bounded
+capture/replay and inspection-only connection. All reads remain on one acquisition
+worker; diagnostics have their own phase counters. Replay stops acquisition and
+keeps source age/labels. Candidate status is explicitly the user's assessment.
+
+Added behavioral tests for pointer semantics, overflow, invalid/partial/non-finite
+reads, session invalidation, evidence and atomic candidate storage, recording
+limits, malformed imports, playback timing and stale source age. Updated docs and
+packaging. Local and CI verification results are recorded in VALIDATION.md.

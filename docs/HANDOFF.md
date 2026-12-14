@@ -1,4 +1,4 @@
-# Agent handoff — DMA Base 0.3
+# Agent handoff — DMA Base 0.4
 
 Repository: https://github.com/ollie7671/DMA-Base (private).
 User wanted a clean reusable baseline, MAKCU/ESP and ABCurves components,
@@ -50,3 +50,16 @@ the original local snapshot ID; the uploaded Git tree was verified identical.
 Local main was synchronized to the exact GitHub commit objects, with older
 local history preserved on local-checkpoint-0.3. A fresh agent should use GitHub
 main and the handoff/issues, not rely on temporary workspace paths.
+
+## 0.4 continuation checkpoint
+
+New implementation: diagnostics/inspection.hpp (typed read/chain + session
+channel), files.hpp (bounded atomic JSON/candidate journal), recording.hpp
+(bounded snapshots + deterministic replay), ui/diagnostics_panel.hpp (controls).
+Desktop supports --inspect process module runtime-folder without a game adapter.
+It requests diagnostic reads on the acquisition worker and labels replay data.
+
+Start next work with docs/DIAGNOSTICS.md. No Marathon addresses or adapter were
+introduced. Automatic reattachment, a full memory replay backend and independent
+production camera/detail scheduling remain future work. Candidate validation
+status is user-entered evidence, never inferred from one successful read.

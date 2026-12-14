@@ -67,3 +67,14 @@ snapshots. It does not infer bone positions, team classification or names.
 The sample estimates heads by adding a configured Z height; replace that in a
 game-specific reader where skeletons/capsules are available.
 
+
+## Diagnostic extension (0.4)
+
+InspectionChannel serializes one user request at a time onto the acquisition
+worker. Dependent pointer hops and the final value read use a separate telemetry
+phase. Session reset rejects old completions and clears pending/result state.
+
+Recording/Replay are portable data/timeline components. DiagnosticWorkspace owns
+local candidate/capture files and the ImGui controls. It never owns or calls a
+memory driver. Replay loading stops acquisition; the renderer receives labeled
+recorded snapshots with their source age preserved. See DIAGNOSTICS.md for limits.

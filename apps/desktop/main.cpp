@@ -1,5 +1,6 @@
 #include "baseline/ui/dx11_host.hpp"
 #include "baseline/ui/settings.hpp"
+#include "baseline/ui/diagnostics_panel.hpp"
 #include "baseline/games/fixture.hpp"
 #include "baseline/core/report.hpp"
 #include "backends/imgui_impl_dx11.h"
@@ -19,14 +20,16 @@ using namespace baseline::ui;
 class Acquisition {
     std::atomic<bool> running_{false};
     std::thread thread_;
+    std::uint64_t generation_{};
 public:
     Mailbox mailbox;
+    diag::InspectionChannel inspections;
     ~Acquisition(){stop();}
     bool running()const{return running_;}
-    void stop(){running_=false;if(thread_.joinable())thread_.join();mailbox.publish(Snapshot{});}
-    void start(Profile profile,bool demo,std::string folder) {
-        stop();running_=true;
-        try { thread_=std::thread([this,profile=std::move(profile),demo,folder=std::move(folder)] {
+    void stop(){running_=false;if(thread_.joinable())thread_.join();inspections.reset();Snapshot s;s.status="Disconnected";mailbox.publish(std::move(s));}
+    void start(Profile profile,bool demo,std::string folder,bool inspection_only=false) {
+        stop();running_=true;auto generation=++generation_;
+        try { thread_=std::thread([this,profile=std::move(profile),demo,folder=std::move(folder),inspection_only,generation] {
             try {
                 std::unique_ptr<ScatterDriver> driver;FixtureDriver* fixture=nullptr;Address base=0x100000;
                 if(demo){auto d=std::make_unique<FixtureDriver>();fixture=d.get();driver=std::move(d);}
@@ -35,13 +38,26 @@ public:
 #else
                 else throw std::runtime_error("Live mode was not compiled into this executable");
 #endif
-                Backend backend(std::move(driver));FlatRecordAdapter adapter(profile);auto start=Clock::now();
+                Backend backend(std::move(driver));std::unique_ptr<FlatRecordAdapter> adapter;
+                if(!inspection_only){adapter=std::make_unique<FlatRecordAdapter>(profile);adapter->reset(generation);}
+                auto start=Clock::now();std::uint64_t sequence=0;
                 while(running_){
                     auto tick=Clock::now();if(fixture)seed_demo(*fixture,std::chrono::duration<double>(tick-start).count());
-                    auto snapshot=adapter.sample(backend,base);if(demo)snapshot.status="DEMO | "+snapshot.status;
+                    Snapshot snapshot;
+                    if(adapter)snapshot=adapter->sample(backend,base);
+                    else{snapshot.process_connected=true;snapshot.generation=generation;snapshot.sequence=++sequence;snapshot.status="Inspection only | module base "+diag::hex(base);}
+                    if(auto request=inspections.take()){
+                        diag::Inspection result;
+                        if((!request->candidate.process.empty()&&request->candidate.process!=profile.process)||(!request->candidate.module.empty()&&request->candidate.module!=profile.module)){
+                            result.candidate=request->candidate;result.module_base=base;result.error="Candidate process/module does not match the connected session";
+                        }else result=diag::inspect(backend,base,request->candidate);
+                        inspections.complete(*request,std::move(result));
+                    }
+                    snapshot.telemetry=backend.telemetry();
+                    if(demo)snapshot.status="DEMO | "+snapshot.status;
                     mailbox.publish(std::move(snapshot));std::this_thread::sleep_until(tick+std::chrono::milliseconds(16));
                 }
-            }catch(const std::exception& e){Snapshot s;s.status=e.what();mailbox.publish(std::move(s));}
+            }catch(const std::exception& e){inspections.reset();Snapshot s;s.status=e.what();mailbox.publish(std::move(s));}
             running_=false;
         }); }catch(...){running_=false;throw;}
     }
@@ -110,23 +126,25 @@ int main(int argc,char** argv){
     try{
         wchar_t executable[32768]{};if(!GetModuleFileNameW(nullptr,executable,32768))throw std::runtime_error("Cannot locate executable");
         auto base=std::filesystem::path(executable).parent_path();
-        bool demo=true;std::filesystem::path profile_path=base/"profiles/demo.json";std::string runtime;
+        bool demo=true,inspection_only=false;Profile profile;std::filesystem::path profile_path=base/"profiles/demo.json";std::string runtime;
         if(argc>1){
             std::string mode=argv[1];if(mode=="--demo"&&argc==3){profile_path=argv[2];}
             else if(mode=="--live"&&argc==4){demo=false;profile_path=argv[2];runtime=argv[3];}
-            else throw std::runtime_error("Usage: dma_base.exe [--demo profile.json | --live profile.json C:\\MemProcFS]");
+            else if(mode=="--inspect"&&argc==5){demo=false;inspection_only=true;profile.process=argv[2];profile.module=argv[3];profile.build="unverified";runtime=argv[4];}
+            else throw std::runtime_error("Usage: dma_base.exe [--demo profile.json | --live profile.json runtime-folder | --inspect process.exe module.exe runtime-folder]");
         }
-        const auto profile=load_profile(profile_path.string());
-        if(!profile.ready||profile.fixture!=demo)throw std::runtime_error("Profile is unconfigured or does not match selected mode");
+        if(!inspection_only)profile=load_profile(profile_path.string());
+        if(!inspection_only&&(!profile.ready||profile.fixture!=demo))throw std::runtime_error("Profile is unconfigured or does not match selected mode");
         const auto root=config_root();Presets presets(root/"presets");Settings cfg;std::string notice;
         if(std::filesystem::exists(presets.root()/"default.json"))try{cfg=presets.load("default");}catch(const std::exception& e){notice=e.what();}
         const std::string ini=(root/"layout.ini").string();
-        Dx11Host host;ImGuiSession session(host,ini.c_str());Acquisition acquisition;acquisition.start(profile,demo,runtime);
+        Dx11Host host;ImGuiSession session(host,ini.c_str());Acquisition acquisition;acquisition.start(profile,demo,runtime,inspection_only);
+        DiagnosticWorkspace diagnostics(root,profile.process,profile.module,profile.build);
         auto monitors=displays();bool place=true,menu=true,enabled=true;Keys keys;
         char preset_name[49]="default";auto names=presets.list();std::array<float,180> frames{};size_t frame_index=0;
         auto last=Clock::now();double present_ms=0,draw_ms=0;
         while(host.pump()){
-            auto tick=Clock::now();frames[frame_index++%frames.size()]=static_cast<float>(std::chrono::duration<double,std::milli>(tick-last).count());last=tick;
+            auto tick=Clock::now();double frame_delta=std::chrono::duration<double,std::milli>(tick-last).count();frames[frame_index++%frames.size()]=static_cast<float>(frame_delta);last=tick;
             if(host.minimized()){std::this_thread::sleep_for(std::chrono::milliseconds(50));continue;}
             auto pressed=keys.poll(process_focused()&&!ImGui::GetIO().WantTextInput);
             if(pressed[cfg.menu_key])menu=!menu;
@@ -140,15 +158,27 @@ int main(int argc,char** argv){
             }
             ImGui_ImplDX11_NewFrame();ImGui_ImplWin32_NewFrame();ImGui::NewFrame();ImGui::PushFont(nullptr,cfg.font_px);
             auto snapshot=acquisition.mailbox.latest();
+            if(diagnostics.replay){diagnostics.replay->advance(frame_delta,diagnostics.speed);snapshot=std::make_shared<const Snapshot>(diagnostics.replay->display_snapshot());}
+            else diagnostics.collect(snapshot,acquisition.inspections.latest());
             if(menu){
-                ImGui::DockSpaceOverViewport();
-                panel("Connection",{16,16},{430,210});
-                ImGui::TextUnformatted(demo?"DEMO: synthetic entities":"LIVE: flat-record adapter");
-                ImGui::TextWrapped("%s",snapshot?snapshot->status.c_str():"Waiting for snapshot");
-                if(ImGui::Button(acquisition.running()?"Disconnect":"Connect")){
-                    if(acquisition.running())acquisition.stop();else acquisition.start(profile,demo,runtime);
+                if(ImGui::BeginMainMenuBar()){
+                    ImGui::MenuItem("Memory inspection",nullptr,&diagnostics.visible);
+                    ImGui::MenuItem("Recording / replay",nullptr,&diagnostics.replay_visible);
+                    ImGui::EndMainMenuBar();
                 }
-                ImGui::SameLine();ImGui::Checkbox("Show entities",&enabled);
+                ImGui::DockSpaceOverViewport();
+                diagnostics.inspector(acquisition.inspections,acquisition.running());
+                if(diagnostics.recording_panel(demo?"synthetic demo":profile.process+" | "+profile.module+" | build "+profile.build))acquisition.stop();
+                if(diagnostics.replay)snapshot=std::make_shared<const Snapshot>(diagnostics.replay->display_snapshot());
+                else snapshot=acquisition.mailbox.latest();
+                panel("Connection",{16,16},{430,210});
+                ImGui::TextUnformatted(diagnostics.replay?"REPLAY: recorded data":demo?"DEMO: synthetic entities":inspection_only?"LIVE: inspection only":"LIVE: flat-record adapter");
+                ImGui::TextWrapped("%s",snapshot?snapshot->status.c_str():"Waiting for snapshot");
+                ImGui::BeginDisabled(diagnostics.replay.has_value());
+                if(ImGui::Button(acquisition.running()?"Disconnect":"Connect")){
+                    if(acquisition.running())acquisition.stop();else acquisition.start(profile,demo,runtime,inspection_only);
+                }
+                ImGui::EndDisabled();ImGui::SameLine();ImGui::Checkbox("Show entities",&enabled);
                 ImGui::TextWrapped("%s: menu | %s: fullscreen | %s: entities",key_name(cfg.menu_key).c_str(),key_name(cfg.fullscreen_key).c_str(),key_name(cfg.esp_key).c_str());
                 ImGui::TextWrapped("Hotkeys apply while this app is focused.");ImGui::End();
                 panel("Appearance",{16,240},{430,290});
@@ -186,13 +216,13 @@ int main(int argc,char** argv){
                     ImGui::Text("Scatter handles opened: %llu",static_cast<unsigned long long>(snapshot->telemetry.handles_opened));
                     ImGui::Text("Scatter handles closed: %llu",static_cast<unsigned long long>(snapshot->telemetry.handles_closed));
                     if(ImGui::Button("Copy report")) {
-                        auto data=report(*snapshot);data["build"]="DMA Base 0.3.0";data["mode"]=demo?"synthetic demo":"live";
+                        auto data=diagnostics.replay?diag::encode(diagnostics.replay->frame()):report(*snapshot);data["build"]="DMA Base 0.4.0";data["mode"]=diagnostics.replay?"replay":demo?"synthetic demo":inspection_only?"live inspection":"live";
                         data["draw_fps"]=ImGui::GetIO().Framerate;data["draw_ms"]=draw_ms;data["present_ms"]=present_ms;data["snapshot_age_ms"]=age;
                         ImGui::SetClipboardText(data.dump(2).c_str());
                     }
-                    if(ImGui::TreeNode("Acquisition totals")) {
-                        constexpr const char* phase_names[]={"Discovery","Position","Details","Camera"};
-                        for(unsigned i=0;i<4;++i){const auto& c=snapshot->telemetry.phases[i];
+                    if(!diagnostics.replay&&ImGui::TreeNode("Acquisition totals")) {
+                        constexpr const char* phase_names[]={"Discovery","Position","Details","Camera","Diagnostics"};
+                        for(unsigned i=0;i<snapshot->telemetry.phases.size();++i){const auto& c=snapshot->telemetry.phases[i];
                             ImGui::Text("%s: %llu batches, %llu failed",phase_names[i],static_cast<unsigned long long>(c.batches),static_cast<unsigned long long>(c.failed));
                             ImGui::Text("  execute %.2f ms | %llu bytes",c.execute_ms,static_cast<unsigned long long>(c.received_bytes));}
                         ImGui::TreePop();
@@ -211,6 +241,7 @@ int main(int argc,char** argv){
                 if(ImGui::Button("Close application"))host.close();ImGui::End();
             }else{
                 auto* vp=ImGui::GetMainViewport();entities(snapshot.get(),cfg,enabled,ImGui::GetBackgroundDrawList(vp),vp->Pos,vp->Size);
+                if(diagnostics.replay)ImGui::GetBackgroundDrawList(vp)->AddText(ImVec2(vp->Pos.x+12,vp->Pos.y+12),IM_COL32(255,190,80,255),"REPLAY - recorded data");
             }
             ImGui::PopFont();ImGui::Render();auto draw_start=Clock::now();host.begin_render();ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
             ImGui::UpdatePlatformWindows();ImGui::RenderPlatformWindowsDefault();draw_ms=std::chrono::duration<double,std::milli>(Clock::now()-draw_start).count();

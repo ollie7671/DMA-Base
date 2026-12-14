@@ -4,8 +4,8 @@
 namespace baseline {
 inline Json report(const Snapshot& s) {
     Json phases;
-    constexpr const char* names[]={"discovery","position","details","camera"};
-    for(unsigned i=0;i<4;++i) {
+    constexpr const char* names[]={"discovery","position","details","camera","diagnostics"};
+    for(unsigned i=0;i<s.telemetry.phases.size();++i) {
         const auto& c=s.telemetry.phases[i];
         phases[names[i]]={{"batches",c.batches},{"prepared_ranges",c.prepared},{"failed_ranges",c.failed},
             {"requested_bytes",c.requested_bytes},{"received_bytes",c.received_bytes},

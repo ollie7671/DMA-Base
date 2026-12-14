@@ -31,3 +31,12 @@ No task above establishes selected-bone aiming or complete UE5 actor enumeration
 - [#1 Windows visual and display validation](https://github.com/ollie7671/DMA-Base/issues/1)
 - [#2 DMA and MAKCU hardware validation](https://github.com/ollie7671/DMA-Base/issues/2)
 - [#3 Game adapter and measured scheduler](https://github.com/ollie7671/DMA-Base/issues/3)
+
+## 0.4 diagnostics work
+
+- [x] Engine-independent typed inspection, bounded pointer chains and raw/error output.
+- [x] Inspection-only connection without a complete game profile.
+- [x] Named candidate notes/provenance/evidence with atomic persistence.
+- [x] Selected-sample recording and bounded snapshot replay with seek/step/speed.
+- [x] Replay isolation, original stale age, session-invalidated inspection requests.
+- [ ] User visual/hardware verification of the new panels and inspection mode.
