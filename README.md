@@ -8,6 +8,13 @@ snapshots without issuing memory or mouse-device calls.
 scene without DMA hardware. The 0.5 package contains a cross-compiled x64 EXE;
 Windows graphics and physical hardware still need runtime testing.
 
+## Controlled hardware test in 0.5.3
+
+Run `GojiTest.exe` on the main PC, copy its generated `goji-test-profile.json` to
+the second PC, and use GojiWare live mode with that profile. See
+[CONTROLLED-DMA-TEST.md](docs/CONTROLLED-DMA-TEST.md) for exact commands and checks.
+Use Visuals > Adapter snapshot to view the real DMA result. Keep games closed.
+
 ## New in 0.5
 
 GojiWare adds the reference-inspired sidebar/card layout, Atomic Blue and Evolved
