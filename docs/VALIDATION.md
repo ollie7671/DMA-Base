@@ -20,9 +20,16 @@ Date: 2026-12-14. Build host: Linux. Windows target: x86_64.
   DLLs; C++ runtime is statically linked in the cross-built package.
 
 Native tests run on Linux. Windows test EXEs were built, not executed here.
-Upstream GCC C99 array-qualifier warnings remain unchanged. CMake uses MSVC
-through the supplied Windows workflow, whose actual run status must be checked
-on GitHub; merely adding the workflow is not a test pass.
+Upstream GCC C99 array-qualifier warnings remain unchanged. GitHub run [49384549279](https://github.com/ollie7671/DMA-Base/actions/runs/49384549279)
+completed successfully for source commit 5f6cb9190f28ff5328f43af9d80d7532fba51a40.
+Windows Server 2022/MSVC 14.44 compiled all enabled targets and executed all five
+CI tests successfully. The Ubuntu job also passed all five. The local sixth test
+is the MAKCU fake-API contract test; its external SDK header is not supplied in
+CI. These are automated unit tests, not desktop visual or hardware tests.
+
+The Actions artifact is an MSVC build; the separately supplied cross-built ZIP
+uses static C++ runtime linkage. The default MSVC build may need the Microsoft
+Visual C++ x64 Redistributable installed. Both compile the same application code.
 
 ## Not verified
 
