@@ -27,15 +27,16 @@ not supply target selection, bone transforms, physical history or an aim loop.
 ## Verification and limits
 
 See VALIDATION.md. Six native Linux tests passed, and x64 Windows targets
-cross-compiled with LLVM MinGW, including the live MemProcFS adapter. Windows
-native runtime/graphics, DLL compatibility, actual DMA and MAKCU are untested.
+cross-compiled with LLVM MinGW, including the live MemProcFS adapter. Windows MSVC compilation and five native CI tests also passed in run 49384549279.
+Desktop graphics, DLL compatibility, actual DMA and MAKCU are untested.
 Do not turn a successful compile or synthetic timing into a hardware claim.
 No current ASA/dumpspace offset comparison was performed in this baseline turn.
 The historical values remain reference data, not a runnable UE5 adapter.
 
 ## Continue
 
-1. Inspect repository HEAD and outstanding GitHub issues; preserve user changes.
+1. Inspect repository HEAD and GitHub issues #1 (Windows visual), #2 (hardware),
+   #3 (game adapter/scheduling); preserve user changes.
 2. Run/inspect Windows workflow if available. Fix actual compiler failures before
    treating CI as passed; don't rerun tests just to fill time.
 3. Ask for user Copy Report plus display/DPI observations from the Windows demo.
@@ -44,7 +45,8 @@ The historical values remain reference data, not a runnable UE5 adapter.
 5. Record changes, commands, result limits and remaining work in WORKLOG and the
    matching GitHub issue. Update this handoff after each substantive change.
 
-The original local history starts with the v0.2 import (`e229a6e`) and folder
-reorganization (`946f0db`). A source checkpoint bundle preserves local history;
-connector publication may have separate GitHub commit IDs. Never assume IDs
-match without checking. The archive metadata identifies its source revision.
+The source import commit is 5f6cb9190f28ff5328f43af9d80d7532fba51a40. It records
+the original local snapshot ID; the uploaded Git tree was verified identical.
+Local main was synchronized to the exact GitHub commit objects, with older
+local history preserved on local-checkpoint-0.3. A fresh agent should use GitHub
+main and the handoff/issues, not rely on temporary workspace paths.

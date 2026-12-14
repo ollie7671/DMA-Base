@@ -29,3 +29,19 @@ Windows runtime testing was available in the Linux build environment.
 GitHub repository verified private at ollie7671/DMA-Base. Workflows pin checkout
 and upload-artifact action commits; portable CI uses five tests because no
 MAKCU SDK is supplied there (six tests ran locally with the contract header).
+
+## Publication and Windows CI result
+
+- Imported source into private ollie7671/DMA-Base at
+  5f6cb9190f28ff5328f43af9d80d7532fba51a40; uploaded tree exactly matches the
+  original local source tree. Preserved the user's initial README commit.
+- Created issues #1 (visual/display), #2 (hardware), #3 (game adapter/scheduler).
+- GitHub Actions run 49384549279 succeeded on Windows Server 2022 and Ubuntu.
+  Windows MSVC 14.44 compiled desktop/live backend and ran five tests: all passed.
+  Its Windows artifact was retrieved successfully. No graphical/hardware smoke
+  test was run; those remain explicit issue acceptance criteria.
+- Local main was synchronized to the exact remote objects and tracks origin/main.
+  The older local commits remain on local-checkpoint-0.3.
+- Windows warnings include SDK/header extensions, explicit numeric conversions
+  and strncpy deprecation; no build or unit-test failures. These warnings do not
+  establish a runtime defect or claim warning-free builds.

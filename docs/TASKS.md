@@ -15,7 +15,7 @@ The GitHub Issues are the continuing work queue; this file is an offline map.
 
 ## Next
 
-- [ ] Run Windows MSVC workflow and inspect the actual run/artifact outcome.
+- [x] Run Windows MSVC workflow and inspect run 49384549279: build and 5/5 tests passed.
 - [ ] Test desktop at 2560x1440/120 Hz, resize/minimize, detached panels and mixed DPI.
 - [ ] Validate installed MemProcFS runtime and actual DMA latency/failure behavior.
 - [ ] Build/test a matching MAKCU SDK and physical device; contract tests are fake API.
@@ -25,3 +25,9 @@ The GitHub Issues are the continuing work queue; this file is an offline map.
 - [ ] Define physical history/1 kHz scheduling requirements before further ABCurves work.
 
 No task above establishes selected-bone aiming or complete UE5 actor enumeration.
+
+## GitHub work queue
+
+- [#1 Windows visual and display validation](https://github.com/ollie7671/DMA-Base/issues/1)
+- [#2 DMA and MAKCU hardware validation](https://github.com/ollie7671/DMA-Base/issues/2)
+- [#3 Game adapter and measured scheduler](https://github.com/ollie7671/DMA-Base/issues/3)
