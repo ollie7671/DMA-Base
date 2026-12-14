@@ -1,0 +1,69 @@
+# Component boundaries
+
+The acquisition worker owns `MemProcDriver`, `Backend` and `GameAdapter`.
+The renderer only reads `Mailbox::latest()`, a completed immutable snapshot.
+A separate caller/input worker owns `MakcuMouse`; it never operates on a
+partially-built snapshot or shares the DMA driver's handle.
+
+## Memory lifecycle
+
+`Backend::read_many` allocates all request storage before preparation, then:
+
+1. Opens a scatter handle on the first batch.
+2. Prepares independent ranges, each with its own byte-count output.
+3. Executes once for the prepared ranges.
+4. Clears while all buffer/count pointers remain alive.
+5. Retains the handle for the next batch. If clear fails, closes it and opens
+   a new handle on the next batch.
+
+No temporary output pointer survives clear/close. An initialization failure
+marks all ranges failed. A preparation failure affects that range. An execute
+failure invalidates the batch. Short reads retain a diagnostic byte count but
+their buffers are zeroed and typed extraction is rejected.
+
+Limits: 1 MiB per range, 16 MiB and 4096 ranges per batch; x64 lower user-space
+addresses only. These are baseline design limits, not universal DMA limits.
+All driver SDK operations have a non-throwing interface. Use only one acquisition
+thread per Backend. The snapshot mailbox, not the backend, is thread-safe.
+
+## Dependent reads
+
+An address dependent on the result of another read cannot join that same batch.
+Stage pointer roots first, independent object headers second, then positions and
+details after their addresses are known. Do not create one scatter handle per
+scalar field. Use contiguous reads for truly contiguous records, not for scattered
+objects whose addresses happen to be nearby.
+
+## Scheduling and caching
+
+The included sample uses a 16 ms requested acquisition interval with no catch-up
+burst when sampling overruns. Slow sampling does not block WM_PAINT. This is not
+a validated high-rate scheduler or a guarantee of 60/120 Hz.
+
+For a production game adapter, introduce independent due-times for camera,
+positions, details and discovery. Measure their actual durations first. Reserve
+discovery time independently of tracked-object refresh; cap each batch because
+a synchronous hardware call cannot be preempted by a time-budget check.
+
+Cache metadata by stable identity and invalidate it on process/world generation
+changes. An address alone is not stable identity: allocations can be reused.
+Each engine adapter must define an identity/serial strategy. The flat example
+uses record addresses only and does not claim stable identity across respawns.
+
+## Diagnostics
+
+Counters are cumulative per Backend and broken down into discovery, position,
+details and camera. Reports include batch/range counts, requested/received bytes,
+prepare/execute/clear time, handle opens/closes, and clear failures. Timings are
+wall-clock SDK call time, not pure hardware latency. No target FPS or startup
+latency is inferred from synthetic fixture results.
+
+## Rendering
+
+The sample stores a row-major view-projection matrix and projects a column
+vector. Input adapters must convert engine conventions explicitly. The renderer
+checks finite coordinates and clip W, rejects offscreen points, and hides stale
+snapshots. It does not infer bone positions, team classification or names.
+The sample estimates heads by adding a configured Z height; replace that in a
+game-specific reader where skeletons/capsules are available.
+

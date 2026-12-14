@@ -1,0 +1,33 @@
+name: Build and test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASELINE_WITH_ABCURVES=ON
+      - run: cmake --build build --parallel 2
+      - run: ctest --test-dir build --output-on-failure
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Fetch pinned official SDK headers
+        run: python scripts/fetch-memprocfs-headers.py build-sdk/memprocfs
+      - name: Configure x64 desktop and DMA backend
+        run: cmake -S . -B build -A x64 -DBASELINE_WITH_ABCURVES=ON -DBASELINE_WITH_MEMPROCFS=ON -DMEMPROCFS_INCLUDE_DIR="${{ github.workspace }}/build-sdk/memprocfs"
+      - run: cmake --build build --config Release --parallel 2
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package Windows test binaries
+        run: python scripts/package-windows.py --binaries build/Release --output build/DMA-Base-Windows.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: DMA-Base-Windows
+          path: build/DMA-Base-Windows.zip
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,61 @@
+{
+  "counter_scope": "cumulative for this Backend instance",
+  "entities": 3,
+  "generation": 1,
+  "input_events": [
+    "connect",
+    "move 10 0",
+    "down",
+    "up"
+  ],
+  "input_mode": "dry-run",
+  "phases": {
+    "camera": {
+      "batches": 3,
+      "clear_ms": 0.00011,
+      "execute_ms": 0.030874000000000002,
+      "failed_ranges": 0,
+      "prepare_ms": 0.000492,
+      "prepared_ranges": 3,
+      "received_bytes": 192,
+      "requested_bytes": 192
+    },
+    "details": {
+      "batches": 0,
+      "clear_ms": 0.0,
+      "execute_ms": 0.0,
+      "failed_ranges": 0,
+      "prepare_ms": 0.0,
+      "prepared_ranges": 0,
+      "received_bytes": 0,
+      "requested_bytes": 0
+    },
+    "discovery": {
+      "batches": 6,
+      "clear_ms": 0.00031,
+      "execute_ms": 0.010464000000000001,
+      "failed_ranges": 0,
+      "prepare_ms": 0.001955,
+      "prepared_ranges": 9,
+      "received_bytes": 60,
+      "requested_bytes": 60
+    },
+    "position": {
+      "batches": 3,
+      "clear_ms": 0.00011,
+      "execute_ms": 0.048770999999999995,
+      "failed_ranges": 0,
+      "prepare_ms": 0.000481,
+      "prepared_ranges": 3,
+      "received_bytes": 288,
+      "requested_bytes": 288
+    }
+  },
+  "process_connected": true,
+  "scatter_clear_failures": 0,
+  "scatter_handles_closed": 0,
+  "scatter_handles_opened": 1,
+  "sequence": 3,
+  "status": "DEMO synthetic memory: flat-records-v1",
+  "world_ready": true
+}

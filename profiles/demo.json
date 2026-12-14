@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "adapter": "flat-records-v1",
+  "process": "FixtureHost.exe",
+  "module": "FixtureHost.exe",
+  "build": "synthetic-v1",
+  "source": "include/baseline/games/fixture.hpp",
+  "ready": true,
+  "fixture": true,
+  "globals": {
+    "root_pointer_rva": "0x100"
+  },
+  "members": {
+    "root.array_data": "0x0",
+    "root.array_count": "0x8",
+    "root.view_projection": "0x20",
+    "record.stride": "0x20",
+    "record.position_f64x3": "0x0",
+    "record.health_f32": "0x18"
+  },
+  "coordinates": {
+    "head_height": 1.8,
+    "up_axis": "Z",
+    "matrix": "row-major; clip=M*[x,y,z,1]"
+  },
+  "limits": {
+    "max_entities": 512
+  }
+}

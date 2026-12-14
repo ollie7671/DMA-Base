@@ -1,0 +1,35 @@
+#include "baseline/ui/settings.hpp"
+#include <iostream>
+#include <limits>
+#define CHECK(x) do { if(!(x)) throw std::runtime_error(#x); } while(false)
+template<class F> void rejects(F fn) { bool caught=false; try { fn(); } catch(const std::exception&) { caught=true; } CHECK(caught); }
+int main() {
+    auto root=std::filesystem::temp_directory_path()/("dma-base-settings-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    try {
+        using namespace baseline::ui;
+        Settings s; s.monitor_device="\\\\.\\DISPLAY2"; s.box_color={.1f,.2f,.3f,.4f};
+        auto j=encode(s); CHECK(encode(decode(j))==j);
+        rejects([&]{auto bad=j; bad["fps_limit"]=1e50;decode(bad);});
+        rejects([&]{auto bad=j; bad["fps_limit"]=120.5;decode(bad);});
+        rejects([&]{auto bad=j; bad["keys"]["menu"]=s.esp_key;decode(bad);});
+        rejects([&]{auto bad=j; bad["box_color"]={1,2,3};decode(bad);});
+        rejects([&]{auto bad=j; bad["box_color"][0]=9;decode(bad);});
+        rejects([&]{auto bad=j; bad["schema_version"]=2;decode(bad);});
+        rejects([&]{auto bad=s; bad.font_px=std::numeric_limits<float>::quiet_NaN();validate(bad);});
+        CHECK(!valid_name("../escape")); CHECK(!valid_name("CON")); CHECK(!valid_name("Lpt1")); CHECK(!valid_name("trailing "));
+        CHECK(valid_name("1440p 120Hz"));
+        Presets store(root); store.save("default",s); CHECK(encode(store.load("default"))==j);
+        s.font_px=22; store.save("default",s); CHECK(store.load("default").font_px==22);
+        store.save("second",s); CHECK(store.list().size()==2);
+        auto invalid=s; invalid.fps_limit=999;
+        rejects([&]{store.save("default",invalid);}); CHECK(store.load("default").fps_limit==120);
+        rejects([&]{store.save("../escape",s);});
+        {std::ofstream f(root/"broken.json"); f<<"invalid json";}
+        rejects([&]{store.load("broken");});
+        {std::ofstream f(root/"large.json"); f<<std::string(70000,'x');}
+        rejects([&]{store.load("large");});
+        std::filesystem::remove_all(root);
+        std::cout<<"PASS: settings validation, key conflicts, profile roundtrip, path bounds, safe replacement, malformed files\n";
+        return 0;
+    } catch(const std::exception& e) { std::error_code ignored;std::filesystem::remove_all(root,ignored);std::cerr<<e.what()<<'\n';return 1; }
+}

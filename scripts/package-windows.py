@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Package compiled Windows tests without local configuration or vendor DLLs."""
+import argparse, hashlib, json, shutil, subprocess, tempfile, zipfile
+from pathlib import Path
+
+root=Path(__file__).resolve().parent.parent
+parser=argparse.ArgumentParser()
+parser.add_argument('--binaries', required=True, type=Path)
+parser.add_argument('--output', required=True, type=Path)
+parser.add_argument('--build-label', default='Windows MSVC build; see CI run for runtime tests')
+a=parser.parse_args()
+binaries=a.binaries.resolve();output=a.output.resolve()
+if not (binaries/'dma_base.exe').is_file(): raise SystemExit('Missing dma_base.exe')
+revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
+with tempfile.TemporaryDirectory() as tmp:
+    stage=Path(tmp)/'DMA-Base-Windows';stage.mkdir()
+    for name in ('dma_base','baseline_demo','esp_window','dma_probe','abcurves_demo','baseline_tests','settings_tests','abcurves_tests','abcurves_loader_tests','abcurves_math_tests','makcu_contract_tests'):
+        source=binaries/(name+'.exe')
+        if source.exists(): shutil.copy2(source,stage/source.name)
+    shutil.copytree(root/'profiles',stage/'profiles')
+    shutil.copytree(root/'docs',stage/'docs')
+    shutil.copy2(root/'LICENSE',stage/'LICENSE.txt')
+    shutil.copy2(root/'README.md',stage/'README.md')
+    shutil.copy2(root/'RUN-DEMO.cmd',stage/'RUN-DEMO.cmd')
+    shutil.copytree(root/'vendor/abcurves/models',stage/'models')
+    licenses=stage/'licenses';licenses.mkdir()
+    for source,name in [(root/'vendor/imgui/LICENSE.txt','ImGui.txt'),(root/'vendor/JSON-LICENSE.txt','JSON.txt'),(root/'vendor/abcurves/LICENSE','ABCurves.txt'),(root/'vendor/abcurves/DATASET_LICENSE.md','ABCurves-dataset-notice.md')]:
+        if not source.is_file(): raise SystemExit(f'Missing dependency license: {source}')
+        shutil.copy2(source,licenses/name)
+    (stage/'BUILD-INFO.json').write_text(json.dumps({'version':'0.3.0','source_revision':revision,'source_url':'https://github.com/ollie7671/DMA-Base','build':a.build_label,'hardware_tested':False},indent=2)+'\n')
+    hashes={str(p.relative_to(stage)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(stage.rglob('*')) if p.is_file()}
+    (stage/'SHA256SUMS.json').write_text(json.dumps(hashes,indent=2)+'\n')
+    output.parent.mkdir(parents=True,exist_ok=True)
+    with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as z:
+        for p in sorted(stage.rglob('*')):
+            if p.is_file():z.write(p,p.relative_to(stage.parent))
+with zipfile.ZipFile(output) as z:
+    if z.testzip() is not None: raise SystemExit('Archive failed CRC check')
+print(f'Created {output} ({output.stat().st_size} bytes) from {revision}')
