@@ -136,3 +136,21 @@ compiled layout through FlatRecordAdapter using the in-memory driver and checks
 health changes, zero/one/three entity counts, mirrored camera and pause/reset.
 This is a decoder contract test, not hardware validation. A Windows-only startup
 self-test checks generated root RVA/profile and local publication without DMA.
+
+
+## 0.5.3 user hardware evidence
+
+User confirmed health, motion, counts and mirror controls looked correct across
+both PCs. Report: 119.8446 draw FPS, 0.0159 ms draw CPU, 0.6202 ms sampled snapshot
+age, 4,568 updates, one opened scatter handle, zero failed ranges/clear failures,
+and all requested bytes received. Average accumulated execute time per update
+was about 1.26 ms. This covers the owned 3-entity target, not games or larger loads.
+
+## 0.5.4 local validation
+
+GCC Release suite passed 10/10; Windows x64 LLVM MinGW cross-build passed.
+Controlled tests cover 0/1/3/32/128/512 counts, 14 bones/entity, independent animation
+and pause, projected grid bounds, finite-data rejection, failed record reads,
+over-limit counts, overflow-safe skeleton bounds, replay round-trip/legacy input
+and settings compatibility. Native Windows CI is tracked on issue #6 after push.
+Physical testing of this version and 512-entity timings remain pending.

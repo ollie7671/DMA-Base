@@ -16,7 +16,7 @@ struct RecordedFrame {std::uint64_t elapsed_ms{},source_age_ms{};Snapshot snapsh
 inline Json encode(const RecordedFrame& frame){
     const auto& s=frame.snapshot;if(s.entities.size()>max_frame_entities||s.status.size()>512||frame.elapsed_ms>86400000||frame.source_age_ms>86400000)throw std::invalid_argument("Snapshot outside capture limits");
     Json matrix=Json::array();for(float v:s.view_projection.m){if(!std::isfinite(v))throw std::invalid_argument("Non-finite matrix");matrix.push_back(v);}
-    Json entities=Json::array();for(const auto& e:s.entities){if(e.label.size()>128||!std::isfinite(e.health))throw std::invalid_argument("Invalid entity data");entities.push_back({{"id",hex(e.id)},{"feet",vector_json(e.feet)},{"head",vector_json(e.head)},{"label",e.label},{"health",e.health}});}
+    Json entities=Json::array();for(const auto& e:s.entities){if(e.label.size()>128||!std::isfinite(e.health))throw std::invalid_argument("Invalid entity data");if(!e.bones.empty()&&e.bones.size()!=bone_parents.size())throw std::invalid_argument("Invalid skeleton size");Json bones=Json::array();for(auto b:e.bones)bones.push_back(vector_json(b));entities.push_back({{"id",hex(e.id)},{"feet",vector_json(e.feet)},{"head",vector_json(e.head)},{"label",e.label},{"health",e.health},{"bones",bones}});}
     if(!s.world_ready&&!entities.empty())throw std::invalid_argument("Unavailable world cannot carry entities");
     return {{"elapsed_ms",frame.elapsed_ms},{"source_age_ms",frame.source_age_ms},{"connected",s.process_connected},{"world_ready",s.world_ready},{"generation",hex(s.generation)},{"sequence",hex(s.sequence)},{"status",s.status},{"matrix",matrix},{"entities",entities}};
 }
@@ -25,14 +25,17 @@ inline RecordedFrame recorded_frame(const Json& j){
     s.process_connected=j.at("connected").get<bool>();s.world_ready=j.at("world_ready").get<bool>();s.generation=hex_address(j.at("generation").get<std::string>());s.sequence=hex_address(j.at("sequence").get<std::string>());s.status=bounded_string(j.at("status"),512);
     const auto& m=j.at("matrix");if(!m.is_array()||m.size()!=16)throw std::invalid_argument("Expected 16 matrix elements");for(unsigned i=0;i<16;++i){double v=finite_number(m[i]);if(std::abs(v)>std::numeric_limits<float>::max())throw std::invalid_argument("Matrix float overflow");s.view_projection.m[i]=static_cast<float>(v);}
     const auto& entities=j.at("entities");if(!entities.is_array()||entities.size()>max_frame_entities)throw std::invalid_argument("Too many entities");
-    for(const auto& e:entities){Entity entity;entity.id=hex_address(e.at("id").get<std::string>());entity.feet=vector_value(e.at("feet"));entity.head=vector_value(e.at("head"));entity.label=bounded_string(e.at("label"),128);double health=finite_number(e.at("health"));if(std::abs(health)>std::numeric_limits<float>::max())throw std::invalid_argument("Health overflow");entity.health=static_cast<float>(health);s.entities.push_back(std::move(entity));}
+    for(const auto& e:entities){Entity entity;entity.id=hex_address(e.at("id").get<std::string>());entity.feet=vector_value(e.at("feet"));entity.head=vector_value(e.at("head"));entity.label=bounded_string(e.at("label"),128);double health=finite_number(e.at("health"));if(std::abs(health)>std::numeric_limits<float>::max())throw std::invalid_argument("Health overflow");entity.health=static_cast<float>(health);
+        if(e.contains("bones")){const auto& bones=e.at("bones");if(!bones.is_array()||(!bones.empty()&&bones.size()!=bone_parents.size()))throw std::invalid_argument("Invalid skeleton size");for(const auto& b:bones)entity.bones.push_back(vector_value(b));}
+        s.entities.push_back(std::move(entity));}
     if(!s.world_ready&&!s.entities.empty())throw std::invalid_argument("Unavailable world cannot carry entities");
     return frame;
 }
 class Recording {
     std::vector<RecordedFrame> frames_;
     std::vector<Json> inspections_;
-    std::size_t entity_count_{};
+    std::size_t entity_count_{},serialized_bytes_{};
+    static constexpr std::size_t max_serialized_bytes=8*1024*1024;
     std::string source_;
 public:
     explicit Recording(std::string source="synthetic demo"):source_(std::move(source)){if(source_.size()>512)throw std::invalid_argument("Source too long");}
@@ -41,18 +44,19 @@ public:
     const std::string& source()const{return source_;}
     bool append(const Snapshot& s,std::uint64_t elapsed,std::uint64_t age){
         if(frames_.size()>=max_frames||entity_count_+s.entities.size()>max_recorded_entities)return false;
-        RecordedFrame f{elapsed,age,s};encode(f);
+        RecordedFrame f{elapsed,age,s};const auto bytes=encode(f).dump().size();
         if(!frames_.empty()&&elapsed<frames_.back().elapsed_ms)throw std::invalid_argument("Non-monotonic capture time");
         // Consecutive identical publication IDs are not recorded twice.
         if(!frames_.empty()&&s.generation==frames_.back().snapshot.generation&&s.sequence==frames_.back().snapshot.sequence&&s.process_connected==frames_.back().snapshot.process_connected&&s.world_ready==frames_.back().snapshot.world_ready&&s.status==frames_.back().snapshot.status)return true;
-        frames_.push_back(std::move(f));entity_count_+=s.entities.size();return true;
+        if(serialized_bytes_+bytes>max_serialized_bytes)return false;
+        frames_.push_back(std::move(f));entity_count_+=s.entities.size();serialized_bytes_+=bytes;return true;
     }
     bool append(const Inspection& inspection){if(inspections_.size()>=128)return false;inspections_.push_back(encode(inspection));return true;}
     Json document()const{Json frames=Json::array();for(const auto& f:frames_)frames.push_back(encode(f));return {{"format","dma-base-recording"},{"version",1},{"source",source_},{"frames",frames},{"inspections",inspections_}};}
     static Recording decode(const Json& j){
         schema(j,"dma-base-recording");Recording result(bounded_string(j.at("source"),512));const auto& frames=j.at("frames");
         if(!frames.is_array()||frames.size()>max_frames)throw std::invalid_argument("Too many replay frames");
-        for(const auto& entry:frames){auto f=recorded_frame(entry);if(!result.frames_.empty()&&f.elapsed_ms<result.frames_.back().elapsed_ms)throw std::invalid_argument("Non-monotonic replay time");result.entity_count_+=f.snapshot.entities.size();if(result.entity_count_>max_recorded_entities)throw std::invalid_argument("Replay entity limit exceeded");result.frames_.push_back(std::move(f));}
+        for(const auto& entry:frames){auto f=recorded_frame(entry);if(!result.frames_.empty()&&f.elapsed_ms<result.frames_.back().elapsed_ms)throw std::invalid_argument("Non-monotonic replay time");result.entity_count_+=f.snapshot.entities.size();if(result.entity_count_>max_recorded_entities)throw std::invalid_argument("Replay entity limit exceeded");result.serialized_bytes_+=encode(f).dump().size();if(result.serialized_bytes_>max_serialized_bytes)throw std::invalid_argument("Replay byte limit exceeded");result.frames_.push_back(std::move(f));}
         const auto& inspections=j.at("inspections");if(!inspections.is_array()||inspections.size()>128)throw std::invalid_argument("Too many inspection samples");
         for(const auto& entry:inspections){candidate(entry.at("candidate"));if(entry.dump().size()>20000)throw std::invalid_argument("Oversized inspection sample");result.inspections_.push_back(entry);}
         return result;

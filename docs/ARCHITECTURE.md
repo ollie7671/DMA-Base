@@ -86,3 +86,14 @@ The virtual aim module has no transport dependencies. AimPanel owns synthetic
 Simulation and separate validated presets. It receives only frame elapsed time
 and focus, never acquisition snapshots. The output affects its virtual camera.
 See VIRTUAL-AIM.md for coordinates, reset conditions and tick limits.
+
+
+## Controlled skeleton extension (0.5.4)
+
+flat-records-v2 is an owned test layout: 14 world-space float64 vectors per record
+with fixed normalized parent indices. Rendering consumes these snapshot vectors;
+it does not read hardware or synthesize missing limbs. V1 remains bone-free.
+Bone indices/names are defined in core/snapshot.hpp; the publisher exports their
+contract in its generated profile. See CONTROLLED-DMA-TEST.md for offsets/limits.
+Acquisition adds no per-bone reads. The publisher is not a cross-read atomic
+protocol; camera/count transitions can briefly show intermediate states.

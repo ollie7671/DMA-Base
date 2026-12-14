@@ -27,15 +27,16 @@ inline Address add(Address base,std::uint64_t offset) {
     return base+offset;
 }
 struct Profile {
-    std::string process,module,build,source;
+    std::string process,module,build,source,adapter="flat-records-v1";
+    std::optional<std::uint64_t> bones;
     bool ready{},fixture{};
     std::uint64_t root_rva{},array_data{},array_count{},matrix{},stride{},position{},health{};
     unsigned max_entities=512;
     double head_height=1.8;
 };
 inline Profile parse_profile(const Json& j) {
-    if(j.at("schema_version")!=1 || j.at("adapter")!="flat-records-v1") throw std::invalid_argument("Unsupported profile schema/adapter");
-    Profile p;
+    if(j.at("schema_version")!=1 || (j.at("adapter")!="flat-records-v1" && j.at("adapter")!="flat-records-v2")) throw std::invalid_argument("Unsupported profile schema/adapter");
+    Profile p; p.adapter=j.at("adapter").get<std::string>();
     p.process=j.at("process").get<std::string>(); p.module=j.at("module").get<std::string>();
     p.build=j.at("build").get<std::string>(); p.source=j.at("source").get<std::string>();
     p.ready=j.at("ready").get<bool>(); p.fixture=j.value("fixture",false);
@@ -50,6 +51,12 @@ inline Profile parse_profile(const Json& j) {
     p.max_entities=static_cast<unsigned>(count);
     if(p.stride<24||p.stride>4096||p.position>p.stride-24||p.health>p.stride-4||p.stride*count>1048576)
         throw std::invalid_argument("Invalid record layout or read limit");
+    if(p.adapter=="flat-records-v2") {
+        if(j.at("skeleton").at("layout")!="goji-humanoid14-world-f64-v1") throw std::invalid_argument("Unsupported skeleton layout");
+        p.bones=number(m.at("record.bones_f64x3"));
+        const auto bytes=bone_parents.size()*sizeof(Vec3);
+        if(p.stride<bytes || *p.bones>p.stride-bytes) throw std::invalid_argument("Skeleton exceeds record stride");
+    }
     if(!std::isfinite(p.head_height)||p.head_height<=0||p.head_height>10000) throw std::invalid_argument("Invalid head height");
     if(p.root_rva>0xffffffffULL||p.array_data>0x100000||p.array_count>0x100000||p.matrix>0x100000)
         throw std::invalid_argument("Offset exceeds baseline limits");
@@ -66,6 +73,7 @@ public:
     explicit FlatRecordAdapter(Profile p):profile_(std::move(p)) {}
     void reset(std::uint64_t g) override { generation_=g; sequence_=0; }
     Snapshot sample(Backend& backend,Address base) override {
+        const auto started=std::chrono::steady_clock::now();
         Snapshot s; s.process_connected=true; s.generation=generation_; s.sequence=++sequence_;
         try {
             if(!profile_.ready) throw std::runtime_error("Profile is a template; populate and validate it first");
@@ -98,12 +106,18 @@ public:
                     std::memcpy(&e.health,row+profile_.health,sizeof(float));
                     if(!std::isfinite(e.feet.x)||!std::isfinite(e.feet.y)||!std::isfinite(e.feet.z)||!std::isfinite(e.health)) continue;
                     e.head=e.feet; e.head.z+=profile_.head_height;
+                    if(profile_.bones) {
+                        e.bones.resize(bone_parents.size());
+                        std::memcpy(e.bones.data(),row+*profile_.bones,e.bones.size()*sizeof(Vec3));
+                        if(std::all_of(e.bones.begin(),e.bones.end(),[](Vec3 v){return finite(v);})) e.head=e.bones[3];
+                        else {e.bones.clear();++s.rejected_skeletons;}
+                    }
                     e.label="Entity "+std::to_string(i); s.entities.push_back(std::move(e));
                 }
             }
-            s.world_ready=true; s.status="flat-records-v1";
+            s.world_ready=true; s.status=profile_.adapter;
         } catch(const std::exception& e) { s.entities.clear(); s.status=e.what(); }
-        s.telemetry=backend.telemetry(); s.captured=std::chrono::steady_clock::now(); return s;
+        s.telemetry=backend.telemetry(); s.captured=std::chrono::steady_clock::now(); s.sample_ms=std::chrono::duration<double,std::milli>(s.captured-started).count(); return s;
     }
 };
 }

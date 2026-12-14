@@ -109,6 +109,10 @@ void entities(const Snapshot* s,const Settings& cfg,bool enabled,ImDrawList* dra
     draw->PushClipRect(origin,ImVec2(origin.x+size.x,origin.y+size.y),true);
     auto color=[](const std::array<float,4>& c){return ImGui::ColorConvertFloat4ToU32(ImVec4(c[0],c[1],c[2],c[3]));};
     for(const auto& e:s->entities){
+        if(cfg.skeletons&&e.bones.size()==bone_parents.size())for(std::size_t i=1;i<bone_parents.size();++i){
+            auto a=project(e.bones[i],s->view_projection,size.x,size.y),b=project(e.bones[bone_parents[i]],s->view_projection,size.x,size.y);
+            if(a&&b)draw->AddLine(ImVec2(origin.x+static_cast<float>(a->x),origin.y+static_cast<float>(a->y)),ImVec2(origin.x+static_cast<float>(b->x),origin.y+static_cast<float>(b->y)),color(cfg.text_color),cfg.box_thickness);
+        }
         auto head=project(e.head,s->view_projection,size.x,size.y),feet=project(e.feet,s->view_projection,size.x,size.y);
         if(!head||!feet)continue;
         float height=static_cast<float>(std::abs(head->y-feet->y));if(height<2)continue;
@@ -191,7 +195,11 @@ int main(int argc,char** argv){
                     goji::toggle("Name / HP label",cfg.labels);ImGui::ColorEdit4("Label color",cfg.text_color.data(),ImGuiColorEditFlags_NoInputs);
                     goji::toggle("Health bar",cfg.health_bars);ImGui::TextDisabled("Bar scale: 0-100 HP");
                     ImGui::SliderFloat("Font size",&cfg.font_px,10,40,"%.0f px");
-                    ImGui::TextWrapped("Skeletal bones are shown in the virtual aim lab. This snapshot format supplies only head and feet.");
+                    goji::toggle("Read skeleton",cfg.skeletons);
+                    ImGui::TextWrapped("Draws supplied world-space bones from the completed snapshot. Older profiles have no bones.");
+                    if(snapshot){std::size_t n=0;for(const auto& e:snapshot->entities)if(!e.bones.empty())++n;
+                        ImGui::Text("%zu entities | %zu skeletons",snapshot->entities.size(),n);
+                        ImGui::Text("Acquisition: %.2f ms",snapshot->sample_ms);}
                     ImGui::EndChild();if(wide)ImGui::SameLine();
                     ImGui::BeginChild("entity-card",ImVec2(0,0),ImGuiChildFlags_Borders);
                     ImGui::TextUnformatted("ENTITY PREVIEW");ImGui::TextDisabled("%s",diagnostics.replay?"Recorded snapshot":demo?"Synthetic entities":"Adapter snapshot");
@@ -247,7 +255,7 @@ int main(int argc,char** argv){
                     ImGui::Text("Scatter handles opened: %llu",static_cast<unsigned long long>(snapshot->telemetry.handles_opened));
                     ImGui::Text("Scatter handles closed: %llu",static_cast<unsigned long long>(snapshot->telemetry.handles_closed));
                     if(ImGui::Button("Copy report")) {
-                        auto data=diagnostics.replay?diag::encode(diagnostics.replay->frame()):report(*snapshot);data["build"]="GojiWare 0.5.3";data["mode"]=diagnostics.replay?"replay":demo?"synthetic demo":inspection_only?"live inspection":"live";
+                        auto data=diagnostics.replay?diag::encode(diagnostics.replay->frame()):report(*snapshot);data["build"]="GojiWare 0.5.4";data["mode"]=diagnostics.replay?"replay":demo?"synthetic demo":inspection_only?"live inspection":"live";
                         data["draw_fps"]=ImGui::GetIO().Framerate;data["draw_ms"]=draw_ms;data["present_ms"]=present_ms;data["snapshot_age_ms"]=age;
                         ImGui::SetClipboardText(data.dump(2).c_str());
                     }

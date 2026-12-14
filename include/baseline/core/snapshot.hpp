@@ -9,7 +9,11 @@ namespace baseline {
 struct Vec3 { double x{},y{},z{}; };
 struct Point { double x{},y{}; };
 struct Matrix { std::array<float,16> m{}; }; // row-major, clip = M * [x,y,z,1]
-struct Entity { std::uint64_t id{}; Vec3 feet, head; std::string label; float health{}; };
+// Explicit normalized skeleton contract; positions are world-space, not engine transforms.
+inline constexpr std::array<int,14> bone_parents{-1,0,1,2,2,4,5,2,7,8,0,10,0,12};
+inline constexpr std::array<const char*,14> bone_names{"pelvis","chest","neck","head","left_shoulder","left_elbow","left_hand","right_shoulder","right_elbow","right_hand","left_knee","left_foot","right_knee","right_foot"};
+inline bool finite(Vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
+struct Entity { std::uint64_t id{}; Vec3 feet, head; std::string label; float health{}; std::vector<Vec3> bones; };
 struct Snapshot {
     bool process_connected{}, world_ready{};
     std::uint64_t generation{}, sequence{};
@@ -18,6 +22,8 @@ struct Snapshot {
     std::vector<Entity> entities;
     Telemetry telemetry;
     std::string status;
+    double sample_ms{};
+    unsigned rejected_skeletons{};
 };
 inline std::optional<Point> project(Vec3 p, const Matrix& matrix, double width, double height) {
     if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z)||width<=0||height<=0) return {};
