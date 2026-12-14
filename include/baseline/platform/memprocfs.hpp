@@ -14,6 +14,7 @@
 #include "baseline/core/memory.hpp"
 #include <filesystem>
 #include <string>
+#include <fstream>
 
 namespace baseline {
 class MemProcDriver final : public ScatterDriver {
@@ -48,8 +49,26 @@ public:
                   const std::string& module, const std::string& device="fpga") {
         static_assert(sizeof(void*)==8,"Use an x64 build");
         const auto path=std::filesystem::absolute(folder/"vmm.dll");
+        const auto log_folder=std::filesystem::temp_directory_path()/"GojiWare";
+        std::filesystem::create_directories(log_folder);
+        const auto session=std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64());
+        const auto startup_path=log_folder/("startup-"+session+".txt");
+        const auto sdk_path=log_folder/("memprocfs-"+session+".log");
+        std::ofstream startup(startup_path,std::ios::out);
+        if(!startup)throw std::runtime_error("Cannot create startup log: "+startup_path.u8string());
+        auto note=[&](const std::string& text){startup<<text<<'\n';startup.flush();};
+        note("GojiWare 0.5.1 initialization");
+        note("Runtime requested: "+path.u8string());
+        note("Working directory: "+std::filesystem::current_path().u8string());
+        note("Process: "+process+"; module: "+module);
+        note("SDK log: "+sdk_path.u8string());
+        auto loaded=[&]{for(const wchar_t* name:{L"vmm.dll",L"leechcore.dll",L"FTD3XX.dll",L"FTD3XXWU.dll"}){
+            HMODULE handle=GetModuleHandleW(name);wchar_t location[32768]{};
+            if(handle&&GetModuleFileNameW(handle,location,32768))note("Loaded: "+std::filesystem::path(location).u8string());
+            else note("Not loaded: "+std::filesystem::path(name).u8string());
+        }};
         dll_=LoadLibraryExW(path.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-        if(!dll_) throw std::runtime_error("Cannot load vmm.dll/dependencies; Windows error "+std::to_string(GetLastError()));
+        if(!dll_){auto error=GetLastError();note("LoadLibraryEx failed: "+std::to_string(error));throw std::runtime_error("Cannot load vmm.dll/dependencies; Windows error "+std::to_string(error)+". Log: "+startup_path.u8string());}
         try {
             initialize_=load<decltype(initialize_)>("VMMDLL_Initialize");
             close_vmm_=load<decltype(close_vmm_)>("VMMDLL_Close");
@@ -60,13 +79,20 @@ public:
             execute_=load<decltype(execute_)>("VMMDLL_Scatter_ExecuteRead");
             clear_=load<decltype(clear_)>("VMMDLL_Scatter_Clear");
             close_scatter_=load<decltype(close_scatter_)>("VMMDLL_Scatter_CloseHandle");
-            const char* args[]={"baseline","-device",device.c_str()};
-            vmm_=initialize_(3,args);
-            if(!vmm_) throw std::runtime_error("DMA initialization failed");
+            const auto sdk_log=sdk_path.u8string();
+            const char* args[]={"GojiWare","-device",device.c_str(),"-memmap","auto","-printf","-v","-logfile",sdk_log.c_str(),"-loglevel","f:6"};
+            note("Initializing: -device "+device+" -memmap auto -printf -v -logfile <SDK log> -loglevel f:6");
+            loaded();
+            vmm_=initialize_(static_cast<DWORD>(sizeof(args)/sizeof(args[0])),args);
+            loaded();
+            if(!vmm_)throw std::runtime_error("MemProcFS initialization failed. Logs: "+log_folder.u8string());
+            note("MemProcFS initialized; looking up process");
             if(!pid_lookup_(vmm_,process.c_str(),&pid_)) throw std::runtime_error("Process not found: "+process);
             base_=module_lookup_(vmm_,pid_,module.c_str());
             if(!base_) throw std::runtime_error("Module not found: "+module);
-        } catch(...) { cleanup(); throw; }
+            note("Connected: PID "+std::to_string(pid_)+"; module base (decimal) "+std::to_string(base_));
+        } catch(const std::exception& e) {note(std::string("ERROR: ")+e.what());cleanup();throw;}
+          catch(...) {note("ERROR: unknown initialization exception");cleanup();throw;}
     }
     MemProcDriver(const MemProcDriver&)=delete;
     MemProcDriver& operator=(const MemProcDriver&)=delete;

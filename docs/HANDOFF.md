@@ -93,3 +93,12 @@ status is user-entered evidence, never inferred from one successful read.
 included the seventh MAKCU fake-API contract test. See issue #4 for new diagnostic
 visual/hardware acceptance checks. The corrected source commit is
 829de9cbca66345c958b10e7f270a48e5507eb44. No graphic/device test is implied by CI.
+
+## 0.5.1 initialization diagnostics
+
+User confirmed standalone MemProcFS can enumerate Marathon but GojiWare fails
+before PID lookup, even when launched from the runtime directory. Added
+-memmap auto to match the successful standalone command and enabled SDK
+console/file logging. Each attempt writes unique startup-*.txt and memprocfs-*.log
+under %TEMP%/GojiWare. Wrapper logs requested/loaded DLL paths and startup stage.
+This is a diagnostic fix, not a confirmed hardware resolution. No offsets changed.

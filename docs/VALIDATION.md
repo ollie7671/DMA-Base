@@ -102,3 +102,15 @@ and packaged GojiWare.exe and the test/demo programs. The additional ninth local
 test uses an external fake MAKCU API header. Compilation emits MSVC conversion
 warnings; none blocked the build or tests. No physical device or DX11 visual test
 is implied. The separately delivered ZIP uses the cross-built static C++ runtime.
+
+## 0.5.1 initialization diagnostics
+
+User confirmed standalone MemProcFS can enumerate Marathon but GojiWare fails
+before PID lookup, even when launched from the runtime directory. Added
+-memmap auto to match the successful standalone command and enabled SDK
+console/file logging. Each attempt writes unique startup-*.txt and memprocfs-*.log
+under %TEMP%/GojiWare. Wrapper logs requested/loaded DLL paths and startup stage.
+This is a diagnostic fix, not a confirmed hardware resolution. No offsets changed.
+
+0.5.1 Windows x64 cross-compilation passed for desktop, probe and GDI example.
+Initialization against user hardware remains untested; collect the new logs.
