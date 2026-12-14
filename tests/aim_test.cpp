@@ -15,6 +15,7 @@ int main(){try{
     auto wrapped=s.camera;wrapped.yaw=179;CHECK(std::abs(measure(wrapped,{-std::sin(rad(1))*30,1.6,-std::cos(rad(1))*30})->yaw_error-2)<1e-8);
     auto o=controller.step(s,c,.016,true,true,false);CHECK(o.target==1&&o.dx>0&&o.dy<=0);
     c.bone=Bone::Pelvis;o=controller.step(s,c,.016,true,true,false);CHECK(o.target==1&&o.dy>=0);
+    s.targets[0].bones[3]=Vec3{1,1.6,30};c.bone=Bone::Closest;o=controller.step(s,c,.016,true,true,false);CHECK(o.bone==Bone::Neck);c.bone=Bone::Pelvis;
     s.targets[0].bones[2].reset();CHECK(controller.step(s,c,.016,true,true,false).status==Status::NoTarget);
     c.bone=Bone::Head;s.targets={target(2,{4,1.6,30}),target(1,{2,1.6,30})};controller.reset();CHECK(controller.step(s,c,.016,true,true,false).target==1);
     s.targets[1].bones[0]=Vec3{8,1.6,30};CHECK(controller.step(s,c,.016,true,true,false).target==1); // retained outside acquire, inside release
@@ -43,8 +44,12 @@ int main(){try{
     sim.reset();sim.advance(500,c,true,true,false);CHECK(sim.frame_ticks==50&&sim.dropped_ms==450);sim.advance(0,c,true,true,false);CHECK(sim.frame_ticks==0);
     Simulation one,two;for(int i=0;i<100;++i)one.advance(10,c,true,true,false);for(int i=0;i<200;++i)two.advance(5,c,true,true,false);CHECK(one.camera.yaw==two.camera.yaw&&one.camera.pitch==two.camera.pitch);
     one.advance(16,c,true,false,false);CHECK(one.frame_ticks==0&&one.output.status==Status::Unfocused);
+    c=Config{};c.enabled=true;c.acquire_deg=30;c.release_deg=40;c.half_life_ms=0;c.half_life_y_ms=0;c.max_speed_deg_s=1;c.max_accel_deg_s2=50000;c.max_counts=512;
+    s.targets={target(1,{3,7,30})};controller.reset();o=controller.step(s,c,.05,true,true,false);CHECK(std::abs(o.dx)<=2&&std::abs(o.dy)>50);
+    int fast_y=std::abs(o.dy);c.half_life_y_ms=1000;o=controller.step(s,c,.05,true,true,false);CHECK(std::abs(o.dy)<fast_y&&std::abs(o.dx)<=2);
+    c.max_speed_y_deg_s=1;o=controller.step(s,c,.05,true,true,false);CHECK(std::abs(o.dy)<=2);
     LabConfig lab;auto j=encode(lab);CHECK(encode(decode(j))==j);
-    rejects([&]{auto bad=j;bad["dpi"]=800.5;decode(bad);});rejects([&]{auto bad=j;bad["bone"]=3;decode(bad);});rejects([&]{auto bad=j;bad["release_deg"]=1;decode(bad);});rejects([&]{auto bad=j;bad["vertical_ratio"]=nullptr;decode(bad);});
+    rejects([&]{auto bad=j;bad["dpi"]=800.5;decode(bad);});rejects([&]{auto bad=j;bad["bone"]=7;decode(bad);});rejects([&]{auto bad=j;bad["release_deg"]=1;decode(bad);});rejects([&]{auto bad=j;bad["vertical_ratio"]=nullptr;decode(bad);});
     rejects([&]{auto bad=c;bad.strength=std::numeric_limits<double>::quiet_NaN();validate(bad);});
     std::cout<<"PASS: virtual targeting, selected bones, filtering, lock hysteresis, calibration, cancellation, bounded simulation and presets\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -53,3 +53,16 @@ No task above establishes selected-bone aiming or complete UE5 actor enumeration
 - [x] Portable behavioral tests and Windows x64 cross-build.
 - [ ] User Windows visual/focus/resize testing of shell and virtual lab.
 - [ ] Hardware integration remains separate from the virtual feature.
+
+## Expanded user feature list
+
+- [x] Independent Players/AI synthetic styles: boxes/types, names, distance,
+  health, shield and explicit skeleton; Player shell placeholders/backpack rarity.
+- [x] Synthetic loot rarity/type filter, mock server table and range-controlled radar.
+- [x] Neck/shoulder/closest bone selection; separate X/Y speed and smoothing; guides.
+- [x] Virtual input passthrough report relay and local-dot test.
+- [ ] Real visibility source and input passthrough device route.
+- [ ] Game-specific field adapters, shell assets, server source and radar orientation.
+- [#5 GojiWare visual/virtual aim acceptance](https://github.com/ollie7671/DMA-Base/issues/5)
+
+See FEATURES.md for the complete requested-feature mapping.

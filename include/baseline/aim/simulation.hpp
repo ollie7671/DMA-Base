@@ -18,8 +18,8 @@ public:
         const std::array<Vec3,4> roots={Vec3{3+motion,0,30},Vec3{-5-motion*.5,0,42},Vec3{1,0,22},Vec3{12+motion,0,38}};
         for(std::size_t i=0;i<roots.size();++i){
             Target t;t.id=i+1;t.friendly=i==2;t.visible=!(occluded&&i==0);
-            for(unsigned b=0;b<3;++b)t.bones[b]=Vec3{roots[i].x,roots[i].y+std::array<double,3>{1.8,1.2,.8}[b],roots[i].z};
-            if(missing_bone)t.bones[static_cast<unsigned>(cfg.bone)].reset();
+            for(unsigned b=0;b<bone_count;++b)t.bones[b]=Vec3{roots[i].x+(b==4?.3:b==5?-.3:0),roots[i].y+std::array<double,6>{1.8,1.2,.8,1.55,1.45,1.45}[b],roots[i].z};
+            if(missing_bone){if(cfg.bone==Bone::Closest)for(auto& bone:t.bones)bone.reset();else t.bones[static_cast<unsigned>(cfg.bone)].reset();}
             s.targets.push_back(t);
         }return s;
     }

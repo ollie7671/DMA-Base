@@ -11,8 +11,12 @@ ui/goji_theme.hpp supplies palette and widgets. Main desktop uses six sidebar
 pages. Real mouse/MAKCU and live snapshot integration are intentionally absent.
 ABCurves remains separate. Read VIRTUAL-AIM.md before extending this module.
 
-Native 8-test suite passed; Windows x64 cross-build passed including GojiWare.exe.
-Windows/Ubuntu CI results will be recorded in VALIDATION.md after the pushed run.
+The first 0.5 code commit passed Windows/Ubuntu CI run 49395100332.
+The later requested feature expansion needs the new run recorded in VALIDATION.md.
+Read FEATURES.md: normalized synthetic Players/AI/World models and controls,
+mock server list/radar/loot, six bones + closest, X/Y speed/smoothing, and virtual
+relay were added after the first 0.5 commit. New feature scenes are separate from
+acquisition/replay. Real visibility/device passthrough remains unavailable.
 No Windows visual or hardware test has occurred in this cloud workspace.
 
 Prior checkpoint follows for provenance.

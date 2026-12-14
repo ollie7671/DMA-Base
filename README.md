@@ -16,6 +16,11 @@ synthetic **Virtual aim lab**. Select a bone, calibrate DPI/cm360 and ADS, adjus
 FOV, smoothing and limits, then test camera motion inside the preview.
 See [VIRTUAL-AIM.md](docs/VIRTUAL-AIM.md). No physical mouse output is connected.
 
+The requested Players, AI and World features also have a synthetic test workspace,
+including shields, shell placeholders, skeletons, rarity filters, radar and mock
+server rows. Misc contains a virtual passthrough test. See the exact scope and
+live dependencies in [FEATURES.md](docs/FEATURES.md).
+
 ## Included
 
 - DirectX 11 host, dockable/detachable ImGui panels and black fullscreen fuser view.
@@ -52,7 +57,7 @@ a Marathon entity reader. The inspector adds no automatic physical input.
 Extract the entire package, then double-click `GojiWare.exe` or `RUN-DEMO.cmd`.
 Keep `profiles/demo.json` next to the EXE in its supplied folder.
 
-1. Confirm three moving entities appear on the Visuals page.
+1. Try Visuals > Players, AI and World; Adapter snapshot shows acquisition data.
 2. Change the theme, colors, boxes and font size; save/reload a preset in Settings.
 3. Choose a display. F11 toggles fullscreen; Insert hides/shows the menu;
    F8 toggles entity drawing. Hotkeys apply while this application is focused.

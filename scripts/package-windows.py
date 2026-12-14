@@ -14,7 +14,7 @@ if not (binaries/'GojiWare.exe').is_file(): raise SystemExit('Missing GojiWare.e
 revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
 with tempfile.TemporaryDirectory() as tmp:
     stage=Path(tmp)/'GojiWare-Windows';stage.mkdir()
-    for name in ('GojiWare','aim_demo','aim_tests','baseline_demo','esp_window','dma_probe','abcurves_demo','baseline_tests','settings_tests','diagnostics_tests','abcurves_tests','abcurves_loader_tests','abcurves_math_tests','makcu_contract_tests'):
+    for name in ('GojiWare','aim_demo','aim_tests','visuals_tests','baseline_demo','esp_window','dma_probe','abcurves_demo','baseline_tests','settings_tests','diagnostics_tests','abcurves_tests','abcurves_loader_tests','abcurves_math_tests','makcu_contract_tests'):
         source=binaries/(name+'.exe')
         if source.exists(): shutil.copy2(source,stage/source.name)
     shutil.copytree(root/'profiles',stage/'profiles')
