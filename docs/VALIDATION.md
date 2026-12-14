@@ -62,3 +62,12 @@ The 0.4 Windows x64 cross-build completed, including the live backend, desktop
 and diagnostics test EXE. No new compiler warnings were emitted in that final
 incremental build. This is not a visual or hardware test. Windows CI results for
 0.4 are recorded below when available; the earlier run above applies to 0.3.
+
+Corrected 0.4 CI run
+[49390081416](https://github.com/ollie7671/DMA-Base/actions/runs/49390081416)
+passed for commit `829de9cbca66345c958b10e7f270a48e5507eb44`: Windows MSVC build
+and **6/6 native Windows tests**, plus the Ubuntu build and six tests. The extra
+local seventh test uses the separately available MAKCU contract header. The first
+Windows run failed on a test identifier colliding with the SDK's `small` macro;
+the renamed fixture passed the corrected run. Desktop visual and actual hardware
+checks remain open in issue #4.

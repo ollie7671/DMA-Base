@@ -40,3 +40,6 @@ No task above establishes selected-bone aiming or complete UE5 actor enumeration
 - [x] Selected-sample recording and bounded snapshot replay with seek/step/speed.
 - [x] Replay isolation, original stale age, session-invalidated inspection requests.
 - [ ] User visual/hardware verification of the new panels and inspection mode.
+
+- [x] 0.4 Windows and Ubuntu CI build/tests passed in run 49390081416.
+- [#4 Diagnostic workspace visual and hardware validation](https://github.com/ollie7671/DMA-Base/issues/4)
