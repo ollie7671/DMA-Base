@@ -128,3 +128,11 @@ Hardware confirmation is still required; the font issue is separate from DMA.
 
 0.5.2 Windows x64 cross-build passed. Existing GDI MONITORINFO initializer
 warning remains. Actual hardware connection and Windows font display need testing.
+
+## 0.5.3 controlled target
+
+Local GCC suite passed 10/10 tests. New test samples the controlled target's
+compiled layout through FlatRecordAdapter using the in-memory driver and checks
+health changes, zero/one/three entity counts, mirrored camera and pause/reset.
+This is a decoder contract test, not hardware validation. A Windows-only startup
+self-test checks generated root RVA/profile and local publication without DMA.

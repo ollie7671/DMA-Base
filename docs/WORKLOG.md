@@ -115,3 +115,15 @@ before -printf/device options. Removed this executable-name argument and put
 ImGui's bundled vector font to remove the separate initialization warning.
 Source: https://github.com/ufrisk/MemProcFS/blob/master/vmm/vmmdll_core.c
 Hardware confirmation is still required; the font issue is separate from DMA.
+
+## 0.5.3 controlled target
+
+User confirmed 0.5.2 initialized successfully and read 4/4 module-header bytes
+4D 5A 90 00 at the reported module base. This validates that read only, not any
+Marathon gameplay offsets. User agreed to move to an owned test application.
+Added GojiTest.exe (main PC publisher), generated flat-records-v1 profile, local
+keys for health/count/camera/motion and decoder contract tests. See
+CONTROLLED-DMA-TEST.md. Keep acquisition view distinct from local feature fixtures.
+Test target does not read other processes, use DMA or emit physical input itself.
+Remaining: user two-PC hardware verification, true skeletal data and production
+coherence. No user computer/browser was opened by the agent.
