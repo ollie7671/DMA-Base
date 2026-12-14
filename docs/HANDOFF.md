@@ -1,3 +1,22 @@
+# Current checkpoint — GojiWare 0.5
+
+User requested virtual aiming, a screenshot-inspired sidebar/card UI, GojiWare
+branding and MonsterVerse-inspired colors. Do not open/control their computer.
+Windows executable is now GojiWare.exe (CMake target remains dma_base). Existing
+LocalAppData/DMA-Base profiles remain compatible. Repository name is unchanged.
+
+New aim/controller.hpp, simulation.hpp and presets.hpp supply only virtual
+targeting; ui/aim_panel.hpp renders synthetic scene, controls and reports.
+ui/goji_theme.hpp supplies palette and widgets. Main desktop uses six sidebar
+pages. Real mouse/MAKCU and live snapshot integration are intentionally absent.
+ABCurves remains separate. Read VIRTUAL-AIM.md before extending this module.
+
+Native 8-test suite passed; Windows x64 cross-build passed including GojiWare.exe.
+Windows/Ubuntu CI results will be recorded in VALIDATION.md after the pushed run.
+No Windows visual or hardware test has occurred in this cloud workspace.
+
+Prior checkpoint follows for provenance.
+
 # Agent handoff — DMA Base 0.4
 
 Repository: https://github.com/ollie7671/DMA-Base (private).

@@ -43,3 +43,13 @@ No task above establishes selected-bone aiming or complete UE5 actor enumeration
 
 - [x] 0.4 Windows and Ubuntu CI build/tests passed in run 49390081416.
 - [#4 Diagnostic workspace visual and hardware validation](https://github.com/ollie7671/DMA-Base/issues/4)
+
+## 0.5 GojiWare / virtual aim
+
+- [x] Pure selected-bone controller, calibration, filters, lock hysteresis and limits.
+- [x] Synthetic virtual camera, local activation, reset guards, bounded stepping.
+- [x] Separate validated aim presets and copyable virtual report.
+- [x] GojiWare shell, Atomic Blue/Evolved Pink, corner/fill/thickness/health controls.
+- [x] Portable behavioral tests and Windows x64 cross-build.
+- [ ] User Windows visual/focus/resize testing of shell and virtual lab.
+- [ ] Hardware integration remains separate from the virtual feature.

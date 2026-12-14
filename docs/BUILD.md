@@ -19,7 +19,7 @@ should come from a versioned SDK build, not arbitrary binary files in a fork.
 ```bat
 BUILD-WINDOWS.cmd
 build\Release\baseline_demo.exe profiles\demo.json
-build\Release\dma_base.exe
+build\Release\GojiWare.exe
 ```
 
 The script configures x64, builds, and runs tests. Executables reside under
@@ -70,7 +70,7 @@ profile's adapter name alone will be rejected.
 
 ```bat
 build-live\Release\dma_probe.exe profiles\my-game.json C:\MemProcFS > report.json
-build-live\Release\dma_base.exe --live profiles\my-game.json C:\MemProcFS
+build-live\Release\GojiWare.exe --live profiles\my-game.json C:\MemProcFS
 ```
 
 The probe performs one snapshot and exits. The ESP samples continuously on a

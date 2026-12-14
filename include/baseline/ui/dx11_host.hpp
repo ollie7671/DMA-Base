@@ -78,7 +78,7 @@ public:
             WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(nullptr);
             wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"DMABaseDesktop";
             window_class_=RegisterClassExW(&wc);if(!window_class_) throw std::runtime_error("Window class registration failed");
-            window_=CreateWindowExW(0,wc.lpszClassName,L"DMA Base",WS_OVERLAPPEDWINDOW,
+            window_=CreateWindowExW(0,wc.lpszClassName,L"GojiWare",WS_OVERLAPPEDWINDOW,
                 CW_USEDEFAULT,CW_USEDEFAULT,1440,900,nullptr,nullptr,wc.hInstance,this);
             if(!window_) throw std::runtime_error("Window creation failed");
             DXGI_SWAP_CHAIN_DESC sd{};sd.BufferCount=2;sd.BufferDesc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
