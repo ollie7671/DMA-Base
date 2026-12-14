@@ -71,3 +71,17 @@ local seventh test uses the separately available MAKCU contract header. The firs
 Windows run failed on a test identifier colliding with the SDK's `small` macro;
 the renamed fixture passed the corrected run. Desktop visual and actual hardware
 checks remain open in issue #4.
+
+## 0.5 virtual aim and GojiWare UI
+
+Local GCC Release build: 8/8 CTest tests passed. New virtual_aim suite covers
+projection/signs/wrapped yaw, exact bone selection, eligibility, lock hysteresis,
+priority, sensitivity, cancellation, stale/invalid input, bounded reports,
+static convergence, inverse-Y calibration, fixed tick determinism and preset
+validation. Existing settings tests cover new styling and legacy preset loading.
+The three-second synthetic demo settled to 0.0256507 degrees error. This is a
+fixture result, not an accuracy claim for a live game.
+
+Windows x64 LLVM MinGW build passed with GojiWare.exe, aim_demo.exe and
+aim_tests.exe, plus the existing targets. No new warnings in these build logs.
+Actual DX11 rendering, keyboard/focus UX, DPI behavior and hardware are untested.

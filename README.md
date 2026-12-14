@@ -1,12 +1,20 @@
-# DMA Base
+# GojiWare
 
 Reusable C++17 acquisition, device input, and Windows visualization baseline.
 The desktop uses DirectX 11 and Dear ImGui; its renderer consumes completed
 snapshots without issuing memory or mouse-device calls.
 
-**Windows test package: run `dma_base.exe`.** It opens a synthetic three-entity
-scene without DMA hardware. The 0.4 package contains a cross-compiled x64 EXE;
+**Windows test package: run `GojiWare.exe`.** It opens a synthetic three-entity
+scene without DMA hardware. The 0.5 package contains a cross-compiled x64 EXE;
 Windows graphics and physical hardware still need runtime testing.
+
+## New in 0.5
+
+GojiWare adds the reference-inspired sidebar/card layout, Atomic Blue and Evolved
+Pink palettes, corner/filled boxes, thickness and health styling, plus a separate
+synthetic **Virtual aim lab**. Select a bone, calibrate DPI/cm360 and ADS, adjust
+FOV, smoothing and limits, then test camera motion inside the preview.
+See [VIRTUAL-AIM.md](docs/VIRTUAL-AIM.md). No physical mouse output is connected.
 
 ## Included
 
@@ -24,7 +32,7 @@ Windows graphics and physical hardware still need runtime testing.
 
 ## Diagnostics added in 0.4
 
-Open **Memory inspection** or **Recording / replay** from the top menu. Inspect
+Open **Diagnostics**, then **Memory inspection** or **Recording / replay**. Inspect
 supplied addresses as numeric values/vectors/pointers; save named candidate notes
 and evidence; record bounded snapshots and inspection samples; replay them with
 pause, stepping and scrubbing while disconnected from hardware.
@@ -32,7 +40,7 @@ pause, stepping and scrubbing while disconnected from hardware.
 Inspection-only live mode works before a game adapter exists:
 
 ```bat
-dma_base.exe --inspect PROCESS.exe MODULE.exe C:\MemProcFS
+GojiWare.exe --inspect PROCESS.exe MODULE.exe C:\MemProcFS
 ```
 
 See [DIAGNOSTICS.md](docs/DIAGNOSTICS.md) for the synthetic test, pointer-chain
@@ -41,14 +49,14 @@ a Marathon entity reader. The inspector adds no automatic physical input.
 
 ## Run the Windows test
 
-Extract the entire package, then double-click `dma_base.exe` or `RUN-DEMO.cmd`.
+Extract the entire package, then double-click `GojiWare.exe` or `RUN-DEMO.cmd`.
 Keep `profiles/demo.json` next to the EXE in its supplied folder.
 
-1. Confirm three moving entities appear in Entity preview.
-2. Change colors/font size, dock or detach a panel, save and reload a preset.
+1. Confirm three moving entities appear on the Visuals page.
+2. Change the theme, colors, boxes and font size; save/reload a preset in Settings.
 3. Choose a display. F11 toggles fullscreen; Insert hides/shows the menu;
    F8 toggles entity drawing. Hotkeys apply while this application is focused.
-4. Test VSync on/off and the frame cap. Use **Copy report** in Performance.
+4. Test VSync on/off and the frame cap. Use **Copy report** on the Performance page.
 5. Send the report and describe any resize, DPI, or display-selection problem.
 
 Settings live at `%LOCALAPPDATA%\DMA-Base\presets`. Save a preset named `default`
@@ -65,7 +73,7 @@ On Windows with Visual Studio C++ tools and CMake:
 
 ```bat
 BUILD-WINDOWS.cmd -DBASELINE_WITH_ABCURVES=ON
-build\Release\dma_base.exe
+build\Release\GojiWare.exe
 ```
 
 See [build instructions](docs/BUILD.md) for SDK options and live commands.
@@ -81,9 +89,9 @@ UE5 entity discovery, name pools, skeletal transforms, camera conventions and
 current validated offsets need an adapter. Historical ASA references remain
 non-runnable. No new DumpSpace/SDK match is claimed by this release.
 
-The desktop does not select targets or automatically move the mouse. MAKCU and
-ABCurves are independent integration components; bone selection, an aim
-controller, physical history capture and a verified 1 kHz scheduler are not
+The desktop selects synthetic targets/bones and moves a virtual camera in the
+aim lab only. MAKCU and ABCurves remain independent components. Live target
+selection, physical history capture and a verified 1 kHz output scheduler are not
 implemented. Live mode needs a validated profile and compatible MemProcFS DLLs.
 Disconnect/reconnect in the desktop performs a fresh process lookup; automatic
 reattachment after a process restart is not implemented.
@@ -96,6 +104,7 @@ reattachment after a process restart is not implemented.
 | `include/baseline/platform` | MemProcFS Windows backend |
 | `include/baseline/devices` | Abstract mouse and MAKCU integration |
 | `include/baseline/motion` | ABCurves wrapper |
+| `include/baseline/aim` | Pure controller, synthetic simulation and aim presets |
 | `include/baseline/games` | Profiles and synthetic adapter |
 | `include/baseline/diagnostics` | Typed inspection, candidate files and bounded replay |
 | `include/baseline/ui` | Settings/presets and DirectX host |

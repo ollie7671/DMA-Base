@@ -1,6 +1,7 @@
 #include "baseline/ui/dx11_host.hpp"
 #include "baseline/ui/settings.hpp"
 #include "baseline/ui/diagnostics_panel.hpp"
+#include "baseline/ui/aim_panel.hpp"
 #include "baseline/games/fixture.hpp"
 #include "baseline/core/report.hpp"
 #include "backends/imgui_impl_dx11.h"
@@ -111,16 +112,14 @@ void entities(const Snapshot* s,const Settings& cfg,bool enabled,ImDrawList* dra
         float height=static_cast<float>(std::abs(head->y-feet->y));if(height<2)continue;
         ImVec2 a(origin.x+static_cast<float>(feet->x)-height*.25f,origin.y+static_cast<float>(std::min(head->y,feet->y)));
         ImVec2 b(a.x+height*.5f,a.y+height);
-        if(cfg.boxes)draw->AddRect(a,b,color(cfg.box_color),0,0,1.5f);
+        if(cfg.filled)draw->AddRectFilled(a,b,(color(cfg.box_color)&0x00ffffffu)|0x25000000u);
+        if(cfg.boxes){if(cfg.corner_boxes)goji::corners(draw,a,b,color(cfg.box_color),cfg.box_thickness);else draw->AddRect(a,b,color(cfg.box_color),0,0,cfg.box_thickness);}
+        if(cfg.health_bars){draw->AddRectFilled(ImVec2(a.x-7,a.y),ImVec2(a.x-3,b.y),IM_COL32(32,44,56,255));draw->AddRectFilled(ImVec2(a.x-7,b.y-height*std::clamp(e.health/100.f,0.f,1.f)),ImVec2(a.x-3,b.y),color(cfg.box_color));}
         if(cfg.labels){auto label=e.label+" | "+std::to_string(static_cast<int>(std::clamp(e.health,0.f,1000000.f)))+" HP";draw->AddText(ImVec2(a.x,a.y-ImGui::GetFontSize()-3),color(cfg.text_color),label.c_str());}
     }
     draw->PopClipRect();
 }
-void panel(const char* name,ImVec2 pos,ImVec2 size){
-    auto* vp=ImGui::GetMainViewport();ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x+pos.x,vp->WorkPos.y+pos.y),ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(size,ImGuiCond_FirstUseEver);
-    ImGui::Begin(name);
-}
+
 }
 int main(int argc,char** argv){
     try{
@@ -131,7 +130,7 @@ int main(int argc,char** argv){
             std::string mode=argv[1];if(mode=="--demo"&&argc==3){profile_path=argv[2];}
             else if(mode=="--live"&&argc==4){demo=false;profile_path=argv[2];runtime=argv[3];}
             else if(mode=="--inspect"&&argc==5){demo=false;inspection_only=true;profile.process=argv[2];profile.module=argv[3];profile.build="unverified";runtime=argv[4];}
-            else throw std::runtime_error("Usage: dma_base.exe [--demo profile.json | --live profile.json runtime-folder | --inspect process.exe module.exe runtime-folder]");
+            else throw std::runtime_error("Usage: GojiWare.exe [--demo profile.json | --live profile.json runtime-folder | --inspect process.exe module.exe runtime-folder]");
         }
         if(!inspection_only)profile=load_profile(profile_path.string());
         if(!inspection_only&&(!profile.ready||profile.fixture!=demo))throw std::runtime_error("Profile is unconfigured or does not match selected mode");
@@ -140,12 +139,13 @@ int main(int argc,char** argv){
         const std::string ini=(root/"layout.ini").string();
         Dx11Host host;ImGuiSession session(host,ini.c_str());Acquisition acquisition;acquisition.start(profile,demo,runtime,inspection_only);
         DiagnosticWorkspace diagnostics(root,profile.process,profile.module,profile.build);
+        AimPanel aim_lab(root);int page=0;bool advanced=false;
         auto monitors=displays();bool place=true,menu=true,enabled=true;Keys keys;
         char preset_name[49]="default";auto names=presets.list();std::array<float,180> frames{};size_t frame_index=0;
         auto last=Clock::now();double present_ms=0,draw_ms=0;
         while(host.pump()){
             auto tick=Clock::now();double frame_delta=std::chrono::duration<double,std::milli>(tick-last).count();frames[frame_index++%frames.size()]=static_cast<float>(frame_delta);last=tick;
-            if(host.minimized()){std::this_thread::sleep_for(std::chrono::milliseconds(50));continue;}
+            if(host.minimized()){aim_lab.suspend();std::this_thread::sleep_for(std::chrono::milliseconds(50));continue;}
             auto pressed=keys.poll(process_focused()&&!ImGui::GetIO().WantTextInput);
             if(pressed[cfg.menu_key])menu=!menu;
             if(pressed[cfg.fullscreen_key]){cfg.fullscreen=!cfg.fullscreen;place=true;}
@@ -156,22 +156,47 @@ int main(int argc,char** argv){
                 if(found==monitors.end())found=monitors.begin();
                 cfg.monitor_device=found->device;host.place(*found,cfg.fullscreen);place=false;
             }
-            ImGui_ImplDX11_NewFrame();ImGui_ImplWin32_NewFrame();ImGui::NewFrame();ImGui::PushFont(nullptr,cfg.font_px);
+            goji::theme(cfg.evolved);ImGui_ImplDX11_NewFrame();ImGui_ImplWin32_NewFrame();ImGui::NewFrame();ImGui::PushFont(nullptr,cfg.font_px);
             auto snapshot=acquisition.mailbox.latest();
             if(diagnostics.replay){diagnostics.replay->advance(frame_delta,diagnostics.speed);snapshot=std::make_shared<const Snapshot>(diagnostics.replay->display_snapshot());}
             else diagnostics.collect(snapshot,acquisition.inspections.latest());
             if(menu){
-                if(ImGui::BeginMainMenuBar()){
-                    ImGui::MenuItem("Memory inspection",nullptr,&diagnostics.visible);
-                    ImGui::MenuItem("Recording / replay",nullptr,&diagnostics.replay_visible);
-                    ImGui::EndMainMenuBar();
-                }
-                ImGui::DockSpaceOverViewport();
-                diagnostics.inspector(acquisition.inspections,acquisition.running());
-                if(diagnostics.recording_panel(demo?"synthetic demo":profile.process+" | "+profile.module+" | build "+profile.build))acquisition.stop();
-                if(diagnostics.replay)snapshot=std::make_shared<const Snapshot>(diagnostics.replay->display_snapshot());
-                else snapshot=acquisition.mailbox.latest();
-                panel("Connection",{16,16},{430,210});
+                auto* vp=ImGui::GetMainViewport();
+                ImGui::SetNextWindowPos(vp->WorkPos);ImGui::SetNextWindowSize(vp->WorkSize);ImGui::SetNextWindowViewport(vp->ID);
+                ImGui::Begin("GojiWare##shell",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoDocking);
+                ImGui::BeginChild("navigation",ImVec2(190,0),ImGuiChildFlags_Borders);
+                ImGui::TextColored(goji::accent(cfg.evolved),"G O J I W A R E");ImGui::TextDisabled("DMA WORKSPACE  /  0.5");ImGui::Spacing();ImGui::Separator();ImGui::Spacing();
+                const char* pages[]={"Visuals","Virtual aim lab","Connection","Settings","Performance","Diagnostics"};
+                for(int i=0;i<6;++i){if(ImGui::Selectable(pages[i],page==i,0,ImVec2(0,40)))page=i;}
+                ImGui::Spacing();ImGui::Separator();ImGui::TextDisabled("COLOR SIGNATURE");
+                if(ImGui::RadioButton("Atomic blue",!cfg.evolved))cfg.evolved=false;
+                if(ImGui::RadioButton("Evolved pink",cfg.evolved))cfg.evolved=true;
+                ImGui::Spacing();ImGui::TextWrapped("%s",diagnostics.replay?"REPLAY":demo?"SYNTHETIC DEMO":inspection_only?"LIVE INSPECTION":"LIVE FLAT RECORDS");
+                ImGui::TextDisabled("%s  menu",key_name(cfg.menu_key).c_str());ImGui::TextDisabled("%s  fullscreen",key_name(cfg.fullscreen_key).c_str());
+                ImGui::EndChild();ImGui::SameLine();
+                ImGui::BeginChild("page",ImVec2(0,0));
+                if(page!=1)aim_lab.suspend();
+                if(page==0){
+                    goji::heading("VISUALS","Entity styling / completed snapshot preview");
+                    bool wide=ImGui::GetContentRegionAvail().x>680;
+                    ImGui::BeginChild("visual-controls",ImVec2(wide?320.f:0,wide?0:420),ImGuiChildFlags_Borders);
+                    goji::toggle("ESP toggle",enabled);goji::toggle("Box toggle",cfg.boxes);
+                    ImGui::TextUnformatted("Box thickness");ImGui::SetNextItemWidth(-1);ImGui::SliderFloat("##thickness",&cfg.box_thickness,1,5,"%.1f px");
+                    goji::toggle("Filled box",cfg.filled);goji::toggle("Corner box",cfg.corner_boxes);ImGui::Separator();
+                    ImGui::ColorEdit4("ESP color",cfg.box_color.data(),ImGuiColorEditFlags_NoInputs);
+                    if(ImGui::Button("Use theme color")){auto a=goji::accent(cfg.evolved);cfg.box_color={a.x,a.y,a.z,1};}
+                    goji::toggle("Name / HP label",cfg.labels);ImGui::ColorEdit4("Label color",cfg.text_color.data(),ImGuiColorEditFlags_NoInputs);
+                    goji::toggle("Health bar",cfg.health_bars);ImGui::TextDisabled("Bar scale: 0-100 HP");
+                    ImGui::SliderFloat("Font size",&cfg.font_px,10,40,"%.0f px");
+                    ImGui::TextWrapped("Skeletal bones are shown in the virtual aim lab. This snapshot format supplies only head and feet.");
+                    ImGui::EndChild();if(wide)ImGui::SameLine();
+                    ImGui::BeginChild("entity-card",ImVec2(0,0),ImGuiChildFlags_Borders);
+                    ImGui::TextUnformatted("ENTITY PREVIEW");ImGui::TextDisabled("%s",diagnostics.replay?"Recorded snapshot":demo?"Synthetic entities":"Adapter snapshot");
+                    ImVec2 origin=ImGui::GetCursorScreenPos(),size=ImGui::GetContentRegionAvail();size.x=std::max(size.x,1.f);size.y=std::max(size.y,280.f);
+                    auto* draw=ImGui::GetWindowDrawList();draw->AddRectFilled(origin,ImVec2(origin.x+size.x,origin.y+size.y),IM_COL32(6,9,14,255),6);
+                    entities(snapshot.get(),cfg,enabled,draw,origin,size);ImGui::Dummy(size);ImGui::EndChild();
+                }else if(page==1){aim_lab.draw(frame_delta,process_focused());}
+                else if(page==2){goji::heading("CONNECTION","Acquisition status and session control");
                 ImGui::TextUnformatted(diagnostics.replay?"REPLAY: recorded data":demo?"DEMO: synthetic entities":inspection_only?"LIVE: inspection only":"LIVE: flat-record adapter");
                 ImGui::TextWrapped("%s",snapshot?snapshot->status.c_str():"Waiting for snapshot");
                 ImGui::BeginDisabled(diagnostics.replay.has_value());
@@ -180,16 +205,9 @@ int main(int argc,char** argv){
                 }
                 ImGui::EndDisabled();ImGui::SameLine();ImGui::Checkbox("Show entities",&enabled);
                 ImGui::TextWrapped("%s: menu | %s: fullscreen | %s: entities",key_name(cfg.menu_key).c_str(),key_name(cfg.fullscreen_key).c_str(),key_name(cfg.esp_key).c_str());
-                ImGui::TextWrapped("Hotkeys apply while this app is focused.");ImGui::End();
-                panel("Appearance",{16,240},{430,290});
-                ImGui::Checkbox("Boxes",&cfg.boxes);ImGui::SameLine();ImGui::Checkbox("Labels",&cfg.labels);
-                ImGui::ColorEdit4("Boxes",cfg.box_color.data());ImGui::ColorEdit4("Text",cfg.text_color.data());
-                ImGui::SliderFloat("Font size",&cfg.font_px,10,40,"%.0f px");
-                ImGui::Checkbox("VSync (main window)",&cfg.vsync);ImGui::BeginDisabled(cfg.vsync);
-                ImGui::SliderInt("Frame cap",&cfg.fps_limit,30,240);ImGui::EndDisabled();
-                ImGui::SliderInt("Hide stale after ms",&cfg.stale_ms,50,5000);
-                ImGui::TextWrapped("Panels can dock or detach. Hide the menu for a black fuser view.");ImGui::End();
-                panel("Profiles and keys",{16,545},{430,300});
+                ImGui::TextWrapped("Hotkeys apply while this app is focused.");
+
+                }else if(page==3){goji::heading("SETTINGS","Profiles / local keys / displays");
                 if(ImGui::BeginCombo("Saved presets",preset_name)){
                     for(const auto& name:names)if(ImGui::Selectable(name.c_str(),name==preset_name)){std::strncpy(preset_name,name.c_str(),48);preset_name[48]=0;}
                     ImGui::EndCombo();
@@ -200,12 +218,21 @@ int main(int argc,char** argv){
                 ImGui::TextWrapped("%s",notice.c_str());
                 key_picker("Menu",cfg.menu_key,cfg.fullscreen_key,cfg.esp_key);
                 key_picker("Fullscreen",cfg.fullscreen_key,cfg.menu_key,cfg.esp_key);
-                key_picker("Entities",cfg.esp_key,cfg.menu_key,cfg.fullscreen_key);ImGui::End();
-                panel("Entity preview",{465,16},{910,490});
-                ImVec2 origin=ImGui::GetCursorScreenPos(),size=ImGui::GetContentRegionAvail();size.x=std::max(size.x,1.f);size.y=std::max(size.y,1.f);
-                auto* draw=ImGui::GetWindowDrawList();draw->AddRectFilled(origin,ImVec2(origin.x+size.x,origin.y+size.y),IM_COL32(0,0,0,255));
-                entities(snapshot.get(),cfg,enabled,draw,origin,size);ImGui::Dummy(size);ImGui::End();
-                panel("Performance",{465,525},{490,320});
+                key_picker("Entities",cfg.esp_key,cfg.menu_key,cfg.fullscreen_key);
+
+                ImGui::Separator();ImGui::Checkbox("VSync (main window)",&cfg.vsync);ImGui::BeginDisabled(cfg.vsync);ImGui::SliderInt("Frame cap",&cfg.fps_limit,30,240);ImGui::EndDisabled();
+                ImGui::SliderInt("Hide stale after ms",&cfg.stale_ms,50,5000);
+                if(ImGui::Button("Refresh displays")){monitors=displays();place=true;}
+                for(const auto& d:monitors){
+                    auto label=d.device+"  "+std::to_string(d.area.right-d.area.left)+" x "+std::to_string(d.area.bottom-d.area.top);
+                    if(ImGui::RadioButton(label.c_str(),cfg.monitor_device==d.device)){cfg.monitor_device=d.device;place=true;}
+                }
+                if(ImGui::Checkbox("Fullscreen fuser view",&cfg.fullscreen))place=true;
+                if(ImGui::Button("Hide menu"))menu=false;
+                ImGui::TextWrapped("Save a preset named default to restore these settings at launch. Dock layout is saved separately.");
+                if(ImGui::Button("Close application"))host.close();
+
+                }else if(page==4){goji::heading("PERFORMANCE","Observed frame and acquisition timings");
                 ImGui::Text("%.1f FPS | previous draw %.2f ms",ImGui::GetIO().Framerate,draw_ms);
                 ImGui::Text("Previous Present: %.2f ms",present_ms);
                 ImGui::PlotLines("Frame ms",frames.data(),static_cast<int>(frames.size()),static_cast<int>(frame_index%frames.size()),nullptr,0,50,ImVec2(0,70));
@@ -216,7 +243,7 @@ int main(int argc,char** argv){
                     ImGui::Text("Scatter handles opened: %llu",static_cast<unsigned long long>(snapshot->telemetry.handles_opened));
                     ImGui::Text("Scatter handles closed: %llu",static_cast<unsigned long long>(snapshot->telemetry.handles_closed));
                     if(ImGui::Button("Copy report")) {
-                        auto data=diagnostics.replay?diag::encode(diagnostics.replay->frame()):report(*snapshot);data["build"]="DMA Base 0.4.0";data["mode"]=diagnostics.replay?"replay":demo?"synthetic demo":inspection_only?"live inspection":"live";
+                        auto data=diagnostics.replay?diag::encode(diagnostics.replay->frame()):report(*snapshot);data["build"]="GojiWare 0.5.0";data["mode"]=diagnostics.replay?"replay":demo?"synthetic demo":inspection_only?"live inspection":"live";
                         data["draw_fps"]=ImGui::GetIO().Framerate;data["draw_ms"]=draw_ms;data["present_ms"]=present_ms;data["snapshot_age_ms"]=age;
                         ImGui::SetClipboardText(data.dump(2).c_str());
                     }
@@ -228,18 +255,19 @@ int main(int argc,char** argv){
                         ImGui::TreePop();
                     }
                 }
-                ImGui::TextWrapped("FPS and timings are measured locally. Demo throughput does not predict DMA throughput.");ImGui::End();
-                panel("Displays",{975,525},{400,320});
-                if(ImGui::Button("Refresh displays")){monitors=displays();place=true;}
-                for(const auto& d:monitors){
-                    auto label=d.device+"  "+std::to_string(d.area.right-d.area.left)+" x "+std::to_string(d.area.bottom-d.area.top);
-                    if(ImGui::RadioButton(label.c_str(),cfg.monitor_device==d.device)){cfg.monitor_device=d.device;place=true;}
+                ImGui::TextWrapped("FPS and timings are measured locally. Demo throughput does not predict DMA throughput.");
+
+                }else if(page==5){goji::heading("DIAGNOSTICS","Inspection / candidate notebook / capture and replay");
+                    ImGui::TextWrapped("Open a diagnostic window below. These tools retain their dockable layout.");
+                    if(ImGui::Button("Memory inspection")){diagnostics.visible=true;advanced=true;}
+                    if(ImGui::Button("Recording / replay")){diagnostics.replay_visible=true;advanced=true;}
+                    ImGui::Checkbox("Show diagnostic windows",&advanced);
                 }
-                if(ImGui::Checkbox("Fullscreen fuser view",&cfg.fullscreen))place=true;
-                if(ImGui::Button("Hide menu"))menu=false;
-                ImGui::TextWrapped("Save a preset named default to restore these settings at launch. Dock layout is saved separately.");
-                if(ImGui::Button("Close application"))host.close();ImGui::End();
+                ImGui::EndChild();ImGui::End();
+                if(advanced){diagnostics.inspector(acquisition.inspections,acquisition.running());
+                    if(diagnostics.recording_panel(demo?"synthetic demo":profile.process+" | "+profile.module+" | build "+profile.build))acquisition.stop();}
             }else{
+                aim_lab.suspend();
                 auto* vp=ImGui::GetMainViewport();entities(snapshot.get(),cfg,enabled,ImGui::GetBackgroundDrawList(vp),vp->Pos,vp->Size);
                 if(diagnostics.replay)ImGui::GetBackgroundDrawList(vp)->AddText(ImVec2(vp->Pos.x+12,vp->Pos.y+12),IM_COL32(255,190,80,255),"REPLAY - recorded data");
             }
@@ -250,5 +278,5 @@ int main(int argc,char** argv){
             else if(!cfg.vsync)std::this_thread::sleep_until(tick+std::chrono::microseconds(1000000/cfg.fps_limit));
         }
         return 0;
-    }catch(const std::exception& e){std::cerr<<e.what()<<'\n';MessageBoxA(nullptr,e.what(),"DMA Base",MB_OK|MB_ICONERROR);return 1;}
+    }catch(const std::exception& e){std::cerr<<e.what()<<'\n';MessageBoxA(nullptr,e.what(),"GojiWare",MB_OK|MB_ICONERROR);return 1;}
 }

@@ -68,3 +68,14 @@ The corrected 0.4 run 49390081416 passed on Windows and Ubuntu, including six
 native tests on each runner. Its Windows artifact was created successfully.
 The final source tree and local GitHub-tracking checkout are synchronized; the
 Windows test ZIP records the published source revision and per-file SHA-256.
+
+## 2026-12-14 — GojiWare 0.5
+
+Implemented the requested synthetic aiming lab and reference-inspired desktop
+restyle. Branded the app/executable GojiWare; retained repository and local data
+paths for compatibility. Added Atomic Blue and Evolved Pink palettes. Controller
+uses explicit bones, angle/distance filters, lock release hysteresis, calibrated
+integer reports and bounded synthetic stepping; no device/live adapter wiring.
+Added aim presets, reports and behavior tests. Local native eight-test suite and
+Windows x64 cross-build passed. User computer/browser was not opened or controlled.
+See VIRTUAL-AIM.md and VALIDATION.md for behavior and remaining runtime checks.

@@ -8,7 +8,10 @@ int main() {
     try {
         using namespace baseline::ui;
         Settings s; s.monitor_device="\\\\.\\DISPLAY2"; s.box_color={.1f,.2f,.3f,.4f};
+        s.evolved=true;s.corner_boxes=false;s.filled=true;s.box_thickness=3;
         auto j=encode(s); CHECK(encode(decode(j))==j);
+        auto legacy=j;legacy.erase("visuals");CHECK(decode(legacy).box_thickness==2);
+        rejects([&]{auto bad=j;bad["visuals"]["box_thickness"]=20;decode(bad);});
         rejects([&]{auto bad=j; bad["fps_limit"]=1e50;decode(bad);});
         rejects([&]{auto bad=j; bad["fps_limit"]=120.5;decode(bad);});
         rejects([&]{auto bad=j; bad["keys"]["menu"]=s.esp_key;decode(bad);});

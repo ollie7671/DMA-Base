@@ -78,3 +78,11 @@ Recording/Replay are portable data/timeline components. DiagnosticWorkspace owns
 local candidate/capture files and the ImGui controls. It never owns or calls a
 memory driver. Replay loading stops acquisition; the renderer receives labeled
 recorded snapshots with their source age preserved. See DIAGNOSTICS.md for limits.
+
+## GojiWare 0.5
+
+The primary desktop is a sidebar/card shell; utility diagnostics remain detachable.
+The virtual aim module has no transport dependencies. AimPanel owns synthetic
+Simulation and separate validated presets. It receives only frame elapsed time
+and focus, never acquisition snapshots. The output affects its virtual camera.
+See VIRTUAL-AIM.md for coordinates, reset conditions and tick limits.
