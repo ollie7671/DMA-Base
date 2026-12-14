@@ -12,7 +12,9 @@ pages. Real mouse/MAKCU and live snapshot integration are intentionally absent.
 ABCurves remains separate. Read VIRTUAL-AIM.md before extending this module.
 
 The first 0.5 code commit passed Windows/Ubuntu CI run 49395100332.
-The later requested feature expansion needs the new run recorded in VALIDATION.md.
+The expanded feature commit 12ab4a530c01e5f91484e66f4d0407c24dcc5418 passed
+Windows/Ubuntu run 49396836146: 8/8 tests each (9/9 local with fake MAKCU contract).
+See issue #5 for user visual acceptance; FEATURES.md maps every requested feature.
 Read FEATURES.md: normalized synthetic Players/AI/World models and controls,
 mock server list/radar/loot, six bones + closest, X/Y speed/smoothing, and virtual
 relay were added after the first 0.5 commit. New feature scenes are separate from

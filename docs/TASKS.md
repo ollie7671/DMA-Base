@@ -66,3 +66,5 @@ No task above establishes selected-bone aiming or complete UE5 actor enumeration
 - [#5 GojiWare visual/virtual aim acceptance](https://github.com/ollie7671/DMA-Base/issues/5)
 
 See FEATURES.md for the complete requested-feature mapping.
+
+- [x] Expanded GojiWare Windows/Ubuntu CI build and 8/8 tests each: run 49396836146.
