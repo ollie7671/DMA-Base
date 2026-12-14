@@ -38,7 +38,7 @@ int main(){
         bad=recording.document();bad["frames"][0]["elapsed_ms"]=200;rejects([&]{Recording::decode(bad);});bad=recording.document();bad["frames"][0]["matrix"][0]=1e100;rejects([&]{Recording::decode(bad);});
         bad=recording.document();bad["frames"][0]["entities"][0]["health"]=nullptr;rejects([&]{Recording::decode(bad);});bad=recording.document();bad["frames"][0]["world_ready"]=false;rejects([&]{Recording::decode(bad);});
         Recording empty;rejects([&]{Replay x(empty);});
-        Recording capped;Snapshot small;small.generation=1;for(std::size_t i=0;i<max_frames;++i){small.sequence=i+1;CHECK(capped.append(small,i,0));}small.sequence++;CHECK(!capped.append(small,max_frames,0));
+        Recording capped;Snapshot empty_snapshot;empty_snapshot.generation=1;for(std::size_t i=0;i<max_frames;++i){empty_snapshot.sequence=i+1;CHECK(capped.append(empty_snapshot,i,0));}empty_snapshot.sequence++;CHECK(!capped.append(empty_snapshot,max_frames,0));
         Recording entities_capped;Snapshot many=s;many.entities.resize(max_frame_entities,s.entities[0]);for(unsigned i=0;i<64;++i){many.sequence=i;CHECK(entities_capped.append(many,i,0));}many.sequence++;CHECK(!entities_capped.append(many,65,0));
         {std::ofstream f(root/"truncated.json");f<<"{\"format\":";}rejects([&]{read_document(root/"truncated.json");});
         {std::ofstream f(root/"deep.json");f<<std::string(40,'[')<<"0"<<std::string(40,']');}rejects([&]{read_document(root/"deep.json");});rejects([&]{read_document(root/"recording.json",10);});
