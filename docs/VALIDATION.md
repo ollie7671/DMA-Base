@@ -114,3 +114,17 @@ This is a diagnostic fix, not a confirmed hardware resolution. No offsets change
 
 0.5.1 Windows x64 cross-compilation passed for desktop, probe and GDI example.
 Initialization against user hardware remains untested; collect the new logs.
+
+## 0.5.2 API argument correction
+
+The user's console showed only an ImGui default-font heuristic warning. Inspection
+of upstream VmmDllCore_InitializeConfig shows parsing starts at argv[0] and unknown
+arguments return FALSE. Our wrapper prepended baseline/GojiWare, causing rejection
+before -printf/device options. Removed this executable-name argument and put
+-printf/-v first. Retained memmap auto and per-attempt logs. Explicitly selected
+ImGui's bundled vector font to remove the separate initialization warning.
+Source: https://github.com/ufrisk/MemProcFS/blob/master/vmm/vmmdll_core.c
+Hardware confirmation is still required; the font issue is separate from DMA.
+
+0.5.2 Windows x64 cross-build passed. Existing GDI MONITORINFO initializer
+warning remains. Actual hardware connection and Windows font display need testing.

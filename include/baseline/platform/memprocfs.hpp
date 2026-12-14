@@ -57,7 +57,7 @@ public:
         std::ofstream startup(startup_path,std::ios::out);
         if(!startup)throw std::runtime_error("Cannot create startup log: "+startup_path.u8string());
         auto note=[&](const std::string& text){startup<<text<<'\n';startup.flush();};
-        note("GojiWare 0.5.1 initialization");
+        note("GojiWare 0.5.2 initialization");
         note("Runtime requested: "+path.u8string());
         note("Working directory: "+std::filesystem::current_path().u8string());
         note("Process: "+process+"; module: "+module);
@@ -80,7 +80,8 @@ public:
             clear_=load<decltype(clear_)>("VMMDLL_Scatter_Clear");
             close_scatter_=load<decltype(close_scatter_)>("VMMDLL_Scatter_CloseHandle");
             const auto sdk_log=sdk_path.u8string();
-            const char* args[]={"GojiWare","-device",device.c_str(),"-memmap","auto","-printf","-v","-logfile",sdk_log.c_str(),"-loglevel","f:6"};
+            // Library API parses argv from index zero; do not prepend an executable name.
+            const char* args[]={"-printf","-v","-device",device.c_str(),"-memmap","auto","-logfile",sdk_log.c_str(),"-loglevel","f:6"};
             note("Initializing: -device "+device+" -memmap auto -printf -v -logfile <SDK log> -loglevel f:6");
             loaded();
             vmm_=initialize_(static_cast<DWORD>(sizeof(args)/sizeof(args[0])),args);
