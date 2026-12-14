@@ -79,3 +79,12 @@ integer reports and bounded synthetic stepping; no device/live adapter wiring.
 Added aim presets, reports and behavior tests. Local native eight-test suite and
 Windows x64 cross-build passed. User computer/browser was not opened or controlled.
 See VIRTUAL-AIM.md and VALIDATION.md for behavior and remaining runtime checks.
+
+### Feature-list continuation
+
+User supplied Players/AI/World/Aimbot/Misc requirements while 0.5 was being
+packaged. Added synthetic feature model/presets/preview pages, explicit absent
+optional fields for future adapters, mock server rows and fixed-axis radar, loot
+filters, virtual relay test, six bones plus closest, per-axis response controls
+and guide toggles. Actual visibility and physical passthrough are still pending.
+No fixtures are injected into live acquisition or its recorded snapshots.

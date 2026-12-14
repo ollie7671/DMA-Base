@@ -17,25 +17,27 @@ inline double deg(double radians){return radians*180.0/pi;}
 inline double wrap(double degrees){return std::remainder(degrees,360.0);}
 struct Vec3 {double x{},y{},z{};}; // +X right, +Y up, +Z forward
 inline bool finite(Vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
-enum class Bone {Head,Chest,Pelvis};
+enum class Bone {Head,Chest,Pelvis,Neck,RightShoulder,LeftShoulder,Closest};
+inline constexpr unsigned bone_count=6;
+inline const char* bone_name(Bone b){constexpr const char* names[]={"Head","Chest","Pelvis","Neck","Right shoulder","Left shoulder","Closest"};auto i=static_cast<unsigned>(b);return i<7?names[i]:"Invalid";}
 enum class Priority {Crosshair,Distance};
 struct Config {
     bool enabled=false,lock_target=true,require_visible=true,skip_friendly=true,invert_y=false;
     Bone bone=Bone::Head;
     Priority priority=Priority::Crosshair;
     double acquire_deg=12,release_deg=18,deadzone_deg=.04,max_distance=200,stale_ms=250;
-    double half_life_ms=90,strength=1,max_speed_deg_s=120,max_accel_deg_s2=1500;
+    double half_life_ms=90,half_life_y_ms=90,strength=1,max_speed_deg_s=120,max_speed_y_deg_s=120,max_accel_deg_s2=1500;
     int dpi=800,max_counts=128;
     double hip_cm360=40,ads_cm360=60,vertical_ratio=1;
-    auto values()const{return std::tie(enabled,lock_target,require_visible,skip_friendly,invert_y,bone,priority,acquire_deg,release_deg,deadzone_deg,max_distance,stale_ms,half_life_ms,strength,max_speed_deg_s,max_accel_deg_s2,dpi,max_counts,hip_cm360,ads_cm360,vertical_ratio);}
+    auto values()const{return std::tie(enabled,lock_target,require_visible,skip_friendly,invert_y,bone,priority,acquire_deg,release_deg,deadzone_deg,max_distance,stale_ms,half_life_ms,half_life_y_ms,strength,max_speed_deg_s,max_speed_y_deg_s,max_accel_deg_s2,dpi,max_counts,hip_cm360,ads_cm360,vertical_ratio);}
     bool operator==(const Config& b)const{return values()==b.values();}
 };
 inline void validate(const Config& c){
     auto in=[](double v,double lo,double hi){return std::isfinite(v)&&v>=lo&&v<=hi;};
-    if(static_cast<int>(c.bone)<0||static_cast<int>(c.bone)>2||static_cast<int>(c.priority)<0||static_cast<int>(c.priority)>1||
+    if(static_cast<int>(c.bone)<0||static_cast<int>(c.bone)>6||static_cast<int>(c.priority)<0||static_cast<int>(c.priority)>1||
        !in(c.acquire_deg,.1,45)||!in(c.release_deg,c.acquire_deg,60)||!in(c.deadzone_deg,0,c.acquire_deg)||
-       !in(c.max_distance,1,10000)||!in(c.stale_ms,1,5000)||!in(c.half_life_ms,0,2000)||!in(c.strength,0,1)||
-       !in(c.max_speed_deg_s,.1,2000)||!in(c.max_accel_deg_s2,1,50000)||c.dpi<50||c.dpi>64000||c.max_counts<1||c.max_counts>32767||
+       !in(c.max_distance,1,10000)||!in(c.stale_ms,1,5000)||!in(c.half_life_ms,0,2000)||!in(c.half_life_y_ms,0,2000)||!in(c.strength,0,1)||
+       !in(c.max_speed_deg_s,.1,2000)||!in(c.max_speed_y_deg_s,.1,2000)||!in(c.max_accel_deg_s2,1,50000)||c.dpi<50||c.dpi>64000||c.max_counts<1||c.max_counts>32767||
        !in(c.hip_cm360,1,1000)||!in(c.ads_cm360,1,1000)||!in(c.vertical_ratio,.1,10))throw std::invalid_argument("Virtual aim setting outside supported range");
 }
 struct Calibration {double yaw_per_count{},pitch_per_count{};};
@@ -45,7 +47,7 @@ inline Calibration calibration(const Config& c,bool ads){
 }
 struct Camera {Vec3 eye{0,1.6,0};double yaw{},pitch{},horizontal_fov=90,width=2560,height=1440;};
 inline bool valid(const Camera& c){return finite(c.eye)&&std::isfinite(c.yaw)&&std::abs(c.yaw)<1e9&&std::isfinite(c.pitch)&&std::abs(c.pitch)<=89&&std::isfinite(c.horizontal_fov)&&c.horizontal_fov>=10&&c.horizontal_fov<=150&&std::isfinite(c.width)&&c.width>=1&&c.width<=16384&&std::isfinite(c.height)&&c.height>=1&&c.height<=16384;}
-struct Target {std::uint64_t id{};std::array<std::optional<Vec3>,3> bones;bool alive=true,visible=true,friendly=false;};
+struct Target {std::uint64_t id{};std::array<std::optional<Vec3>,bone_count> bones;bool alive=true,visible=true,friendly=false;};
 struct Scene {Camera camera;std::vector<Target> targets;std::uint64_t generation=1;double age_ms{};};
 struct Measurement {double yaw_error{},pitch_error{},angle{},distance{},x{},y{};};
 inline std::optional<Measurement> measure(const Camera& c,Vec3 point){
@@ -69,6 +71,7 @@ class Controller {
     std::uint64_t locked_{},generation_{};
     double vx_{},vy_{},residual_x_{},residual_y_{};
     bool ads_{};
+    Bone previous_bone_=Bone::Head;
     std::optional<Config> config_;
     void clear_motion(){vx_=vy_=residual_x_=residual_y_=0;}
     static void limit(double& x,double& y,double maximum){double n=std::hypot(x,y);if(n>maximum){x*=maximum/n;y*=maximum/n;}}
@@ -93,30 +96,38 @@ public:
         if(!active)return stop(Status::Inactive);
         if(!valid(scene.camera)||!std::isfinite(dt)||dt<=0||dt>.05||!std::isfinite(scene.age_ms)||scene.age_ms<0||scene.targets.size()>256)return stop(Status::Invalid);
         if(scene.age_ms>cfg.stale_ms)return stop(Status::Stale);
-        struct Choice {std::uint64_t id;Measurement m;};
+        struct Choice {std::uint64_t id;Measurement m;Bone bone;};
         std::optional<Choice> best,retained;std::array<std::uint64_t,256> seen{};std::size_t count=0;
         for(const auto& target:scene.targets){
             if(target.id==0||std::find(seen.begin(),seen.begin()+static_cast<std::ptrdiff_t>(count),target.id)!=seen.begin()+static_cast<std::ptrdiff_t>(count))return stop(Status::Invalid);
             seen[count++]=target.id;
             if(!target.alive||(cfg.require_visible&&!target.visible)||(cfg.skip_friendly&&target.friendly))continue;
-            const auto& bone=target.bones[static_cast<unsigned>(cfg.bone)];if(!bone)continue;
-            auto m=measure(scene.camera,*bone);if(!m||m->distance>cfg.max_distance)continue;
-            if(cfg.lock_target&&target.id==locked_&&m->angle<=cfg.release_deg)retained=Choice{target.id,*m};
+            std::optional<Measurement> m;Bone selected=cfg.bone;
+            for(unsigned index=0;index<bone_count;++index){
+                if(cfg.bone!=Bone::Closest&&index!=static_cast<unsigned>(cfg.bone))continue;
+                if(!target.bones[index])continue;
+                auto candidate=measure(scene.camera,*target.bones[index]);
+                if(candidate&&candidate->distance<=cfg.max_distance&&(!m||candidate->angle<m->angle)){m=candidate;selected=static_cast<Bone>(index);}
+            }
+            if(!m)continue;
+            if(cfg.lock_target&&target.id==locked_&&m->angle<=cfg.release_deg)retained=Choice{target.id,*m,selected};
             if(m->angle>cfg.acquire_deg)continue;
             double score=cfg.priority==Priority::Crosshair?m->angle:m->distance;
             double old=best?(cfg.priority==Priority::Crosshair?best->m.angle:best->m.distance):0;
-            if(!best||score<old||(score==old&&target.id<best->id))best=Choice{target.id,*m};
+            if(!best||score<old||(score==old&&target.id<best->id))best=Choice{target.id,*m,selected};
         }
         auto choice=retained?retained:best;if(!choice)return stop(Status::NoTarget);
-        if(locked_!=choice->id)clear_motion();
+        if(locked_!=choice->id||previous_bone_!=choice->bone)clear_motion();
+        previous_bone_=choice->bone;out.bone=choice->bone;
         locked_=choice->id;out.target=locked_;out.error=choice->m;
         if(cfg.strength==0){clear_motion();out.status=Status::ZeroStrength;return out;}
         if(out.error.angle<=cfg.deadzone_deg){clear_motion();out.status=Status::Deadzone;return out;}
         double ex=out.error.yaw_error,ey=out.error.pitch_error;
-        double alpha=cfg.half_life_ms==0?1:-std::expm1(-std::log(2.0)*dt/(cfg.half_life_ms/1000.0));
-        double desired_x=ex*alpha*cfg.strength/dt,desired_y=ey*alpha*cfg.strength/dt;
+        auto alpha=[&](double half_life){return half_life==0?1:-std::expm1(-std::log(2.0)*dt/(half_life/1000.0));};
+        double desired_x=std::clamp(ex*alpha(cfg.half_life_ms)*cfg.strength/dt,-cfg.max_speed_deg_s,cfg.max_speed_deg_s);
+        double desired_y=std::clamp(ey*alpha(cfg.half_life_y_ms)*cfg.strength/dt,-cfg.max_speed_y_deg_s,cfg.max_speed_y_deg_s);
         double braking=std::sqrt(2*cfg.max_accel_deg_s2*std::max(0.0,std::hypot(ex,ey)-cfg.deadzone_deg));
-        limit(desired_x,desired_y,std::min(cfg.max_speed_deg_s,braking));
+        limit(desired_x,desired_y,braking);
         double change_x=desired_x-vx_,change_y=desired_y-vy_;limit(change_x,change_y,cfg.max_accel_deg_s2*dt);vx_+=change_x;vy_+=change_y;
         auto toward=[](double step,double error){return step*error<=0?0:std::copysign(std::min(std::abs(step),std::abs(error)),error);};
         double sx=toward(vx_*dt,ex),sy=toward(vy_*dt,ey);vx_=sx/dt;vy_=sy/dt;

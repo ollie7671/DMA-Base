@@ -85,3 +85,12 @@ fixture result, not an accuracy claim for a live game.
 Windows x64 LLVM MinGW build passed with GojiWare.exe, aim_demo.exe and
 aim_tests.exe, plus the existing targets. No new warnings in these build logs.
 Actual DX11 rendering, keyboard/focus UX, DPI behavior and hardware are untested.
+
+### Expanded feature list
+
+After the user's additional requirements, the local suite passed **9/9** tests.
+New visual_features covers absent optional data, synthetic fields, loot filtering,
+settings validation and bounded/disabled/unfocused virtual relay behavior. Aim
+tests additionally cover nearest supplied bone and independent X/Y response.
+The expanded Windows cross-build passed. The first 0.5 CI run 49395100332 passed
+7 tests on Windows and Ubuntu before this expansion; a new CI run follows.

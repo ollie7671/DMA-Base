@@ -7,14 +7,15 @@ The application does not send these reports to Windows, MAKCU or a game.
 
 ## Controls
 
-- Select Head, Chest or Pelvis. A missing selected bone is rejected; there is no
+- Select Head, Neck, Chest, Pelvis, Right Shoulder, Left Shoulder or Closest.
+  Closest chooses the nearest eligible projected bone among these six. A missing selected bone is rejected; there is no
   silent fallback to a different bone.
 - Choose closest-to-reticle or distance priority. Acquisition and release cones
   are half angles in degrees. Target locking retains an eligible target until it
   leaves the larger release cone. Dead, hidden (when required), friendly (when
   excluded), distant and offscreen targets are rejected.
-- Response uses exponential angular smoothing (half-life), strength, angular
-  velocity/acceleration limits, a dead zone and integer report caps. Fractional
+- Response uses separate X/Y exponential angular smoothing (half-lives), strength,
+  independent X/Y angular speed limits and a shared acceleration limit, a dead zone and integer report caps. Fractional
   counts accumulate; saturated whole-count backlog is discarded. Stop, reversal
   and no-overshoot clamps can override the smooth acceleration trajectory.
 - Calibrate sensitivity with DPI and measured cm/360, independently for hip and
@@ -22,6 +23,7 @@ The application does not send these reports to Windows, MAKCU or a game.
   slider. Vertical ratio/inversion and hip/ADS camera FOV are separate controls.
 - Hold/toggle/always activation supports Space, Left Shift, Left Alt or V. All
   activation applies only locally while focused and not editing text.
+- Toggle snaplines and the acquisition/release FOV circles.
 - Test moving targets, visibility, missing bones and stale input. Reset camera
   starts the scene again. Copy virtual report includes settings and simulated
   counts; it is not a hardware throughput measurement.
@@ -55,7 +57,7 @@ input and real-time scheduling are not implemented by this release.
 ## Test checklist
 
 1. Disable moving targets; enable the controller and hold Space. Target 1 should
-   approach the center and settle. Select Chest/Pelvis to change the point.
+   approach the center and settle. Select another bone or Closest to change the point.
 2. Release Space, change tabs, hide the menu or unfocus: aiming stops. Toggle mode
    must be activated again after focus loss.
 3. Missing selected bone or stale scene should stop output and explain why.

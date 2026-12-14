@@ -2,6 +2,7 @@
 #include "baseline/ui/settings.hpp"
 #include "baseline/ui/diagnostics_panel.hpp"
 #include "baseline/ui/aim_panel.hpp"
+#include "baseline/ui/visual_panel.hpp"
 #include "baseline/games/fixture.hpp"
 #include "baseline/core/report.hpp"
 #include "backends/imgui_impl_dx11.h"
@@ -139,7 +140,7 @@ int main(int argc,char** argv){
         const std::string ini=(root/"layout.ini").string();
         Dx11Host host;ImGuiSession session(host,ini.c_str());Acquisition acquisition;acquisition.start(profile,demo,runtime,inspection_only);
         DiagnosticWorkspace diagnostics(root,profile.process,profile.module,profile.build);
-        AimPanel aim_lab(root);int page=0;bool advanced=false;
+        AimPanel aim_lab(root);VisualPanel visual_lab(root);int page=0;bool advanced=false;
         auto monitors=displays();bool place=true,menu=true,enabled=true;Keys keys;
         char preset_name[49]="default";auto names=presets.list();std::array<float,180> frames{};size_t frame_index=0;
         auto last=Clock::now();double present_ms=0,draw_ms=0;
@@ -166,8 +167,8 @@ int main(int argc,char** argv){
                 ImGui::Begin("GojiWare##shell",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoDocking);
                 ImGui::BeginChild("navigation",ImVec2(190,0),ImGuiChildFlags_Borders);
                 ImGui::TextColored(goji::accent(cfg.evolved),"G O J I W A R E");ImGui::TextDisabled("DMA WORKSPACE  /  0.5");ImGui::Spacing();ImGui::Separator();ImGui::Spacing();
-                const char* pages[]={"Visuals","Virtual aim lab","Connection","Settings","Performance","Diagnostics"};
-                for(int i=0;i<6;++i){if(ImGui::Selectable(pages[i],page==i,0,ImVec2(0,40)))page=i;}
+                const char* pages[]={"Visuals","Virtual aim lab","Connection","Settings","Performance","Diagnostics","Misc"};
+                for(int i=0;i<7;++i){if(ImGui::Selectable(pages[i],page==i,0,ImVec2(0,40)))page=i;}
                 ImGui::Spacing();ImGui::Separator();ImGui::TextDisabled("COLOR SIGNATURE");
                 if(ImGui::RadioButton("Atomic blue",!cfg.evolved))cfg.evolved=false;
                 if(ImGui::RadioButton("Evolved pink",cfg.evolved))cfg.evolved=true;
@@ -177,9 +178,10 @@ int main(int argc,char** argv){
                 ImGui::BeginChild("page",ImVec2(0,0));
                 if(page!=1)aim_lab.suspend();
                 if(page==0){
+                  if(visual_lab.draw(frame_delta)){
                     goji::heading("VISUALS","Entity styling / completed snapshot preview");
                     bool wide=ImGui::GetContentRegionAvail().x>680;
-                    ImGui::BeginChild("visual-controls",ImVec2(wide?320.f:0,wide?0:420),ImGuiChildFlags_Borders);
+                    ImGui::BeginChild("visual-controls",ImVec2(wide?320.f:0,wide?0.f:420.f),ImGuiChildFlags_Borders);
                     goji::toggle("ESP toggle",enabled);goji::toggle("Box toggle",cfg.boxes);
                     ImGui::TextUnformatted("Box thickness");ImGui::SetNextItemWidth(-1);ImGui::SliderFloat("##thickness",&cfg.box_thickness,1,5,"%.1f px");
                     goji::toggle("Filled box",cfg.filled);goji::toggle("Corner box",cfg.corner_boxes);ImGui::Separator();
@@ -195,6 +197,7 @@ int main(int argc,char** argv){
                     ImVec2 origin=ImGui::GetCursorScreenPos(),size=ImGui::GetContentRegionAvail();size.x=std::max(size.x,1.f);size.y=std::max(size.y,280.f);
                     auto* draw=ImGui::GetWindowDrawList();draw->AddRectFilled(origin,ImVec2(origin.x+size.x,origin.y+size.y),IM_COL32(6,9,14,255),6);
                     entities(snapshot.get(),cfg,enabled,draw,origin,size);ImGui::Dummy(size);ImGui::EndChild();
+                  }
                 }else if(page==1){aim_lab.draw(frame_delta,process_focused());}
                 else if(page==2){goji::heading("CONNECTION","Acquisition status and session control");
                 ImGui::TextUnformatted(diagnostics.replay?"REPLAY: recorded data":demo?"DEMO: synthetic entities":inspection_only?"LIVE: inspection only":"LIVE: flat-record adapter");
@@ -263,6 +266,7 @@ int main(int argc,char** argv){
                     if(ImGui::Button("Recording / replay")){diagnostics.replay_visible=true;advanced=true;}
                     ImGui::Checkbox("Show diagnostic windows",&advanced);
                 }
+                if(page==6)visual_lab.misc(process_focused());
                 ImGui::EndChild();ImGui::End();
                 if(advanced){diagnostics.inspector(acquisition.inspections,acquisition.running());
                     if(diagnostics.recording_panel(demo?"synthetic demo":profile.process+" | "+profile.module+" | build "+profile.build))acquisition.stop();}

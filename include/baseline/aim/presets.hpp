@@ -7,11 +7,13 @@ struct LabConfig {
     Config aim;
     int activation=0,key=0; // hold/toggle/always; Space/Shift/Alt/V
     double hip_fov=90,ads_fov=55;
+    bool snaplines=true,fov_circle=true;
 };
 inline void validate(const LabConfig& c){validate(c.aim);if(c.activation<0||c.activation>2||c.key<0||c.key>3||!std::isfinite(c.hip_fov)||c.hip_fov<30||c.hip_fov>140||!std::isfinite(c.ads_fov)||c.ads_fov<10||c.ads_fov>140)throw std::invalid_argument("Invalid lab setting");}
 inline Json encode(const LabConfig& l){
     validate(l);const auto& c=l.aim;
     return {{"format","gojiware-virtual-aim"},{"version",1},{"activation",l.activation},{"key",l.key},{"hip_fov",l.hip_fov},{"ads_fov",l.ads_fov},
+      {"snaplines",l.snaplines},{"fov_circle",l.fov_circle},{"half_life_y_ms",c.half_life_y_ms},{"max_speed_y_deg_s",c.max_speed_y_deg_s},
       {"enabled",c.enabled},{"lock",c.lock_target},{"visible",c.require_visible},{"skip_friendly",c.skip_friendly},{"invert_y",c.invert_y},
       {"bone",static_cast<int>(c.bone)},{"priority",static_cast<int>(c.priority)},
       {"acquire_deg",c.acquire_deg},{"release_deg",c.release_deg},{"deadzone_deg",c.deadzone_deg},{"max_distance",c.max_distance},{"stale_ms",c.stale_ms},
@@ -23,6 +25,8 @@ inline LabConfig decode(const Json& j){
     auto integer=[&](const char* name){const auto& v=j.at(name);if(!v.is_number_integer()||v.get<double>()<0||v.get<double>()>64000)throw std::invalid_argument("Invalid integer setting");return v.get<int>();};
     auto number=[&](const char* name){const auto& v=j.at(name);if(!v.is_number())throw std::invalid_argument("Expected numeric setting");return v.get<double>();};
     l.activation=integer("activation");l.key=integer("key");l.hip_fov=number("hip_fov");l.ads_fov=number("ads_fov");
+    l.snaplines=j.value("snaplines",true);l.fov_circle=j.value("fov_circle",true);
+    c.half_life_y_ms=j.contains("half_life_y_ms")?number("half_life_y_ms"):number("half_life_ms");c.max_speed_y_deg_s=j.contains("max_speed_y_deg_s")?number("max_speed_y_deg_s"):number("max_speed_deg_s");
     c.enabled=j.at("enabled").get<bool>();c.lock_target=j.at("lock").get<bool>();c.require_visible=j.at("visible").get<bool>();c.skip_friendly=j.at("skip_friendly").get<bool>();c.invert_y=j.at("invert_y").get<bool>();
     c.bone=static_cast<Bone>(integer("bone"));c.priority=static_cast<Priority>(integer("priority"));
     c.acquire_deg=number("acquire_deg");c.release_deg=number("release_deg");c.deadzone_deg=number("deadzone_deg");c.max_distance=number("max_distance");c.stale_ms=number("stale_ms");
