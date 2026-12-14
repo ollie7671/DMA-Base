@@ -88,3 +88,10 @@ optional fields for future adapters, mock server rows and fixed-axis radar, loot
 filters, virtual relay test, six bones plus closest, per-axis response controls
 and guide toggles. Actual visibility and physical passthrough are still pending.
 No fixtures are injected into live acquisition or its recorded snapshots.
+
+Final expanded Windows/Ubuntu CI run 49396836146 passed: eight tests each,
+including virtual aiming and visual-feature suites. Windows artifact generated.
+The code commit is 12ab4a530c01e5f91484e66f4d0407c24dcc5418; final changes after
+that commit are documentation only. Packaged GojiWare-Windows-v0.5.zip with CRC,
+file-hash, PE-signature and source-revision checks. UI concept image is illustrative,
+not a screenshot or evidence of a Windows graphics test.

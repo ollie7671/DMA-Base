@@ -94,3 +94,11 @@ settings validation and bounded/disabled/unfocused virtual relay behavior. Aim
 tests additionally cover nearest supplied bone and independent X/Y response.
 The expanded Windows cross-build passed. The first 0.5 CI run 49395100332 passed
 7 tests on Windows and Ubuntu before this expansion; a new CI run follows.
+
+Final expanded code commit: 12ab4a530c01e5f91484e66f4d0407c24dcc5418.
+GitHub Actions run [49396836146](https://github.com/ollie7671/DMA-Base/actions/runs/49396836146)
+passed on Windows Server 2022/MSVC and Ubuntu: **8/8 tests each**. Windows compiled
+and packaged GojiWare.exe and the test/demo programs. The additional ninth local
+test uses an external fake MAKCU API header. Compilation emits MSVC conversion
+warnings; none blocked the build or tests. No physical device or DX11 visual test
+is implied. The separately delivered ZIP uses the cross-built static C++ runtime.
