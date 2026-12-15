@@ -8,6 +8,13 @@ snapshots without issuing memory or mouse-device calls.
 scene without DMA hardware. The 0.5 package contains a cross-compiled x64 EXE;
 Windows graphics and physical hardware still need runtime testing.
 
+## New in 0.5.5
+
+Diagnostics now supports `mat4f32`: capture a full 64-byte matrix in one sample.
+See [camera investigation and next test](docs/MARATHON-CAMERA-NOTES.md) for the
+suspected Marathon candidates and evidence. This release adds inspection tooling;
+it does not implement a Marathon ESP adapter.
+
 ## Controlled hardware test in 0.5.4
 
 Run `GojiTest.exe` on the main PC, copy its generated `goji-test-profile.json` to

@@ -21,14 +21,14 @@ inline Address hex_address(const std::string& text) {
 }
 inline std::string hex(Address value){std::ostringstream out;out<<"0x"<<std::hex<<std::uppercase<<value;return out.str();}
 inline Address checked_address_add(Address a,Address b){if(b>UINT64_MAX-a)throw std::invalid_argument("Address overflow");return a+b;}
-enum class ValueType { U32,I32,U64,F32,F64,Vec3F32,Vec3F64,Pointer };
+enum class ValueType { U32,I32,U64,F32,F64,Vec3F32,Vec3F64,Pointer,Mat4F32 };
 inline const char* type_name(ValueType type){
-    switch(type){case ValueType::U32:return "u32";case ValueType::I32:return "i32";case ValueType::U64:return "u64";case ValueType::F32:return "f32";case ValueType::F64:return "f64";case ValueType::Vec3F32:return "vec3f32";case ValueType::Vec3F64:return "vec3f64";case ValueType::Pointer:return "pointer";}
+    switch(type){case ValueType::U32:return "u32";case ValueType::I32:return "i32";case ValueType::U64:return "u64";case ValueType::F32:return "f32";case ValueType::F64:return "f64";case ValueType::Vec3F32:return "vec3f32";case ValueType::Vec3F64:return "vec3f64";case ValueType::Pointer:return "pointer";case ValueType::Mat4F32:return "mat4f32";}
     throw std::invalid_argument("Unknown value type");
 }
-inline ValueType value_type(const std::string& name){for(int i=0;i<8;++i)if(name==type_name(static_cast<ValueType>(i)))return static_cast<ValueType>(i);throw std::invalid_argument("Unknown value type");}
+inline ValueType value_type(const std::string& name){for(int i=0;i<9;++i)if(name==type_name(static_cast<ValueType>(i)))return static_cast<ValueType>(i);throw std::invalid_argument("Unknown value type");}
 inline std::uint32_t type_size(ValueType type){
-    switch(type){case ValueType::U32:case ValueType::I32:case ValueType::F32:return 4;case ValueType::U64:case ValueType::F64:case ValueType::Pointer:return 8;case ValueType::Vec3F32:return 12;case ValueType::Vec3F64:return 24;}
+    switch(type){case ValueType::U32:case ValueType::I32:case ValueType::F32:return 4;case ValueType::U64:case ValueType::F64:case ValueType::Pointer:return 8;case ValueType::Vec3F32:return 12;case ValueType::Vec3F64:return 24;case ValueType::Mat4F32:return 64;}
     throw std::invalid_argument("Unknown value type");
 }
 struct Candidate {
@@ -82,8 +82,8 @@ inline Inspection inspect(Backend& backend,Address module_base,const Candidate& 
         std::vector<Read> reads{{current,result.requested}};backend.read_many(reads,Phase::Diagnostics);auto& r=reads[0];result.received=r.received;
         if(!r.ok())throw std::runtime_error("Incomplete value read ("+std::to_string(r.received)+"/"+std::to_string(r.size)+" bytes)");
         result.read_ok=true;result.bytes=r.data;std::ostringstream value;value<<std::setprecision(17);
-        auto floats=[&](auto tag,int count){using T=decltype(tag);for(int i=0;i<count;++i){T v;std::memcpy(&v,r.data.data()+i*sizeof(T),sizeof(T));if(!std::isfinite(v))throw std::runtime_error("Non-finite floating-point value");if(i)value<<", ";value<<v;}};
-        switch(c.type){case ValueType::U32:value<<r.value<std::uint32_t>();break;case ValueType::I32:value<<r.value<std::int32_t>();break;case ValueType::U64:value<<r.value<std::uint64_t>();break;case ValueType::Pointer:value<<hex(r.value<Address>());break;case ValueType::F32:floats(float{},1);break;case ValueType::F64:floats(double{},1);break;case ValueType::Vec3F32:floats(float{},3);break;case ValueType::Vec3F64:floats(double{},3);break;}
+        auto floats=[&](auto tag,int count,int columns=0){using T=decltype(tag);for(int i=0;i<count;++i){T v;std::memcpy(&v,r.data.data()+i*sizeof(T),sizeof(T));if(!std::isfinite(v))throw std::runtime_error("Non-finite floating-point value");if(i)value<<(columns&&i%columns==0?"\n":", ");value<<v;}};
+        switch(c.type){case ValueType::U32:value<<r.value<std::uint32_t>();break;case ValueType::I32:value<<r.value<std::int32_t>();break;case ValueType::U64:value<<r.value<std::uint64_t>();break;case ValueType::Pointer:value<<hex(r.value<Address>());break;case ValueType::F32:floats(float{},1);break;case ValueType::F64:floats(double{},1);break;case ValueType::Vec3F32:floats(float{},3);break;case ValueType::Vec3F64:floats(double{},3);break;case ValueType::Mat4F32:floats(float{},16,4);break;}
         result.value=value.str();result.value_ok=true;
     }catch(const std::exception& e){result.error=e.what();}
     result.elapsed_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-tick).count();return result;

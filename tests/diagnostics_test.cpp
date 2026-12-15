@@ -23,6 +23,20 @@ int main(){
         broken.start=0x30005c;broken.type=ValueType::Vec3F64;auto partial=inspect(backend,0,broken);CHECK(!partial.read_ok&&!partial.value_ok&&partial.bytes.empty()&&partial.received==4);
         auto pointer=c;pointer.offsets={};pointer.type=ValueType::Pointer;CHECK(inspect(backend,0x100000,pointer).value=="0x200000");
         fixture->put<Address>(0x100100,0);CHECK(!inspect(backend,0x100000,c).value_ok);seed_demo(*fixture);
+        // A non-symmetric matrix detects accidental transpose or component truncation.
+        Candidate matrix;matrix.name="matrix";matrix.module_relative=false;matrix.start=0x800000;matrix.type=ValueType::Mat4F32;
+        std::array<float,16> matrix_data{};for(unsigned i=0;i<16;++i)matrix_data[i]=static_cast<float>(i+1);
+        fixture->put(matrix.start,matrix_data);
+        auto matrix_sample=inspect(backend,0,matrix);
+        CHECK(matrix_sample.read_ok&&matrix_sample.value_ok&&matrix_sample.requested==64&&matrix_sample.received==64);
+        CHECK(matrix_sample.value=="1, 2, 3, 4\n5, 6, 7, 8\n9, 10, 11, 12\n13, 14, 15, 16");
+        CHECK(std::memcmp(matrix_sample.bytes.data(),matrix_data.data(),64)==0);
+        CHECK(candidate(encode(matrix)).type==ValueType::Mat4F32);
+        Recording matrix_capture;CHECK(matrix_capture.append(matrix_sample));CHECK(Recording::decode(matrix_capture.document()).document()==matrix_capture.document());
+        matrix_data[15]=std::numeric_limits<float>::infinity();fixture->put(matrix.start,matrix_data);
+        auto invalid_matrix=inspect(backend,0,matrix);CHECK(invalid_matrix.read_ok&&!invalid_matrix.value_ok&&invalid_matrix.bytes.size()==64&&invalid_matrix.value.empty());
+        matrix.start=0x900000;std::array<std::uint8_t,63> short_matrix{};fixture->put(matrix.start,short_matrix);
+        auto short_sample=inspect(backend,0,matrix);CHECK(!short_sample.read_ok&&!short_sample.value_ok&&short_sample.received==63&&short_sample.bytes.empty());
         InspectionChannel channel;CHECK(channel.submit(c));CHECK(!channel.submit(c));auto request=channel.take();CHECK(request&&channel.busy());channel.reset();channel.complete(*request,sample);CHECK(!channel.latest()&&!channel.busy());
         CHECK(channel.submit(c));request=channel.take();channel.complete(*request,sample);CHECK(channel.latest()->session==request->session&&!channel.busy());
         auto old_request=*request;CHECK(channel.submit(c));auto newer=channel.take();channel.complete(old_request,sample);CHECK(channel.busy());channel.complete(*newer,sample);CHECK(channel.latest()->request==newer->id&&!channel.busy());

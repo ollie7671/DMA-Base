@@ -154,3 +154,13 @@ and pause, projected grid bounds, finite-data rejection, failed record reads,
 over-limit counts, overflow-safe skeleton bounds, replay round-trip/legacy input
 and settings compatibility. Native Windows CI is tracked on issue #6 after push.
 Physical testing of this version and 512-entity timings remain pending.
+
+
+## 0.5.5 matrix inspection
+
+Local GCC Release suite: 10/10 passed. New diagnostic checks cover all sixteen
+components of a non-symmetric matrix in memory order, candidate/recording round
+trips, a non-finite final element, and a 63/64-byte short read. Windows x64 LLVM
+MinGW build passed; GojiWare.exe inspected as PE32+ x86-64. This build has not
+been run on Windows or against the user's hardware in this workspace. No active
+Marathon camera role or projection convention is validated by these tests.

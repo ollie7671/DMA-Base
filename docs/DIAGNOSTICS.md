@@ -108,3 +108,13 @@ recorded frame data; live acquisition counters are not fabricated for replay.
 The capture contains decoded snapshots and explicitly selected inspection values,
 not all source memory. It can reproduce rendering/timeline problems and preserve
 inspection evidence; it cannot rerun arbitrary decoders against an entire process.
+
+
+## 0.5.5 matrix inspection
+
+Select `mat4f32` to read sixteen float32 elements in one 64-byte final read.
+Display groups four elements per line in memory order without transposing or
+assigning a view/projection role. Any non-finite element invalidates the entire
+interpretation; successfully read raw bytes remain available. A short read is
+not displayed as a partial matrix. Saved candidates, copied JSON and recordings
+preserve the type. Earlier types and pointer-chain semantics are unchanged.
