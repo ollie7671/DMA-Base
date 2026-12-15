@@ -1,3 +1,23 @@
+## Latest checkpoint — camera variants, 2026-12-14
+
+Publication authorization: automatic approval review initially blocked the new
+dump-derived notes because DMA-Base is public. The user then explicitly approved:
+"Publish the technical notes to the public repository". Publication of this
+technical update is authorized; the supplied binary itself is not included.
+
+Read MARATHON-CAMERA-NOTES.md first. Fresh view samples support a view transform;
+projection requests 10/11 repeatably respond to applied 95/105 settings. Request 8
+was still 105 (Apply was missed); initial view B duplicated A. Do not repeat those
+mistakes or ask for the same FoV tests again.
+
+Offline code now shows two projection variants, explicit per-axis angle margin
+doubling, and a source-record collection at owner+0x499D10/count+0x499D18. The
+expanded-to-output selection remains unresolved. The next manual step is the
+single source-count read in the camera note, then assess before sampling matrices.
+No executable/game adapter changed. Existing 0.5.5 is sufficient. Repository was
+observed public through GitHub metadata; do not rely on old private labels.
+No user computer/browser was opened. Binary retained outside Git.
+
 # Current checkpoint — GojiWare 0.5
 
 User requested virtual aiming, a screenshot-inspired sidebar/card UI, GojiWare
@@ -25,7 +45,7 @@ Prior checkpoint follows for provenance.
 
 # Agent handoff — DMA Base 0.4
 
-Repository: https://github.com/ollie7671/DMA-Base (private).
+Repository: https://github.com/ollie7671/DMA-Base .
 User wanted a clean reusable baseline, MAKCU/ESP and ABCurves components,
 CyNickal-inspired UI/config improvements, Windows binaries and GitHub tracking.
 Preserve the older DMA-Baseline and historical ASA project separately.

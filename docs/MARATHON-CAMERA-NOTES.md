@@ -62,9 +62,9 @@ The earlier vec3f64 interpretation was wrong; the code uses float32.
 
 Interpretation: +0xBE0 is the origin at the start of a frustum-like block. The
 following vectors are plane data; do not call +0xBF0 a rotation or forward vector.
-Object+0x10 and +0x50 are specific 64-byte matrix candidates. Their view/projection
-roles, multiplication order, handedness, temporal jitter and applicability to the
-active gameplay camera remain unverified. +0x90 is a possible position duplicate.
+Object+0x10 and +0x50 are specific 64-byte matrix candidates. The live evidence
+below supports their view/projection roles. Full multiplication order, temporal
+jitter and applicability to the active gameplay camera remain unverified. +0x90 is a possible position duplicate.
 No field has been added to a runnable game profile.
 
 A separate routine at 0x31C53000 sets named DLSSG CameraViewToClip,
@@ -73,30 +73,129 @@ Its caller at 0x2FE11958 passes a stack object; the visible setup zeros several
 camera fields. Its field offsets therefore are NOT replacements for offsets in
 our candidate object and do not establish a stable live pointer path.
 
-## Next manual check with 0.5.5
+## Live matrix results — 2026-12-14
 
-No new dump or repeat GojiTest scaling checks are required. On the main PC,
-return to the same controllable area used for A/B/C when ready. On the second PC,
-close standalone MemProcFS or another application using the card, then launch:
+The initial A/B view submissions were the same request/timestamp; do not count
+that duplicate as evidence. The subsequent fresh request 6 changed orientation.
+For the two distinct samples, the 3x3 blocks are approximately orthonormal
+(maximum error about 2.3e-7) and determinant approximately 1. Under the row-vector
+view convention, origin `-translation * transpose(rotation)` is:
+
+- A: (-150.16190743, -70.91415869, 13.72432909).
+- Fresh B: (-150.16195019, -70.91412172, 13.72432927).
+
+The origins differ by approximately 0.00005652 units while orientation changes
+about 177.84 degrees. This strongly supports a view transform. These were not
+simultaneous with the older position samples and do not prove final screen alignment.
+
+All projection samples have the perspective pattern, in reported memory order:
+
+```
+sx  0   0                    0
+0   sy  0                    0
+0   0  -1.0000026226043701   -1
+0   0  -0.15000039339065552   0
+```
+
+| Request | Applied setting / correction | sx | sy | Derived H angle | Derived V angle |
+|---|---|---:|---:|---:|---:|
+| 7 | 105, earlier sample | 0.82727199792861938 | 1.4707056283950806 | 100.799996 | 68.427151 |
+| 8 | Still 105; user had NOT applied 95 | 0.79117035865783691 | 1.3909516334533691 | 103.299999 | 71.427153 |
+| 10 | 95 applied | 0.93742185831069946 | 1.6399797201156616 | 93.699986 | 62.746640 |
+| 11 | 105 applied again, no mouse movement | 0.79117035865783691 | 1.3909516334533691 | 103.299999 | 71.427153 |
+
+Angles use `degrees(2 * atan(1 / scale))` for this symmetric matrix pattern.
+Request 11 is fresh (new request/time) and all 64 bytes match request 8.
+The changed matrix responds repeatably to the applied setting. Mouse movement
+was not needed to reproduce the request-8 matrix.
+
+Observed numerical hypothesis: removing 2.5 degrees horizontally and 3 degrees
+vertically from requests 10/11 produces a 16:9 pair. The resulting horizontal
+angles are approximately 0.96 times the setting. Request 7 matches the narrower
+105 pair. This does NOT justify a hardcoded 0.96 multiplier or angle subtraction.
+
+## Static follow-up: two projection variants
+
+At camera-building routine 0x2F7AC500, destination is the first argument and a
+margin parameter block is the third. At 0x2F7AD343, projection constructor
+0x2F52AB90 produces the matrix copied to destination+0xC0 (64 bytes).
+At 0x2F7AD361..0x2F7AD37F, parameter+4 and parameter+8 are each doubled and
+added to the horizontal and vertical angle inputs. Helper 0x30700FF0 computes a
+ratio from the two half-angle tangent results. The second projection constructor
+call at 0x2F7AD469 writes destination+0x140. These are two projection variants,
+the second expanded relative to the first on this path; they are not proven to
+be the final rendering matrix for the selected runtime camera.
+
+Captured scalar constants and code references:
+
+| RVA | Captured float32 | Evidence |
+|---|---:|---|
+| 0x34F7E058 | 1.25 | Fragment 0x19BA75BB multiplies into parameter+4 |
+| 0x34F7E05C | 1.5 | Same fragment multiplies into parameter+8 |
+| 0x34F7E064 | 1.0 | Alternate branch 0x2F7AC919, parameter+4 |
+| 0x34F7E068 | 1.0 | Alternate branch 0x2F7AC936, parameter+8 |
+| 0x32E44DE0 | 0.01745329238474369 | Degree-to-radian factor loaded on alternate branch |
+| 0x32DE3D30 | 0.5 | Half-angle factor in constructor/helper |
+
+The 1.25/1.5 constants and explicit doubling are consistent with the observed
+2.5/3-degree difference. The incoming XMM9 multiplier in fragment 0x19BA75BB and
+the exact live branch have not been fully traced. Constants are captured values,
+not proof of current runtime settings or a universal correction.
+
+## Source record versus sampled output
+
+Routine 0x314AD640 selects source entry
+`[owner+0x499D10] + index*0xEA30`, with count at owner+0x499D18 (processed count
+is signed and capped at 32). It selects output entry
+`[[owner+0x10]+0x8] + index*0xE1E0` and calls 0x316643D0.
+
+The latter copies an input camera into sourceEntry+0x10 through 0x3105DC70.
+Copy instructions at 0x3105E0D8 preserve input+0xC0 and input+0x140 at identical
+relative offsets. Thus the source entry contains matrices at +0xD0 and +0x150.
+At 0x316644E9, sourceEntry+0xD0 is copied to the projection argument ultimately
+stored at outputEntry+0x50, the field already sampled by the user.
+
+Important unresolved point: the sampled output sometimes matches the expanded
+angles, but this copy path uses the input camera's +0xC0. An upstream variant
+selection/update or another writer remains unresolved. Do not equate +0x150
+with a guaranteed screen-correct matrix, and do not claim the entire producer
+chain is understood. The global root's compatibility with this owner layout
+also needs live validation; its contents and pointed-to heap are absent from PE.
+
+## Next bounded manual check with 0.5.5
+
+No new EXE, repeated FoV changes, fresh dump, or repeat GojiTest checks are needed
+for the next check. When ready, use the same controllable area and keep FoV 105
+applied. On the second PC, close another application using the card, then run:
 
 ```bat
 GojiWare.exe --inspect Marathon.exe Marathon.exe "C:\Users\ollie\Downloads\MemProcFS_files_and_binaries-win_x64-latest (1)"
 ```
 
-Use Diagnostics > Memory inspection. Preserve the old position candidate and
-create a new name: Marathon matrix candidate 1. Set process/module Marathon.exe,
-build 249529, module-relative enabled, start 0x36AE5348, offsets
-`0x10 0x8 0x10`, and type **mat4f32**. Keep status Suspected and Watch unchecked.
-Save the new candidate. Sample once while stationary (A), turn roughly 90 degrees
-without walking, then sample once (B). Copy both inspection JSON results.
-Expected transfer is 64/64 bytes; finite numbers alone do not validate the role.
-Stop and report an error if the pointer/read fails; don't substitute random addresses.
+Preserve the existing candidates. Create **Camera source count** with:
 
-After inspecting those results, candidate 2 uses the same start and first two
-offsets but ends in 0x50, also mat4f32. Do not substitute vec3f64 for either matrix.
-Changing FOV/zoom, translation, persistence and projection alignment are later
-checks after the first matrix's behavior is understood. Do not enable a game
-adapter or live aim route based on these candidates.
+| Inspector field | Value |
+|---|---|
+| Process / Module | Marathon.exe |
+| Build | 249529 |
+| Module-relative start | Enabled |
+| Start RVA | 0x36AE5348 |
+| Pointer offsets | 0x499D18 |
+| Interpret as | u32 |
+| Evidence | Suspected |
+| Watch | Off |
+
+Sample once and inspect the JSON (expected 4/4 bytes). This reads the root,
+then owner+0x499D18. A successful count is only a layout check, not an entity count
+or proof of camera identity. Zero, a negative signed interpretation, read failure,
+or an implausible result should stop the proposed source-record reads.
+
+Only after assessing that result, candidate source projection fields are
+`0x499D10 0xD0` and `0x499D10 0x150`, both mat4f32, same root. These are slot-zero
+source fields, not additions to the existing `0x10 0x8` chain. Compare them with
+current output `0x10 0x8 0x50` while stationary. Separate inspector samples are
+not an atomic snapshot; they can cross an engine update. Active slot, restart
+stability and actual screen-point alignment remain later validation gates.
 
 ## Tooling checkpoint
 
