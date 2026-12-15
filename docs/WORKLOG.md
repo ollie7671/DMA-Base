@@ -178,3 +178,33 @@ Publication authorization: automatic approval review initially blocked the new
 dump-derived notes because DMA-Base is public. The user then explicitly approved:
 "Publish the technical notes to the public repository". Publication of this
 technical update is authorized; the supplied binary itself is not included.
+
+## 0.5.6 — paired camera check and pinned marker
+
+Restored the older workspace checkout from current GitHub 96380049, verifying
+all 25 changed file blob hashes and the complete source tree before edits.
+This preserved 0.5.1–0.5.5 connection, controlled-target and matrix fixes.
+
+Added generic camera_pair_f32 inspection (128 bytes), a separate camera request
+channel on the acquisition worker, pure convention-checked camera math, and
+Diagnostics > Camera alignment. Pin a center-ray point for rotation, old camera
+origin for movement, or a supplied known point. Completed samples render only
+when fresh; failures and session/source resets clear pins. Reports include raw
+pair, source, addresses, viewport, timing and anchor. No automatic FoV correction,
+entity reader, physical input or game writes. One read is explicitly not atomic.
+Updated source comparison evidence and user steps in CAMERA-ALIGNMENT.md.
+
+## 0.5.6 camera alignment validation
+
+Local GCC Release build and all 11/11 CTest tests passed. The added camera suite
+checks the three-hop/128-byte read contract, one persistent scatter handle,
+serialization/recording compatibility, explicit row-vector view/projection order,
+translated and rotated cameras, off-axis projection, clipped/behind/near points,
+stale and future timestamps, non-finite values, non-rigid view, mismatched
+perspective, short 127-byte reads and stale-session completion rejection.
+
+Windows x64 LLVM MinGW cross-build passed, including GojiWare.exe and the new
+camera test EXE. Only the pre-existing GDI MONITORINFO initialization warning
+appeared. The new desktop diagnostic has not been run on Windows or hardware
+in this workspace; user screen alignment and lifecycle validation remain open.
+No live entity adapter or physical input route was added.
