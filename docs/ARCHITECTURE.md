@@ -97,3 +97,13 @@ Bone indices/names are defined in core/snapshot.hpp; the publisher exports their
 contract in its generated profile. See CONTROLLED-DMA-TEST.md for offsets/limits.
 Acquisition adds no per-bone reads. The publisher is not a cross-read atomic
 protocol; camera/count transitions can briefly show intermediate states.
+
+## Camera alignment diagnostic (0.5.6)
+
+CameraPanel uses a separate InspectionChannel on the existing acquisition worker.
+The generic camera_pair_f32 type reads 128 contiguous bytes after the dependent
+pointer chain. Pure diagnostic math decodes row-vector view/projection explicitly;
+it does not feed the game snapshot or aim lab. Pins are world coordinates and
+project using completed fresh pairs. Stop/source changes/disconnect reset the
+channel; old completions are rejected. No engine frame/version token exists, so
+neither a contiguous range nor shape checks guarantee cross-field atomicity.

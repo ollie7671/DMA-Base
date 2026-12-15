@@ -8,6 +8,13 @@ snapshots without issuing memory or mouse-device calls.
 scene without DMA hardware. The 0.5 package contains a cross-compiled x64 EXE;
 Windows graphics and physical hardware still need runtime testing.
 
+## New in 0.5.6
+
+**Diagnostics > Camera alignment** captures the candidate view/projection in one
+128-byte range and displays a pinned diagnostic world point. Follow
+[CAMERA-ALIGNMENT.md](docs/CAMERA-ALIGNMENT.md) for the rotation test, report and
+limits. This is camera validation tooling, not a Marathon entity adapter.
+
 ## New in 0.5.5
 
 Diagnostics now supports `mat4f32`: capture a full 64-byte matrix in one sample.

@@ -1,3 +1,16 @@
+## Latest checkpoint — GojiWare 0.5.6 camera alignment
+
+User source count=3 and source A/B/output matrices matched at separate times;
+see MARATHON-CAMERA-NOTES.md and issue #3. Do not repeat those manual samples.
+New CAMERA-ALIGNMENT.md is the exact next Windows test. The new panel owns a
+separate InspectionChannel serviced on the acquisition worker, re-resolves the
+candidate chain and reads view/projection in one 128-byte final range. This is
+not atomic. It draws only pinned diagnostic points, with explicit row-vector,
+-Z perspective convention and 250 ms stale suppression. Read errors clear pins.
+No live entities, physical input or game writes were added. No user computer or
+browser was opened. Source defaults remain suspected; do not declare active
+camera or screen alignment validated until the user test supplies evidence.
+
 ## Latest checkpoint — camera variants, 2026-12-14
 
 Publication authorization: automatic approval review initially blocked the new

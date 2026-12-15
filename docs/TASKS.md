@@ -123,3 +123,10 @@ and variant selection remain unvalidated. Next check is source count, followed
 by assessment of slot-zero source matrices. No game adapter or EXE changed.
 Numerical matrix calculations and captured constants were checked locally;
 no application build/test rerun was needed for this documentation-only change.
+
+## 0.5.6 camera alignment
+
+- [x] Contiguous view/projection diagnostic and pinned world marker controls.
+- [x] Explicit convention validation, clipping, stale/error/session invalidation.
+- [ ] User screen alignment report with stationary rotation before translation.
+- [ ] Active camera/scene lifecycle and game entity discovery remain unvalidated.

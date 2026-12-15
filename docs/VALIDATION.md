@@ -164,3 +164,18 @@ trips, a non-finite final element, and a 63/64-byte short read. Windows x64 LLVM
 MinGW build passed; GojiWare.exe inspected as PE32+ x86-64. This build has not
 been run on Windows or against the user's hardware in this workspace. No active
 Marathon camera role or projection convention is validated by these tests.
+
+## 0.5.6 camera alignment validation
+
+Local GCC Release build and all 11/11 CTest tests passed. The added camera suite
+checks the three-hop/128-byte read contract, one persistent scatter handle,
+serialization/recording compatibility, explicit row-vector view/projection order,
+translated and rotated cameras, off-axis projection, clipped/behind/near points,
+stale and future timestamps, non-finite values, non-rigid view, mismatched
+perspective, short 127-byte reads and stale-session completion rejection.
+
+Windows x64 LLVM MinGW cross-build passed, including GojiWare.exe and the new
+camera test EXE. Only the pre-existing GDI MONITORINFO initialization warning
+appeared. The new desktop diagnostic has not been run on Windows or hardware
+in this workspace; user screen alignment and lifecycle validation remain open.
+No live entity adapter or physical input route was added.

@@ -162,40 +162,28 @@ with a guaranteed screen-correct matrix, and do not claim the entire producer
 chain is understood. The global root's compatibility with this owner layout
 also needs live validation; its contents and pointed-to heap are absent from PE.
 
-## Next bounded manual check with 0.5.5
+## Source comparison completed
 
-No new EXE, repeated FoV changes, fresh dump, or repeat GojiTest checks are needed
-for the next check. When ready, use the same controllable area and keep FoV 105
-applied. On the second PC, close another application using the card, then run:
+The count check returned 3 (4/4 bytes) at module base 0x7FF624130000. Subsequent
+source A (+0xD0), source B (+0x150), and existing output (+0x50) each returned
+64/64 bytes. Requests 3, 5 and 6 were distinct; all three matrices matched exactly:
+sx=0.82727199792861938, sy=1.4707056283950806, with the prior perspective depth
+terms. Their effective aspect ratio is 1.7777776017; angles 100.799996/68.427151.
+This matches old request 7, not the expanded old requests 8/11.
 
-```bat
-GojiWare.exe --inspect Marathon.exe Marathon.exe "C:\Users\ollie\Downloads\MemProcFS_files_and_binaries-win_x64-latest (1)"
-```
+Samples span 86.623 seconds and have different intermediate allocations. They
+support the source/output relationship in the sampled state but do not prove
+same-frame coherence, permanent equality, active camera identity, or absence of
+the expansion path. Do not repeat these manual samples or apply a fixed correction.
+Evidence is recorded in GitHub issue #3 comments 7722445144 and 7722507769.
 
-Preserve the existing candidates. Create **Camera source count** with:
+## Next: 0.5.6 screen alignment
 
-| Inspector field | Value |
-|---|---|
-| Process / Module | Marathon.exe |
-| Build | 249529 |
-| Module-relative start | Enabled |
-| Start RVA | 0x36AE5348 |
-| Pointer offsets | 0x499D18 |
-| Interpret as | u32 |
-| Evidence | Suspected |
-| Watch | Off |
-
-Sample once and inspect the JSON (expected 4/4 bytes). This reads the root,
-then owner+0x499D18. A successful count is only a layout check, not an entity count
-or proof of camera identity. Zero, a negative signed interpretation, read failure,
-or an implausible result should stop the proposed source-record reads.
-
-Only after assessing that result, candidate source projection fields are
-`0x499D10 0xD0` and `0x499D10 0x150`, both mat4f32, same root. These are slot-zero
-source fields, not additions to the existing `0x10 0x8` chain. Compare them with
-current output `0x10 0x8 0x50` while stationary. Separate inspector samples are
-not an atomic snapshot; they can cross an engine update. Active slot, restart
-stability and actual screen-point alignment remain later validation gates.
+Follow CAMERA-ALIGNMENT.md. A separate diagnostic panel captures the adjacent view
+and projection in one 128-byte final read, then projects a fixed test point using
+the explicit convention under test. No entity reader or physical input route is
+added. Same-range reading reduces skew but is not atomic. Start with turning in
+place; an arbitrary ray depth cannot validate landmark depth while walking.
 
 ## Tooling checkpoint
 
