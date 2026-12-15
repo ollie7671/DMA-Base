@@ -146,3 +146,15 @@ and the profile must be regenerated/copied. See CONTROLLED-DMA-TEST.md.
 Remaining: user hardware timing at 32/128/512 and visual bone checks; atomic
 cross-read coherence, game adapters and game skeletal transforms are not claimed.
 No user computer/browser was opened. Aim lab/device output remains separate.
+
+
+## 0.5.5 matrix inspection / camera investigation
+
+Read MARATHON-CAMERA-NOTES.md for the source hash, static code anchors, A/B/C
+position evidence, interpretation limits and exact next two-sample test.
+Added generic mat4f32 (64-byte) inspection, memory-order display and persistence.
+The user already confirmed the 0.5.4 controlled target tests, including scaling,
+worked; do not ask for another successful report. The supplied three-entity
+report is measured evidence; larger-load latency was not independently captured.
+The current game candidate remains suspected; no Marathon adapter/entity/bone
+source or live input route is implemented. User computer/browser was not opened.

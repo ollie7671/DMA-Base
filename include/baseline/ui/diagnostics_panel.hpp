@@ -59,7 +59,7 @@ struct DiagnosticWorkspace {
         ImGui::Checkbox("Module-relative start",&relative);ImGui::InputText(relative?"Start RVA (hex)":"Absolute start (hex)",address,sizeof(address));
         ImGui::InputText("Pointer offsets (hex, spaces)",offsets,sizeof(offsets));
         ImGui::TextWrapped("Each offset: read a pointer at the current address, then add the offset. Empty offsets read the start directly. Maximum eight hops.");
-        const char* types[]={"u32","i32","u64","f32","f64","vec3f32","vec3f64","pointer"};ImGui::Combo("Interpret as",&type,types,8);
+        const char* types[]={"u32","i32","u64","f32","f64","vec3f32","vec3f64","pointer","mat4f32"};ImGui::Combo("Interpret as",&type,types,IM_ARRAYSIZE(types));
         const char* states[]={"Suspected","User marked validated","Rejected"};ImGui::Combo("Evidence status",&state,states,3);
         ImGui::InputTextMultiline("Notes",notes,sizeof(notes),ImVec2(-1,65));ImGui::InputTextMultiline("Validation evidence",evidence,sizeof(evidence),ImVec2(-1,65));
         if(ImGui::Button("Save / replace candidate"))try{
@@ -79,6 +79,7 @@ struct DiagnosticWorkspace {
             ImGui::Text("UTC Unix ms: %lld",static_cast<long long>(result->unix_ms));
             ImGui::Text("Bytes %u / %u",result->received,result->requested);
             ImGui::TextWrapped("%s",result->value_ok?result->value.c_str():result->error.c_str());
+            if(result->candidate.type==diag::ValueType::Mat4F32)ImGui::TextWrapped("16 floats in memory order, grouped four per line. Matrix role and row/column convention are unverified.");
             std::ostringstream bytes;bytes<<std::hex<<std::setfill('0');for(auto b:result->bytes)bytes<<std::setw(2)<<static_cast<unsigned>(b)<<' ';ImGui::TextWrapped("Raw: %s",bytes.str().c_str());
             if(ImGui::Button("Copy inspection JSON"))ImGui::SetClipboardText(diag::encode(*result).dump(2).c_str());
         }

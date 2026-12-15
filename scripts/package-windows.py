@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for source,name in [(root/'vendor/imgui/LICENSE.txt','ImGui.txt'),(root/'vendor/JSON-LICENSE.txt','JSON.txt'),(root/'vendor/abcurves/LICENSE','ABCurves.txt'),(root/'vendor/abcurves/DATASET_LICENSE.md','ABCurves-dataset-notice.md')]:
         if not source.is_file(): raise SystemExit(f'Missing dependency license: {source}')
         shutil.copy2(source,licenses/name)
-    (stage/'BUILD-INFO.json').write_text(json.dumps({'version':'0.5.4','source_revision':revision,'source_url':'https://github.com/ollie7671/DMA-Base','build':a.build_label,'hardware_tested':False},indent=2)+'\n')
+    (stage/'BUILD-INFO.json').write_text(json.dumps({'version':'0.5.5','source_revision':revision,'source_url':'https://github.com/ollie7671/DMA-Base','build':a.build_label,'hardware_tested':False},indent=2)+'\n')
     hashes={str(p.relative_to(stage)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(stage.rglob('*')) if p.is_file()}
     (stage/'SHA256SUMS.json').write_text(json.dumps(hashes,indent=2)+'\n')
     output.parent.mkdir(parents=True,exist_ok=True)
