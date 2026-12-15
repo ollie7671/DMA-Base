@@ -113,3 +113,13 @@ worked; do not ask for another successful report. The supplied three-entity
 report is measured evidence; larger-load latency was not independently captured.
 The current game candidate remains suspected; no Marathon adapter/entity/bone
 source or live input route is implemented. User computer/browser was not opened.
+
+## Camera variant investigation — 2026-12-14
+
+Recorded corrected live matrix evidence and offline producer/copy paths in
+MARATHON-CAMERA-NOTES.md. Found two projection variants and explicit margin
+doubling consistent with the observed wider angles; final active-camera source
+and variant selection remain unvalidated. Next check is source count, followed
+by assessment of slot-zero source matrices. No game adapter or EXE changed.
+Numerical matrix calculations and captured constants were checked locally;
+no application build/test rerun was needed for this documentation-only change.

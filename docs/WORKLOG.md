@@ -163,3 +163,18 @@ source or live input route is implemented. User computer/browser was not opened.
 
 Validation: 10/10 local GCC tests passed; Windows x64 cross-build passed.
 New ZIP will contain GojiWare.exe, docs and matching build provenance.
+
+## Camera variant investigation — 2026-12-14
+
+Recorded corrected live matrix evidence and offline producer/copy paths in
+MARATHON-CAMERA-NOTES.md. Found two projection variants and explicit margin
+doubling consistent with the observed wider angles; final active-camera source
+and variant selection remain unvalidated. Next check is source count, followed
+by assessment of slot-zero source matrices. No game adapter or EXE changed.
+Numerical matrix calculations and captured constants were checked locally;
+no application build/test rerun was needed for this documentation-only change.
+
+Publication authorization: automatic approval review initially blocked the new
+dump-derived notes because DMA-Base is public. The user then explicitly approved:
+"Publish the technical notes to the public repository". Publication of this
+technical update is authorized; the supplied binary itself is not included.
