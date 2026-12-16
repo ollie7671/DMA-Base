@@ -23,6 +23,15 @@
   has not been diagnosed.
 - Next: find the world/actor collection root in 249798, confirm actor layout
   and position offset, then verify camera screen alignment and fill the profile.
+- Entity discovery attempts so far (all read-only, none conclusive): social-space
+  player count tracked 12 -> 11 -> 8 (including the user); `.data` scans for
+  count+pointer arrays and heap pointer arrays only produced generic pool objects;
+  the user's display name appears only in Steamworks persona tables; two memory
+  snapshots around a walk (7.6 GB) show camera-position copies in the 64 MB
+  render scratch pool (0x1bd42f40000) and nearby-position records, but no
+  persistent actor object with a plain f32/f64 position was identified. The
+  camera owner slot 0x36AE5358 sometimes reads zero/transient with NOCACHE reads;
+  cached reads give valid cameras.
 
 ## Latest checkpoint — GojiWare 0.5.14 integrated GojiWare-UI shell
 
