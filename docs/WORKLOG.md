@@ -209,6 +209,94 @@ appeared. The new desktop diagnostic has not been run on Windows or hardware
 in this workspace; user screen alignment and lifecycle validation remain open.
 No live entity adapter or physical input route was added.
 
+## 0.5.14 integrated GojiWare UI shell — 2026-12-16
+
+- Adopted the supplied GojiWare-UI design as the desktop front end
+  (`apps/desktop/ui/*`, `runtime.hpp`, rebuilt `main.cpp`) wired to existing
+  acquisition, settings, visuals, aim, diagnostics, presets and reports.
+- Added `fill`, `custom_color`, `label_size` to `visuals::ActorStyle` and
+  `loot_distance` to `visuals::Settings`, plus `box_color_custom`/
+  `text_color_custom` to `baseline::ui::Settings` (encode/decode compatible).
+- Copied fonts/art/icon to `assets/` with `Inter-OFL.txt`/`Exo2-OFL.txt`;
+  CMake/packaging updated for UI sources, `windowscodecs`, assets and 0.5.14.
+- Added `--capture out.png [page] [pink] [tab]`; verified rendered captures of
+  all pages and the Snapshot tab locally with Zig clang. Read-only contract
+  preserved; Windows DX11 runtime and hardware still untested here.
+
+## 0.5.13 discovery workflow helpers — 2026-12-16
+
+- Added `verify <profile>`, `watch`, `strings`, session `prompt`, `discover
+  --timed`, `--confirm`, `--write-profile`, `find_strings` helper + tests.
+- Fixed `chain` to match `chained-records-v1` adapter chain semantics.
+- Version 0.5.13. Read-only; live runtime untested here.
+
+## 0.5.12 discover wizard — 2026-12-16
+
+- Added `include/baseline/diagnostics/discover.hpp` portable vec3 candidate and
+  camera-matrix helpers, plus `tests/discover_test.cpp` (CTest `offset_discover`).
+- Added `offset_scout.exe discover` guided wizard (camera / entity source /
+  position stages, JSON report, prompt pacing).
+- Version 0.5.12. Read-only; live runtime untested here.
+
+## 0.5.11 Offset Scout session helpers — 2026-12-16
+
+- Added `session`/`batch` mode to `offset_scout.exe` (single MemProcFS
+  initialization; script-file or stdin commands).
+- Added `regions` (VAD map), `findptr` (pointer search around a target ±
+  delta), `heaps`/`private` ranges, cached reads for scans/ptrscans and `f64`
+  annotations in `dump`.
+- Documented session usage and workflow in `docs/OFFSET-SCOUT.md`.
+- Version 0.5.11. No target writes; live runtime still untested here.
+
+## 0.5.10 Offset Scout — 2026-12-16
+
+- Added portable `diagnostics/scout.hpp` helpers (value/pointer scans, change
+  detection, PE section parsing, number parsing) with `tests/scout_test.cpp`.
+- Added read-only `MemProcDriver::read_memory` over `VMMDLL_MemReadEx`; existing
+  acquisition/scatter behavior unchanged.
+- Added `offset_scout.exe` (Windows MemProcFS builds): `info`, `chain`, `dump`,
+  `scan`, `ptrscan`, `diff`. No writes, injection or input. Documented the
+  stage-by-stage workflow in `docs/OFFSET-SCOUT.md`; shipped in the package.
+- Version 0.5.10.
+
+## 0.5.9 refined Godzilla GUI — 2026-12-16
+
+- Restyled `ui/goji_theme.hpp` to the reference `ImguiMenu` palette: dark
+  blue-gray surfaces, 16px window rounding, 8px cards, pill switches with
+  animated accent tint, accent-filled sliders with right-aligned value text,
+  accent headings, rounded card helper and vector section icons.
+- Rebuilt the desktop shell in `apps/desktop/main.cpp`: centered draggable
+  rounded window, 65px icon rail, top bar with section search, quick preset
+  loader, mode pill and bottom-left theme popover. Existing pages keep working
+  inside the new cards.
+- Added `--preview [profile.json]` mode and `RUN-PREVIEW.cmd`: opens the full
+  menu against the synthetic fixture profile marked PREVIEW (non-functional
+  showcase; no live game reads).
+- Bumped version strings to 0.5.9 (CMake, desktop labels, packaging metadata).
+- Validation: desktop source compiled with Zig clang `-Wall -Wextra -Wpedantic`;
+  portable tests rerun. DX11 runtime, Windows MSVC/CMake and hardware not tested
+  here.
+
+## 0.5.8 generic chained adapter — 2026-12-16
+
+- Added shared `core/camera.hpp` (convention validation plus row-vector to
+  column-vector Snapshot conversion); camera alignment diagnostic uses it.
+- Extended `Profile`/`parse_profile` with `chained-records-v1` without changing
+  flat v1/v2 parsing. Supports nullable template fields.
+- Added `ChainedRecordAdapter` with dependent pointer chains, actor pointer
+  arrays/inline records, component indirection, optional health, per-actor
+  failure skipping, max_scan failure and max_entities capping status.
+- Added `games/adapter.hpp` factory and wired desktop, demo, dma_probe and
+  esp_gdi through it. Connection/sidebar labels show the active adapter.
+- Added `profiles/marathon.template.json` (suspected camera chain only;
+  entity fields unset; ready false).
+- Added portable `chained_adapter` tests. Also fixed an evaluation-order timing
+  check in `diagnostics_test.cpp` found while running clang/Zig.
+- Validation: 12/12 native tests (including ABCurves) and both demos passed
+  with temporary Zig 0.17.1/clang on Windows; desktop and esp sources compiled
+  to objects. No MSVC/CMake, DX11 runtime or physical hardware test was
+  performed here. No entity offsets, bones or physical aim were added.
+
 ## 0.5.7 guided capture — 2026-12-16
 
 Added synthetic-only guided capture with editable 37-second protocol, actual

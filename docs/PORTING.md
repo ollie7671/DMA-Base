@@ -37,6 +37,43 @@ If your game uses this exact layout, supply a profile. Otherwise implement
 branch for the new adapter id. Do not reinterpret unrelated structures just to
 make their offsets fit the example.
 
+## Chained-records-v1 layout
+
+Use `adapter: "chained-records-v1"` for pointer-chain layouts. A root is a
+module-relative RVA whose address holds a pointer to the first object. Each hop
+reads a pointer at `object + hop`; field offsets are relative to the final
+object. See `profiles/marathon.template.json` for a schema example.
+
+- `camera.root_rva` / `hops`: resolve to the camera entry. `view_offset` and
+  `projection_offset` read two 64-byte float32 row-major matrices (one 128-byte
+  read when adjacent). The convention matches Camera alignment: row-vector
+  `world * view * projection`, rigid view, perspective looking down -Z, depth
+  0..1. The adapter converts the pair into Snapshot's column-vector matrix.
+- `world.root_rva` / `hops`: resolve to the object holding the entity array.
+  `array_data` and `array_count` are offsets of a u64 data pointer and i32 count.
+  `array_storage: "pointers"` treats data as pointer entries with `array_stride`
+  (at least 8); `"inline"` treats data as contiguous records with `array_stride`.
+- `position`: optional `pointer_offset` reads a component pointer at
+  `actor + pointer_offset` (for example AActor::RootComponent); `offset` is then
+  relative to that component (or the actor when omitted). `type` is `f32x3` or
+  `f64x3`. The snapshot renders +Z as up and derives the head from `head_height`.
+- `health`: optional; same field form with scalar `f32` or `f64`. When omitted or
+  unreadable/non-finite, published health defaults to 100.
+- `limits.max_entities` caps published entities; `limits.max_scan` (default 4096)
+  caps scanned array entries. A count above `max_scan` fails the snapshot instead
+  of silently truncating. Exceeding `max_entities` marks the status as capped.
+- Every sample re-resolves both chains. Dependent hops use separate batches; the
+  Backend retains one scatter handle. Per-actor pointer/position/health read
+  failures skip only that actor; camera, world or array-header failures clear
+  entities. Entity identity is the actor/record address and is not stable across
+  object recycling or respawns.
+
+Marathon 249529 candidate (`profiles/marathon.template.json`) records the
+suspected camera chain `0x36AE5348 -> +0x10 -> +0x8`, view `+0x10`, projection
+`+0x50`. Entity fields are unset and `ready` remains `false`; validate the camera
+with Diagnostics > Camera alignment and discover entity offsets with Memory
+inspection before enabling live sampling.
+
 ## Bring-up sequence
 
 1. Record executable build, dump source/date and file hashes. Keep old values in

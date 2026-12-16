@@ -1,7 +1,10 @@
 # Marathon 249529 camera investigation
 
-Status: candidates under investigation; no game adapter or active-camera validation.
-This note records evidence so another agent can resume without repeating hardware tests.
+Status: camera candidates under investigation; no validated entity adapter or
+active-camera claim. `profiles/marathon.template.json` (GojiWare 0.5.8) records
+the suspected camera chain below with the generic `chained-records-v1` adapter;
+its entity fields are unset and `ready` is false. This note records evidence so
+another agent can resume without repeating hardware tests.
 
 ## Source and coverage
 

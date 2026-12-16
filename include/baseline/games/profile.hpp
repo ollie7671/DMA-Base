@@ -33,22 +33,135 @@ struct Profile {
     std::uint64_t root_rva{},array_data{},array_count{},matrix{},stride{},position{},health{};
     unsigned max_entities=512;
     double head_height=1.8;
+    struct Chained;
+    std::shared_ptr<Chained> chained;
 };
+// Generic pointer-chain + entity-source layout (chained-records-v1).
+// Each root is a module-relative RVA holding a pointer to the first object.
+// Every hop loads a pointer at object + hop; field offsets are relative to the
+// final object. Camera view/projection use the shared row-vector convention.
+enum class FieldType { F32,F64,Vec3F32,Vec3F64 };
+inline std::uint64_t field_size(FieldType type) {
+    switch(type) {
+        case FieldType::F32:return 4; case FieldType::F64:return 8;
+        case FieldType::Vec3F32:return 12; case FieldType::Vec3F64:return 24;
+    }
+    throw std::invalid_argument("Unknown field type");
+}
+struct FieldRef {
+    std::optional<std::uint64_t> pointer_offset;
+    std::uint64_t offset{};
+    FieldType type{FieldType::F32};
+};
+struct ChainRoot {
+    std::uint64_t root_rva{};
+    std::vector<std::uint64_t> hops;
+};
+struct Profile::Chained {
+    ChainRoot camera;
+    std::uint64_t view_offset{},projection_offset{};
+    ChainRoot world;
+    std::uint64_t array_data{},array_count{};
+    bool array_pointers{true};
+    std::uint64_t array_stride{8};
+    FieldRef position;
+    std::optional<FieldRef> health;
+    unsigned max_scan{4096};
+};
+inline std::uint64_t nullable_number(const Json& value) {
+    if(value.is_null()) return 0;
+    return number(value);
+}
+inline ChainRoot parse_chain_root(const Json& j) {
+    ChainRoot r; r.root_rva=nullable_number(j.at("root_rva"));
+    if(r.root_rva>0xffffffffULL) throw std::invalid_argument("Root RVA exceeds baseline limits");
+    const auto& hops=j.at("hops");
+    if(!hops.is_array()||hops.size()>8) throw std::invalid_argument("Pointer chain must contain at most eight hops");
+    for(const auto& item:hops) {
+        auto hop=number(item); if(hop>0x100000) throw std::invalid_argument("Pointer hop offset exceeds baseline limits");
+        r.hops.push_back(hop);
+    }
+    return r;
+}
+inline FieldType parse_field_type(const std::string& name,bool vector) {
+    if(vector) {
+        if(name=="f32x3") return FieldType::Vec3F32;
+        if(name=="f64x3") return FieldType::Vec3F64;
+    } else {
+        if(name=="f32") return FieldType::F32;
+        if(name=="f64") return FieldType::F64;
+    }
+    throw std::invalid_argument("Unsupported field type: "+name);
+}
+inline FieldRef parse_field_ref(const Json& j,bool vector) {
+    FieldRef f;
+    if(j.contains("pointer_offset")&&!j.at("pointer_offset").is_null()) {
+        f.pointer_offset=number(j.at("pointer_offset"));
+        if(*f.pointer_offset+8>0x100000) throw std::invalid_argument("Field pointer offset exceeds baseline limits");
+    }
+    auto type=parse_field_type(j.at("type").get<std::string>(),vector);
+    f.offset=nullable_number(j.at("offset"));
+    if(f.offset+field_size(type)>0x100000) throw std::invalid_argument("Field offset exceeds baseline limits");
+    f.type=type;
+    return f;
+}
+inline void parse_chained(const Json& j,Profile& p) {
+    auto c=std::make_shared<Profile::Chained>();
+    const auto& cam=j.at("camera");
+    c->camera=parse_chain_root(cam);
+    c->view_offset=nullable_number(cam.at("view_offset")); c->projection_offset=nullable_number(cam.at("projection_offset"));
+    if(c->view_offset+64>0x100000||c->projection_offset+64>0x100000)
+        throw std::invalid_argument("Camera matrix offset exceeds baseline limits");
+    const auto& w=j.at("world");
+    c->world=parse_chain_root(w);
+    c->array_data=nullable_number(w.at("array_data")); c->array_count=nullable_number(w.at("array_count"));
+    if(c->array_data>0x100000||c->array_count>0x100000)
+        throw std::invalid_argument("Entity array offset exceeds baseline limits");
+    const auto storage=w.at("array_storage").get<std::string>();
+    if(storage=="pointers") c->array_pointers=true;
+    else if(storage=="inline") c->array_pointers=false;
+    else throw std::invalid_argument("array_storage must be pointers or inline");
+    c->array_stride=nullable_number(w.at("array_stride"));
+    if(c->array_stride>4096||(c->array_pointers?c->array_stride<8:c->array_stride<1))
+        throw std::invalid_argument("Invalid entity array stride");
+    const auto& limits=j.at("limits");
+    if(limits.contains("max_scan")) {
+        const auto scan=number(limits.at("max_scan"));
+        if(scan==0||scan>4096) throw std::invalid_argument("max_scan must be 1..4096");
+        c->max_scan=static_cast<unsigned>(scan);
+    }
+    if(c->array_stride*c->max_scan>1048576) throw std::invalid_argument("Entity array read exceeds baseline limit");
+    c->position=parse_field_ref(w.at("position"),true);
+    if(w.contains("health")&&!w.at("health").is_null()) c->health=parse_field_ref(w.at("health"),false);
+    if(!c->array_pointers) {
+        auto fits=[&](const FieldRef& f) {
+            if(f.pointer_offset) { if(*f.pointer_offset+8>c->array_stride) throw std::invalid_argument("Field pointer exceeds record stride"); }
+            else if(f.offset+field_size(f.type)>c->array_stride) throw std::invalid_argument("Field exceeds record stride");
+        };
+        fits(c->position); if(c->health) fits(*c->health);
+    }
+    p.chained=std::move(c);
+}
 inline Profile parse_profile(const Json& j) {
-    if(j.at("schema_version")!=1 || (j.at("adapter")!="flat-records-v1" && j.at("adapter")!="flat-records-v2")) throw std::invalid_argument("Unsupported profile schema/adapter");
-    Profile p; p.adapter=j.at("adapter").get<std::string>();
+    if(j.at("schema_version")!=1) throw std::invalid_argument("Unsupported profile schema/adapter");
+    const auto adapter=j.at("adapter").get<std::string>();
+    if(adapter!="flat-records-v1"&&adapter!="flat-records-v2"&&adapter!="chained-records-v1")
+        throw std::invalid_argument("Unsupported profile schema/adapter");
+    Profile p; p.adapter=adapter;
     p.process=j.at("process").get<std::string>(); p.module=j.at("module").get<std::string>();
     p.build=j.at("build").get<std::string>(); p.source=j.at("source").get<std::string>();
     p.ready=j.at("ready").get<bool>(); p.fixture=j.value("fixture",false);
+    p.head_height=j.at("coordinates").at("head_height").get<double>();
+    const auto count=number(j.at("limits").at("max_entities"));
+    if(p.process.empty()||p.module.empty()||p.build.empty()||p.source.empty()) throw std::invalid_argument("Missing identity/provenance");
+    if(count==0||count>4096) throw std::invalid_argument("max_entities must be 1..4096");
+    p.max_entities=static_cast<unsigned>(count);
+    if(!std::isfinite(p.head_height)||p.head_height<=0||p.head_height>10000) throw std::invalid_argument("Invalid head height");
+    if(adapter=="chained-records-v1") { parse_chained(j,p); return p; }
     p.root_rva=number(j.at("globals").at("root_pointer_rva"));
     const auto& m=j.at("members");
     p.array_data=number(m.at("root.array_data")); p.array_count=number(m.at("root.array_count")); p.matrix=number(m.at("root.view_projection"));
     p.stride=number(m.at("record.stride")); p.position=number(m.at("record.position_f64x3")); p.health=number(m.at("record.health_f32"));
-    const auto count=number(j.at("limits").at("max_entities"));
-    p.head_height=j.at("coordinates").at("head_height").get<double>();
-    if(p.process.empty()||p.module.empty()||p.build.empty()||p.source.empty()) throw std::invalid_argument("Missing identity/provenance");
-    if(count==0||count>4096) throw std::invalid_argument("max_entities must be 1..4096");
-    p.max_entities=static_cast<unsigned>(count);
     if(p.stride<24||p.stride>4096||p.position>p.stride-24||p.health>p.stride-4||p.stride*count>1048576)
         throw std::invalid_argument("Invalid record layout or read limit");
     if(p.adapter=="flat-records-v2") {
@@ -57,7 +170,6 @@ inline Profile parse_profile(const Json& j) {
         const auto bytes=bone_parents.size()*sizeof(Vec3);
         if(p.stride<bytes || *p.bones>p.stride-bytes) throw std::invalid_argument("Skeleton exceeds record stride");
     }
-    if(!std::isfinite(p.head_height)||p.head_height<=0||p.head_height>10000) throw std::invalid_argument("Invalid head height");
     if(p.root_rva>0xffffffffULL||p.array_data>0x100000||p.array_count>0x100000||p.matrix>0x100000)
         throw std::invalid_argument("Offset exceeds baseline limits");
     return p;

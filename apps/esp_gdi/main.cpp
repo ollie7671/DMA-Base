@@ -3,6 +3,7 @@
 #endif
 #include <windows.h>
 #include "baseline/games/fixture.hpp"
+#include "baseline/games/adapter.hpp"
 #ifdef BASELINE_WITH_MEMPROCFS
 #include "baseline/platform/memprocfs.hpp"
 #endif
@@ -111,12 +112,12 @@ int main(int argc,char** argv) {
 #ifdef BASELINE_WITH_MEMPROCFS
                 else { auto live=std::make_unique<baseline::MemProcDriver>(folder,profile.process,profile.module); base=live->module_base(); driver=std::move(live); }
 #endif
-                baseline::Backend backend(std::move(driver)); baseline::FlatRecordAdapter adapter(profile);
+                baseline::Backend backend(std::move(driver)); auto adapter=baseline::make_adapter(profile);
                 const auto start=std::chrono::steady_clock::now();
                 while(running) {
                     auto tick=std::chrono::steady_clock::now();
                     if(fixture) baseline::seed_demo(*fixture,std::chrono::duration<double>(tick-start).count());
-                    auto snapshot=adapter.sample(backend,base);
+                    auto snapshot=adapter->sample(backend,base);
                     if(demo) snapshot.status="DEMO - synthetic entities | "+snapshot.status;
                     mailbox.publish(std::move(snapshot));
                     std::this_thread::sleep_until(tick+std::chrono::milliseconds(16));
