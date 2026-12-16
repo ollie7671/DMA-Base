@@ -321,3 +321,32 @@ no new build or offset validation is claimed. No user computer/browser opened.
 
 Next: user acceptance of the demo banner, resize behavior, report save path and
 post-run note. Keep further capture work on owned fixtures or application telemetry.
+
+## 2026-12-16 - live 249798 build change, dumpmodule, camera RVA re-derivation
+
+User connected the main PC over DMA (Enigma X1) with Marathon in a social space.
+`offset_scout info` worked (PID 21520, base 0x7FF72D360000, image 0x3ACEF000)
+but the 249529 camera RVA 0x36AE5348 read zero and `.text` at RVA 0x1000 did
+not match the old PE. The module version resource reads
+249798.26.12.10.2300.gol_retail.rc: the game updated on Dec 10 and the 249529
+capture is stale.
+
+Added `offset_scout dumpmodule <out-file>` (flat module image for offline
+analysis, read-only) and documented it in OFFSET-SCOUT.md. Local MSVC 19.44
+`/O2` hit an ICE in scout.hpp; offset_scout was built with `/O1` release flags.
+A live dump (~987 MB, 229 MB unreadable/zeroed) was saved to scout-out/.
+
+Offline analysis of the dump located `Camera xyz` at RVA 0x32F02540, the camera
+diagnostic block at 0x3057653d with the unchanged +0x10 -> +8 -> +0xBE0 path,
+the matrix copy at 0x2F775ACE (+0x10/+0x50/+0x90/+0xBE0), and the new owner
+global 0x36AE5358 (load at 0x3057612d). Following the chain through the Python
+MemProcFS bindings in the social space returned a valid orthonormal view,
+projection 0.7912/1.391/-1/-1/-0.15 and position (-149.797,-78.332,14.357).
+The root slot is transient (fresh reads alternate zero/heap pointers); retry
+when null. Template updated to 249798/0x36AE5358, ready still false.
+
+Entity discovery started: Python scans for count+pointer arrays in .data
+(counts 10-15) and camera-position float triples in writable private memory
+found no confirmed actor collection yet. The `discover --skip-camera
+--skip-position --count 12` CLI run crashed with 0xC0000005 (not diagnosed).
+No writes to the target, no input, no validated entity offsets yet.

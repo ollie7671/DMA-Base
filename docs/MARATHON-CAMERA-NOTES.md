@@ -1,5 +1,35 @@
 # Marathon 249529 camera investigation
 
+## Build 249798 re-derivation — 2026-12-16
+
+The live game updated to `249798.26.12.10.2300.gol_retail.rc` (Dec 10); the
+249529 PE and its RVAs are stale. Live module base was `0x7FF72D360000`, image
+size unchanged (`0x3ACEF000`), live `.text` at RVA 0x1000 differed from the old
+PE and the old camera RVA held different code.
+
+A read-only flat dump of the live module (new `offset_scout dumpmodule`) was
+scanned offline. Findings for 249798 (RVAs):
+
+- `Camera xyz: (%0.3f, %0.3f, %0.3f)` moved to `0x32F02540`.
+- The diagnostic block is at `0x3057653d..0x3057658d`: `[rdi+0x10]` then
+  `[rax+8]` then float32 at `+0xBE0/+0xBE4/+0xBE8` — field layout unchanged.
+- The 64-byte matrix copy routine at `0x2F775ACE` still stores view at `+0x10`,
+  projection at `+0x50`, 16 bytes at `+0x90`, and frustum/position at `+0xBE0`.
+- New camera owner global: `0x36AE5358` (`mov rdi,[rip+...]` at `0x3057612d`).
+
+Live chain with root `rva:0x36AE5358`, hops `0x10,0x8`, view `0x10`,
+projection `0x50`, position `0xBE0` (vec3f32) returned a valid pair in the
+social space: view rotation `(0.9994,0.0109,-0.0328)` orthonormal, projection
+`0.7912 / 1.391 / -1 / -1 / -0.15` (16:9, 105 FoV), position
+`(-149.797, -78.332, 14.357)`.
+
+Caveat: the owner global is transient. Fresh NOCACHE reads of the slot returned
+zero or changed between heap addresses at ~30 ms cadence while cached reads kept
+one pointer per ~1 s; only non-zero values resolved to a valid camera. Retry on
+null when sampling. This is a live-camera candidate for 249798; screen alignment
+and entity layout are still unvalidated. `profiles/marathon.template.json` now
+records the 249798 root/build with `ready:false`.
+
 Status: camera candidates under investigation; no validated entity adapter or
 active-camera claim. `profiles/marathon.template.json` (GojiWare 0.5.8) records
 the suspected camera chain below with the generic `chained-records-v1` adapter;

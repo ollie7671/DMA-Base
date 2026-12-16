@@ -3,12 +3,12 @@
   "adapter": "chained-records-v1",
   "process": "Marathon.exe",
   "module": "Marathon.exe",
-  "build": "249529.26.12.02.1920.gol_retail.staging",
-  "source": "user-supplied MemProcFS reconstructed pefile.dll sha256 1ca71d5eb34758b97ac93762c145246a049d7b1495a53138f592e5afb34e30ad; camera chain is a suspected candidate, entity layout not yet discovered",
+  "build": "249798.26.12.10.2300.gol_retail.rc",
+  "source": "live module dump 2026-12-16, build 249798.26.12.10.2300.gol_retail.rc (previous 249529 profile/captured PE is stale); camera root re-derived from the live dump and matrix chain read once; entity layout and screen alignment not yet validated",
   "ready": false,
   "fixture": false,
   "camera": {
-    "root_rva": "0x36AE5348",
+    "root_rva": "0x36AE5358",
     "hops": ["0x10", "0x8"],
     "view_offset": "0x10",
     "projection_offset": "0x50"

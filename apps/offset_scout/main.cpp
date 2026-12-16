@@ -467,6 +467,26 @@ int cmd_dump(Context& ctx, const std::vector<std::string>& t) {
     return 0;
 }
 
+int cmd_dumpmodule(Context& ctx, const std::vector<std::string>& t) {
+    if (t.size() != 2) throw std::invalid_argument("Usage: dumpmodule <out-file>");
+    const auto& pe = ctx.pe;
+    const Address base = ctx.base();
+    const std::size_t size = pe.image_size;
+    if (size == 0 || size > 0x80000000ULL) throw std::invalid_argument("Unexpected module image size");
+    const auto started = std::chrono::steady_clock::now();
+    auto result = read_range(ctx.driver, base, size, true);
+    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    std::ofstream file(t[1], std::ios::binary);
+    if (!file) throw std::runtime_error("Cannot write " + t[1]);
+    file.write(reinterpret_cast<const char*>(result.data.data()), static_cast<std::streamsize>(result.data.size()));
+    if (!file) throw std::runtime_error("Write failed: " + t[1]);
+    std::cout << "dumpmodule saved=" << t[1] << " base=" << scout::hex64(base)
+              << " size=" << scout::hex64(size) << " failed_bytes=" << result.failed_bytes
+              << " failed_chunks=" << result.failed_chunks << " seconds=" << std::fixed
+              << std::setprecision(1) << elapsed << "\n";
+    return result.failed_bytes ? 1 : 0;
+}
+
 int cmd_scan(Context& ctx, const std::vector<std::string>& t) {
     if (t.size() < 4 || t.size() > 5)
         throw std::invalid_argument("Usage: scan <range> <type> <value> [tolerance=0]");
@@ -1541,13 +1561,15 @@ void print_usage() {
         "  offset_scout.exe watch <runtime> <process> <module> <addr> <hops|-> [field=0] [type=u64] [count=10] [interval_ms=250]\n"
         "  offset_scout.exe strings <runtime> <process> <module> <addr> <size> [min_len=4]\n"
         "  offset_scout.exe dump <runtime> <process> <module> <addr> [size=0x100] [--save file]\n"
+        "  offset_scout.exe dumpmodule <runtime> <process> <module> <out-file>\n"
+        "      Flat module image (RVA == file offset) for offline static analysis; read-only.\n"
         "  offset_scout.exe scan <runtime> <process> <module> <range> <type> <value> [tolerance=0]\n"
         "  offset_scout.exe ptrscan <runtime> <process> <module> <range> <lo> <hi> [align=8]\n"
         "  offset_scout.exe findptr <runtime> <process> <module> <range> <target> [max_delta=0x1000] [max_hits=256]\n"
         "  offset_scout.exe diff <a.bin> <b.bin> [width=8] [align=4] [max=200]\n"
         "Session command forms omit <runtime> <process> <module>:\n"
         "  info | regions [filter] | chain <addr> <hops|-> [field] [type] | dump <addr> [size] [--save file]\n"
-        "  watch <addr> <hops|-> [field] [type] [count] [interval_ms] | strings <addr> <size> [min_len]\n"
+        "  dumpmodule <out-file> | watch <addr> <hops|-> [field] [type] [count] [interval_ms] | strings <addr> <size> [min_len]\n"
         "  scan <range> <type> <value> [tol] | ptrscan <range> <lo> <hi> | findptr <range> <target> [delta]\n"
         "  verify <profile> | prompt <text> | diff <a.bin> <b.bin> [width] [align] [max] | help | quit\n"
         "Chain syntax: with hops, read pointer at <addr>, then for each hop read pointer at\n"
@@ -1572,6 +1594,7 @@ int dispatch(Context* ctx, const std::vector<std::string>& t) {
     if (c == "watch") return cmd_watch(*ctx, t);
     if (c == "strings") return cmd_strings(*ctx, t);
     if (c == "dump") return cmd_dump(*ctx, t);
+    if (c == "dumpmodule") return cmd_dumpmodule(*ctx, t);
     if (c == "scan") return cmd_scan(*ctx, t);
     if (c == "ptrscan") return cmd_ptrscan(*ctx, t);
     if (c == "findptr") return cmd_findptr(*ctx, t);
@@ -1647,8 +1670,8 @@ int main(int argc, char** argv) {
         }
         const bool live_command = command == "discover" || command == "verify" || command == "info" ||
                                   command == "regions" || command == "chain" || command == "watch" ||
-                                  command == "strings" || command == "dump" || command == "scan" ||
-                                  command == "ptrscan" || command == "findptr";
+                                  command == "strings" || command == "dump" || command == "dumpmodule" ||
+                                  command == "scan" || command == "ptrscan" || command == "findptr";
         if (!live_command) { print_usage(); return 2; }
         if (argc < 5) {
             std::cerr << "Usage: offset_scout.exe " << command
