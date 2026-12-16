@@ -33,6 +33,7 @@ offset_scout.exe chain    <runtime> <process> <module> <addr> <hops|-> [field=0]
 offset_scout.exe watch    <runtime> <process> <module> <addr> <hops|-> [field=0] [type=u64] [count=10] [interval_ms=250]
 offset_scout.exe strings  <runtime> <process> <module> <addr> <size> [min_len=4]
 offset_scout.exe dump     <runtime> <process> <module> <addr> [size=0x100] [--save file]
+offset_scout.exe dumpmodule <runtime> <process> <module> <out-file>
 offset_scout.exe scan     <runtime> <process> <module> <range> <type> <value> [tolerance=0]
 offset_scout.exe ptrscan  <runtime> <process> <module> <range> <lo> <hi> [align=8]
 offset_scout.exe findptr  <runtime> <process> <module> <range> <target> [max_delta=0x1000] [max_hits=256]
@@ -46,8 +47,8 @@ offset_scout.exe session <runtime> <process> <module> [script-file]
 ```
 
 Each line is one command (`info`, `regions`, `chain`, `watch`, `strings`, `dump`,
-`scan`, `ptrscan`, `findptr`, `verify`, `prompt`, `diff`, `help`, `quit`); `#`
-starts a comment. Without a script file the session reads stdin. Errors are
+`dumpmodule`, `scan`, `ptrscan`, `findptr`, `verify`, `prompt`, `diff`, `help`,
+`quit`); `#` starts a comment. Without a script file the session reads stdin. Errors are
 reported per line and do not stop the rest of the script. `prompt <text>` prints
 your text and waits for Enter (useful in script files to pace commands on the
 DMA PC). Example script:
@@ -85,6 +86,10 @@ regions heap
   `[lo, hi)`; `findptr` does the same around a target pointer (`target ±
   max_delta`) and prints the signed delta. Use `findptr` to walk one pointer
   level toward a static root.
+- `dumpmodule <out-file>` saves the whole loaded module as a flat image
+  (`RVA == file offset`, unreadable pages zeroed, failed byte count reported)
+  for offline static analysis after a game update. Large (~1 GB for Marathon)
+  and read-only; use `scout-out/` so the file stays out of Git.
 - `dump --save` writes the raw bytes to a file; `diff` compares two saved dumps
   and prints changed offsets with their prior/new float and integer values.
   `diff` needs no runtime or process.

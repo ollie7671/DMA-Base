@@ -1,3 +1,29 @@
+## Latest checkpoint — live 249798 build change and camera RVA re-derivation
+
+- On the user's DMA PC the running game is build `249798.26.12.10.2300.gol_retail.rc`
+  (Dec 10), not 249529: live `.text` differs from the captured PE and the old
+  camera global `0x36AE5348` reads zero. The 249529 PE is stale.
+- Added read-only `offset_scout dumpmodule <out-file>` (flat module image,
+  RVA == file offset) and rebuilt `offset_scout.exe` 0.5.14 locally (MSVC 19.44
+  needed `/O1` for `offset_scout` due to an `/O2` compiler ICE in `scout.hpp`).
+- Live dump analysis: format string at `0x32F02540`, camera diagnostic block at
+  `0x3057653d`, matrix copy at `0x2F775ACE` (offsets `+0x10/+0x50/+0x90/+0xBE0`
+  unchanged), new owner global `0x36AE5358` (load at `0x3057612d`).
+- Python MemProcFS chain `0x36AE5358 -> +0x10 -> +0x8 -> +0x10/+0x50/+0xBE0`
+  returned a valid view/projection pair and position in the social space.
+  The root slot is transient (NOCACHE reads alternate zero/heap pointers);
+  retry when null.
+- `profiles/marathon.template.json` now records 249798 / `0x36AE5358`, still
+  `ready:false`. Entity source, position offset, health, names and bones remain
+  undiscovered.
+- Started entity discovery with 12 players present in the social space
+  (python scans for count+pointer arrays in `.data` and camera-position float
+  triples in private memory); no actor collection confirmed yet. The
+  `discover --skip-camera --skip-position` CLI path crashed with 0xC0000005 and
+  has not been diagnosed.
+- Next: find the world/actor collection root in 249798, confirm actor layout
+  and position offset, then verify camera screen alignment and fill the profile.
+
 ## Latest checkpoint — GojiWare 0.5.14 integrated GojiWare-UI shell
 
 - Replaced the desktop front end with the supplied GojiWare-UI design, compiled
