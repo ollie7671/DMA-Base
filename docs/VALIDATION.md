@@ -179,3 +179,28 @@ camera test EXE. Only the pre-existing GDI MONITORINFO initialization warning
 appeared. The new desktop diagnostic has not been run on Windows or hardware
 in this workspace; user screen alignment and lifecycle validation remain open.
 No live entity adapter or physical input route was added.
+
+## 0.5.7 guided capture — 2026-12-16
+
+Added synthetic-only guided capture with editable 37-second protocol, actual
+sample timing, prompt presentation events, explicit unobserved-action labels,
+per-step summaries, interruption notes and bounded JSON reports. UI exposes only
+fixed fixture position/health probes. Acquisition services it only with its
+owned FixtureDriver; live/replay sessions cannot start it. No MAKCU output,
+keylogging, game offset discovery or updated game offsets were added.
+
+Read GUIDED-CAPTURE.md. New diagnostics/guided_capture.hpp owns the bounded report
+and thread-safe scheduler; ui/guided_panel.hpp owns prompts and autosave. Memory
+reads stay on the acquisition worker. Reports survive graceful stop/disconnect/
+minimize/exit; forced termination is not crash recovery. An unsaved report blocks
+starting another run. Prompt events record UI drawing, not observed actions.
+
+Native CTest: 12/12 passed, including new boundaries, mismatch validation,
+read-failure summaries, caps, stop/restart and JSON roundtrip tests. Windows x64
+cross-build checked; desktop runtime has not been exercised here. Dedicated
+package is built with BASELINE_WITH_MEMPROCFS=OFF and --guided-demo packaging.
+The user's recent game update invalidates assumptions about historical offsets;
+no new build or offset validation is claimed. No user computer/browser opened.
+
+Next: user acceptance of the demo banner, resize behavior, report save path and
+post-run note. Keep further capture work on owned fixtures or application telemetry.

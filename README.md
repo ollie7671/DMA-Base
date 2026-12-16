@@ -8,6 +8,12 @@ snapshots without issuing memory or mouse-device calls.
 scene without DMA hardware. The 0.5 package contains a cross-compiled x64 EXE;
 Windows graphics and physical hardware still need runtime testing.
 
+## New in 0.5.7
+
+**Diagnostics > Guided capture** provides a synthetic-only timed prompt and
+reporting demo. See [GUIDED-CAPTURE.md](docs/GUIDED-CAPTURE.md). The dedicated
+Windows demo package has no live MemProcFS backend or MAKCU automation.
+
 ## New in 0.5.6
 
 **Diagnostics > Camera alignment** captures the candidate view/projection in one
