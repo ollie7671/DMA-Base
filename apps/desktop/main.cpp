@@ -2,6 +2,7 @@
 #include "baseline/ui/settings.hpp"
 #include "baseline/ui/diagnostics_panel.hpp"
 #include "baseline/ui/camera_panel.hpp"
+#include "baseline/ui/guided_panel.hpp"
 #include "baseline/ui/aim_panel.hpp"
 #include "baseline/ui/visual_panel.hpp"
 #include "baseline/games/fixture.hpp"
@@ -27,9 +28,10 @@ class Acquisition {
 public:
     Mailbox mailbox;
     diag::InspectionChannel inspections,camera_inspections;
+    diag::GuidedCapture guided;
     ~Acquisition(){stop();}
     bool running()const{return running_;}
-    void stop(){running_=false;if(thread_.joinable())thread_.join();inspections.reset();camera_inspections.reset();Snapshot s;s.status="Disconnected";mailbox.publish(std::move(s));}
+    void stop(){guided.stop("disconnected");running_=false;if(thread_.joinable())thread_.join();inspections.reset();camera_inspections.reset();Snapshot s;s.status="Disconnected";mailbox.publish(std::move(s));}
     void start(Profile profile,bool demo,std::string folder,bool inspection_only=false) {
         stop();running_=true;auto generation=++generation_;
         try { thread_=std::thread([this,profile=std::move(profile),demo,folder=std::move(folder),inspection_only,generation] {
@@ -49,7 +51,8 @@ public:
                     Snapshot snapshot;
                     if(adapter)snapshot=adapter->sample(backend,base);
                     else{snapshot.process_connected=true;snapshot.generation=generation;snapshot.sequence=++sequence;snapshot.status="Inspection only | module base "+diag::hex(base);}
-                    for(auto* channel:{&inspections,&camera_inspections})if(auto request=channel->take()){
+                    if(guided.active()&&fixture)guided.tick(backend,base,profile.process,profile.module);
+                    else for(auto* channel:{&inspections,&camera_inspections})if(auto request=channel->take()){
                         diag::Inspection result;
                         if((!request->candidate.process.empty()&&request->candidate.process!=profile.process)||(!request->candidate.module.empty()&&request->candidate.module!=profile.module)){
                             result.candidate=request->candidate;result.module_base=base;result.error="Candidate process/module does not match the connected session";
@@ -60,7 +63,7 @@ public:
                     if(demo)snapshot.status="DEMO | "+snapshot.status;
                     mailbox.publish(std::move(snapshot));std::this_thread::sleep_until(tick+std::chrono::milliseconds(16));
                 }
-            }catch(const std::exception& e){inspections.reset();camera_inspections.reset();Snapshot s;s.status=e.what();mailbox.publish(std::move(s));}
+            }catch(const std::exception& e){guided.stop(std::string("acquisition error: ")+e.what());inspections.reset();camera_inspections.reset();Snapshot s;s.status=e.what();mailbox.publish(std::move(s));}
             running_=false;
         }); }catch(...){running_=false;throw;}
     }
@@ -147,13 +150,14 @@ int main(int argc,char** argv){
         Dx11Host host;ImGuiSession session(host,ini.c_str());Acquisition acquisition;acquisition.start(profile,demo,runtime,inspection_only);
         DiagnosticWorkspace diagnostics(root,profile.process,profile.module,profile.build);
         CameraPanel camera_check(profile.process,profile.module);
+        GuidedPanel guided_panel(root);
         AimPanel aim_lab(root);VisualPanel visual_lab(root);int page=0;bool advanced=false;
         auto monitors=displays();bool place=true,menu=true,enabled=true;Keys keys;
         char preset_name[49]="default";auto names=presets.list();std::array<float,180> frames{};size_t frame_index=0;
         auto last=Clock::now();double present_ms=0,draw_ms=0;
         while(host.pump()){
             auto tick=Clock::now();double frame_delta=std::chrono::duration<double,std::milli>(tick-last).count();frames[frame_index++%frames.size()]=static_cast<float>(frame_delta);last=tick;
-            if(host.minimized()){aim_lab.suspend();std::this_thread::sleep_for(std::chrono::milliseconds(50));continue;}
+            if(host.minimized()){acquisition.guided.stop("window minimized; prompts unavailable");guided_panel.save(acquisition.guided);aim_lab.suspend();std::this_thread::sleep_for(std::chrono::milliseconds(50));continue;}
             auto pressed=keys.poll(process_focused()&&!ImGui::GetIO().WantTextInput);
             if(pressed[cfg.menu_key])menu=!menu;
             if(pressed[cfg.fullscreen_key]){cfg.fullscreen=!cfg.fullscreen;place=true;}
@@ -168,14 +172,16 @@ int main(int argc,char** argv){
             auto snapshot=acquisition.mailbox.latest();
             if(diagnostics.replay){diagnostics.replay->advance(frame_delta,diagnostics.speed);snapshot=std::make_shared<const Snapshot>(diagnostics.replay->display_snapshot());}
             else diagnostics.collect(snapshot,acquisition.inspections.latest());
-            const bool camera_connected=inspection_only&&!demo&&!diagnostics.replay&&acquisition.running()&&snapshot&&snapshot->process_connected;
+            guided_panel.save(acquisition.guided);
+            const bool guided_connected=demo&&!diagnostics.replay&&acquisition.running()&&snapshot&&snapshot->process_connected;
+            const bool camera_connected=!acquisition.guided.active()&&inspection_only&&!demo&&!diagnostics.replay&&acquisition.running()&&snapshot&&snapshot->process_connected;
             camera_check.tick(acquisition.camera_inspections,camera_connected);
             if(menu){
                 auto* vp=ImGui::GetMainViewport();
                 ImGui::SetNextWindowPos(vp->WorkPos);ImGui::SetNextWindowSize(vp->WorkSize);ImGui::SetNextWindowViewport(vp->ID);
                 ImGui::Begin("GojiWare##shell",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoDocking);
                 ImGui::BeginChild("navigation",ImVec2(190,0),ImGuiChildFlags_Borders);
-                ImGui::TextColored(goji::accent(cfg.evolved),"G O J I W A R E");ImGui::TextDisabled("DMA WORKSPACE  /  0.5.6");ImGui::Spacing();ImGui::Separator();ImGui::Spacing();
+                ImGui::TextColored(goji::accent(cfg.evolved),"G O J I W A R E");ImGui::TextDisabled("DMA WORKSPACE  /  0.5.7");ImGui::Spacing();ImGui::Separator();ImGui::Spacing();
                 const char* pages[]={"Visuals","Virtual aim lab","Connection","Settings","Performance","Diagnostics","Misc"};
                 for(int i=0;i<7;++i){if(ImGui::Selectable(pages[i],page==i,0,ImVec2(0,40)))page=i;}
                 ImGui::Spacing();ImGui::Separator();ImGui::TextDisabled("COLOR SIGNATURE");
@@ -259,7 +265,7 @@ int main(int argc,char** argv){
                     ImGui::Text("Scatter handles opened: %llu",static_cast<unsigned long long>(snapshot->telemetry.handles_opened));
                     ImGui::Text("Scatter handles closed: %llu",static_cast<unsigned long long>(snapshot->telemetry.handles_closed));
                     if(ImGui::Button("Copy report")) {
-                        auto data=diagnostics.replay?diag::encode(diagnostics.replay->frame()):report(*snapshot);data["build"]="GojiWare 0.5.6";data["mode"]=diagnostics.replay?"replay":demo?"synthetic demo":inspection_only?"live inspection":"live";
+                        auto data=diagnostics.replay?diag::encode(diagnostics.replay->frame()):report(*snapshot);data["build"]="GojiWare 0.5.7";data["mode"]=diagnostics.replay?"replay":demo?"synthetic demo":inspection_only?"live inspection":"live";
                         data["draw_fps"]=ImGui::GetIO().Framerate;data["draw_ms"]=draw_ms;data["present_ms"]=present_ms;data["snapshot_age_ms"]=age;
                         ImGui::SetClipboardText(data.dump(2).c_str());
                     }
@@ -275,6 +281,7 @@ int main(int argc,char** argv){
 
                 }else if(page==5){goji::heading("DIAGNOSTICS","Inspection / candidate notebook / capture and replay");
                     ImGui::TextWrapped("Open a diagnostic window below. These tools retain their dockable layout.");
+                    if(ImGui::Button("Guided capture"))guided_panel.visible=true;
                     if(ImGui::Button("Camera alignment"))camera_check.visible=true;
                     if(ImGui::Button("Memory inspection")){diagnostics.visible=true;advanced=true;}
                     if(ImGui::Button("Recording / replay")){diagnostics.replay_visible=true;advanced=true;}
@@ -283,7 +290,8 @@ int main(int argc,char** argv){
                 if(page==6)visual_lab.misc(process_focused());
                 ImGui::EndChild();ImGui::End();
                 camera_check.panel(acquisition.camera_inspections,camera_connected);
-                if(advanced){diagnostics.inspector(acquisition.inspections,acquisition.running());
+                if(guided_panel.panel(acquisition.guided,diagnostics.candidates,guided_connected,demo,profile.process,profile.module)){diagnostics.watch=false;acquisition.inspections.reset();camera_check.tick(acquisition.camera_inspections,false);acquisition.camera_inspections.reset();}
+                if(advanced){diagnostics.inspector(acquisition.inspections,acquisition.running()&&!acquisition.guided.active());
                     if(diagnostics.recording_panel(demo?"synthetic demo":profile.process+" | "+profile.module+" | build "+profile.build))acquisition.stop();}
             }else{
                 aim_lab.suspend();
@@ -291,12 +299,14 @@ int main(int argc,char** argv){
                 camera_check.overlay(vp);
                 if(diagnostics.replay)ImGui::GetBackgroundDrawList(vp)->AddText(ImVec2(vp->Pos.x+12,vp->Pos.y+12),IM_COL32(255,190,80,255),"REPLAY - recorded data");
             }
+            guided_panel.prompt(acquisition.guided);
             ImGui::PopFont();ImGui::Render();auto draw_start=Clock::now();host.begin_render();ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
             ImGui::UpdatePlatformWindows();ImGui::RenderPlatformWindowsDefault();draw_ms=std::chrono::duration<double,std::milli>(Clock::now()-draw_start).count();
             auto before_present=Clock::now();auto hr=host.present(cfg.vsync);present_ms=std::chrono::duration<double,std::milli>(Clock::now()-before_present).count();
             if(hr==DXGI_STATUS_OCCLUDED)std::this_thread::sleep_for(std::chrono::milliseconds(30));
             else if(!cfg.vsync)std::this_thread::sleep_until(tick+std::chrono::microseconds(1000000/cfg.fps_limit));
         }
+        acquisition.stop();guided_panel.save(acquisition.guided,true);
         return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';MessageBoxA(nullptr,e.what(),"GojiWare",MB_OK|MB_ICONERROR);return 1;}
 }

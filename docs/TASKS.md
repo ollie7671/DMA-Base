@@ -130,3 +130,9 @@ no application build/test rerun was needed for this documentation-only change.
 - [x] Explicit convention validation, clipping, stale/error/session invalidation.
 - [ ] User screen alignment report with stationary rotation before translation.
 - [ ] Active camera/scene lifecycle and game entity discovery remain unvalidated.
+
+## Guided capture 0.5.7
+
+- [x] Synthetic timed protocol, reports, interruption notes and tests.
+- [x] Dedicated Windows demo package without live acquisition.
+- [ ] Windows visual acceptance of prompt banner and report save flow.

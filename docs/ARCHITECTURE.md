@@ -107,3 +107,10 @@ it does not feed the game snapshot or aim lab. Pins are world coordinates and
 project using completed fresh pairs. Stop/source changes/disconnect reset the
 channel; old completions are rejected. No engine frame/version token exists, so
 neither a contiguous range nor shape checks guarantee cross-field atomicity.
+
+## Guided capture
+
+The new capture scheduler runs only in the synthetic fixture branch. Its report
+builder is bounded and separately tested. UI polling never reads memory; it
+draws timed instructions and saves completed JSON. Prompt events are separate
+from the schedule and do not imply observed or injected user actions.
