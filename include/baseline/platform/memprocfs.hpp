@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <string>
 #include <fstream>
+#include <vector>
 
 namespace baseline {
 class MemProcDriver final : public ScatterDriver {
@@ -32,6 +33,9 @@ class MemProcDriver final : public ScatterDriver {
     decltype(&VMMDLL_Scatter_ExecuteRead) execute_{};
     decltype(&VMMDLL_Scatter_Clear) clear_{};
     decltype(&VMMDLL_Scatter_CloseHandle) close_scatter_{};
+    decltype(&VMMDLL_MemReadEx) mem_read_ex_{};
+    decltype(&VMMDLL_Map_GetVadU) map_vad_{};
+    decltype(&VMMDLL_MemFree) mem_free_{};
     template<class F> F load(const char* name) {
         auto p=GetProcAddress(dll_,name);
         if(!p) throw std::runtime_error(std::string("Missing MemProcFS export: ")+name);
@@ -79,6 +83,9 @@ public:
             execute_=load<decltype(execute_)>("VMMDLL_Scatter_ExecuteRead");
             clear_=load<decltype(clear_)>("VMMDLL_Scatter_Clear");
             close_scatter_=load<decltype(close_scatter_)>("VMMDLL_Scatter_CloseHandle");
+            mem_read_ex_=load<decltype(mem_read_ex_)>("VMMDLL_MemReadEx");
+            map_vad_=load<decltype(map_vad_)>("VMMDLL_Map_GetVadU");
+            mem_free_=load<decltype(mem_free_)>("VMMDLL_MemFree");
             const auto sdk_log=sdk_path.u8string();
             // Library API parses argv from index zero; do not prepend an executable name.
             const char* args[]={"-printf","-v","-device",device.c_str(),"-memmap","auto","-logfile",sdk_log.c_str(),"-loglevel","f:6"};
@@ -100,6 +107,46 @@ public:
     ~MemProcDriver() override { cleanup(); }
     Address module_base() const { return base_; }
     DWORD pid() const { return pid_; }
+    // Single synchronous read helper for diagnostics/offset discovery (read-only).
+    // Not used by the acquisition worker, which keeps its scatter pipeline.
+    bool read_memory(Address address, void* buffer, std::size_t size, std::size_t* received=nullptr,
+                     bool cached=false) const noexcept {
+        if (!vmm_ || !mem_read_ex_ || !buffer || size == 0 || size > 0x10000000) return false;
+        DWORD got = 0;
+        const BOOL ok = mem_read_ex_(vmm_, pid_, address, static_cast<PBYTE>(buffer),
+                                     static_cast<DWORD>(size), &got,
+                                     cached ? 0 : VMMDLL_FLAG_NOCACHE);
+        const bool full = ok && got == size;
+        if (received) *received = full ? size : 0;
+        return full;
+    }
+    struct Region {
+        Address start{};
+        Address end{};
+        bool heap{}, private_memory{}, image{}, stack{}, file{};
+        DWORD protection{};
+        std::string description;
+    };
+    // Virtual address descriptors of the target process (read-only query).
+    std::vector<Region> regions() const {
+        std::vector<Region> out;
+        if (!vmm_ || !map_vad_ || !mem_free_) return out;
+        VMMDLL_MAP_VAD* map = nullptr;
+        if (!map_vad_(vmm_, pid_, TRUE, &map) || !map) return out;
+        for (DWORD i = 0; i < map->cPage; ++i) {
+            const auto& e = map->pMap[i];
+            Region r;
+            r.start = e.vaStart; r.end = e.vaEnd;
+            r.heap = e.fHeap != 0; r.private_memory = e.fPrivateMemory != 0;
+            r.image = e.fImage != 0; r.stack = e.fStack != 0; r.file = e.fFile != 0;
+            r.protection = e.Protection;
+            const char* text = e.uszText;
+            if (text) r.description = text;
+            out.push_back(std::move(r));
+        }
+        mem_free_(map);
+        return out;
+    }
     bool open() noexcept override {
         if(scatter_) return true;
         scatter_=scatter_initialize_(vmm_,pid_,VMMDLL_FLAG_NOCACHE);

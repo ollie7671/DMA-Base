@@ -131,6 +131,61 @@ no application build/test rerun was needed for this documentation-only change.
 - [ ] User screen alignment report with stationary rotation before translation.
 - [ ] Active camera/scene lifecycle and game entity discovery remain unvalidated.
 
+## 0.5.14 integrated GojiWare UI
+
+- [x] Adopt supplied GojiWare-UI design as desktop shell (unchanged layout).
+- [x] Wire all pages/widgets to real runtime state; expose extra settings via
+  header popups; add ActorStyle fill/custom color/label size, loot distance,
+  custom box/text colors to model with compatible serialization.
+- [x] Bundle assets with OFL notices; update CMake/package script to 0.5.14.
+- [ ] User Windows DX11 visual/DPI/focus verification of new shell.
+- [ ] Live DMA/MemProcFS and Marathon offset validation (separate checklist).
+
+## Offset Scout 0.5.14 (discovery workflow helpers)
+
+- [x] `verify <profile>`, `watch`, `strings`, session `prompt`.
+- [x] `discover --timed`, `--confirm`, `--write-profile` draft profile.
+- [x] `chain` aligned with `chained-records-v1` adapter pointer semantics.
+- [x] `find_strings` helper + portable tests.
+- [ ] Live verification of all new commands on the DMA PC.
+
+## Offset Scout 0.5.12 (discover wizard)
+
+- [x] Guided `discover` command (camera -> entity source -> position) with JSON report.
+- [x] Portable vec3 candidate and camera-matrix helpers + `offset_discover` test.
+- [ ] Live verification of `discover` on the DMA PC; tune candidate rules from real output.
+
+## Offset Scout 0.5.11 (session + chain helpers)
+
+- [x] `session`/`batch` script mode with single MemProcFS initialization.
+- [x] `regions`, `findptr`, `heaps`/`private` ranges, cached scans, `f64` dump annotations.
+- [ ] Live verification of `regions`/`findptr`/`heaps` and `VMMDLL_Map_GetVadU` on the user's runtime.
+
+## Offset Scout 0.5.10
+
+- [x] Read-only `offset_scout.exe` CLI (`info`, `chain`, `dump`, `scan`, `ptrscan`, `diff`).
+- [x] Portable `scout` helpers and tests; documented walkthrough in `docs/OFFSET-SCOUT.md`.
+- [ ] Live verification on the user's MemProcFS runtime (camera chain, entity source, position).
+- [ ] Fill and validate `profiles/marathon.template.json` from evidence.
+
+## Refined Godzilla GUI 0.5.9
+
+- [x] Reference-style palette, rounded cards, pill toggles, accent sliders and vector icons.
+- [x] Icon-rail shell, top bar with search/preset/mode pill and theme popover.
+- [x] `--preview [profile.json]` showcase mode and `RUN-PREVIEW.cmd`.
+- [ ] Windows visual acceptance of the refreshed menu and layout at user DPI.
+
+## Generic chained adapter 0.5.8
+
+- [x] Reusable `chained-records-v1` profile parsing and adapter with camera/world chains.
+- [x] Separate view/projection convention validation and Snapshot matrix conversion.
+- [x] Actor pointer array or inline records, optional component pointer, optional health.
+- [x] Bounded scan/entity limits, per-actor failure skipping and portable tests.
+- [x] Marathon 249529 template with suspected camera chain; entity fields unset.
+- [ ] Validate Marathon camera alignment screen mapping on hardware.
+- [ ] Discover and validate Marathon entity source, actor stride/layout, position, health and names.
+- [ ] Add live entity/bone/name consumers and an input route only after evidence.
+
 ## Guided capture 0.5.7
 
 - [x] Synthetic timed protocol, reports, interruption notes and tests.

@@ -1,4 +1,5 @@
 #include "baseline/games/fixture.hpp"
+#include "baseline/games/adapter.hpp"
 #include "baseline/devices/input.hpp"
 #include "baseline/core/report.hpp"
 #include <iostream>
@@ -10,11 +11,11 @@ int main(int argc,char** argv) {
         auto driver=std::make_unique<baseline::FixtureDriver>(); auto* fixture=driver.get();
         baseline::seed_demo(*fixture);
         baseline::Backend backend(std::move(driver));
-        baseline::FlatRecordAdapter adapter(profile);
+        auto adapter=baseline::make_adapter(profile);
         baseline::Mailbox mailbox;
         for(int i=0;i<3;++i) {
             baseline::seed_demo(*fixture,i*.1);
-            auto snapshot=adapter.sample(backend,0x100000);
+            auto snapshot=adapter->sample(backend,0x100000);
             snapshot.status="DEMO synthetic memory: "+snapshot.status;
             mailbox.publish(std::move(snapshot));
         }

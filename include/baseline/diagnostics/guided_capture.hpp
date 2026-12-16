@@ -60,7 +60,7 @@ public:
         for(const auto& s:plan_.steps){steps.push_back({{"instruction",s.instruction},{"start_ms",start},{"duration_ms",s.duration_ms}});start+=s.duration_ms;}
         for(const auto& c:plan_.candidates)candidates.push_back(encode(c));
         stats_.resize(plan_.steps.size()*plan_.candidates.size());
-        document_={{"format","goji-guided-capture"},{"version",1},{"software","GojiWare 0.5.7"},{"started_unix_ms",unix_ms},{"build_user_supplied",plan_.build},{"source",plan_.source},{"notes",plan_.notes},{"allow_other_builds",plan_.allow_other_builds},{"input_mode","manual; no input monitoring or injection"},{"actions_observed",false},{"atomic_snapshot",false},{"requested_interval_ms",plan_.interval_ms},{"planned_duration_ms",start},{"steps",steps},{"candidates",candidates},{"events",Json::array()},{"samples",Json::array()}};
+        document_={{"format","goji-guided-capture"},{"version",1},{"software","GojiWare 0.5.8"},{"started_unix_ms",unix_ms},{"build_user_supplied",plan_.build},{"source",plan_.source},{"notes",plan_.notes},{"allow_other_builds",plan_.allow_other_builds},{"input_mode","manual; no input monitoring or injection"},{"actions_observed",false},{"atomic_snapshot",false},{"requested_interval_ms",plan_.interval_ms},{"planned_duration_ms",start},{"steps",steps},{"candidates",candidates},{"events",Json::array()},{"samples",Json::array()}};
     }
     const GuidePlan& plan()const{return plan_;}
     std::size_t rows()const{return rows_;}

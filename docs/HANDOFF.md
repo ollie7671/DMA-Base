@@ -1,3 +1,146 @@
+## Latest checkpoint — GojiWare 0.5.14 integrated GojiWare-UI shell
+
+- Replaced the desktop front end with the supplied GojiWare-UI design, compiled
+  against the already-pinned `vendor/imgui` (byte-identical). UI sources live in
+  `apps/desktop/ui/{menu,widgets,visuals,pages,status}.cpp` with
+  `host.hpp`/`ui.hpp`/`icons.hpp`; `apps/desktop/runtime.hpp` owns acquisition
+  worker, presets, diagnostics workspace, camera/guided panels and ESP painter.
+- Every page is wired to the existing state: Visuals tabs (Players/AI/World/
+  Snapshot), Virtual aim lab (controller, simulation, calibration, report,
+  presets), Connection, Settings (monitors, presets, feature/aim presets,
+  hotkeys), Performance (real frame/acquisition/present/DX draw graphs),
+  Diagnostics (inspection, recording/replay, guided/camera panels) and Misc
+  (virtual passthrough report/pointer preview). Unchanged 1060×666 layout;
+  extra settings exposed through header tool popups.
+- Assets copied to `assets/` (Inter/Exo2 fonts, kaiju, goji.ico) with OFL
+  notices; CMake links `windowscodecs` and copies `assets/` post-build;
+  packaging includes `assets/` plus Inter/Exo2 license texts. Version 0.5.14.
+- CLI: `--preview [profile.json]`, `--demo [profile.json]`, `--live profile
+  runtime-folder`, `--inspect PROCESS MODULE runtime-folder`, `--capture out.png
+  [page] [pink] [tab]`. Insert/F11/F8 hotkeys; fullscreen overlay draws ESP on
+  the background layer behind the centered menu.
+- Validation: desktop UI sources + `main.cpp` compile with Zig clang
+  `-Wall -Wextra -Wpedantic`, link to `GojiWare.exe`, and `--capture` produces
+  PNGs for pages 0–6 plus Snapshot tab and pink theme. Portable tests 14/14.
+  Windows DX11 runtime, DPI and live MemProcFS/Marathon remain unverified here.
+
+## Checkpoint — GojiWare 0.5.13 discovery workflow helpers
+
+Tier 1 discovery helpers requested before the first DMA session:
+
+- `offset_scout.exe verify <runtime> <process> <module> <profile>` resolves a
+  chained profile's camera and world chains with adapter semantics, checks
+  view matrix rigidity, entity count/array plausibility, first actor position
+  and optional health, and exits non-zero on failure.
+- `chain` fixed to follow `chained-records-v1` adapter semantics (root pointer
+  read, then pointer read at `object + hop` per hop, field added once). `chain`
+  with `-` stays direct (no dereference).
+- New `watch <addr> <hops|-> [field] [type] [count] [interval_ms]` and
+  `strings <addr> <size> [min_len]` commands; `find_strings` portable helper
+  with tests.
+- Session scripts gain `prompt <text>` (prints text and waits Enter).
+- `discover` gains `--timed SEC` automatic countdown captures, `--confirm`
+  stage pauses, and `--write-profile file` which emits a `ready:false` draft
+  profile merging camera/entity/position findings (root-object candidates only).
+- Version 0.5.13. Portable tests pass (13/13 plus extended scout tests);
+  `offset_scout` compiles cleanly with Zig clang against pinned headers. No
+  live MemProcFS runtime here; `verify`/`watch`/`strings`/timed capture and the
+  chain-semantics change still need first live confirmation.
+
+## Checkpoint — GojiWare 0.5.12 discovered wizard automation
+
+Added an automated, prompt-driven discovery wizard so a live session needs far
+fewer manual commands:
+
+- `offset_scout.exe discover <runtime> <process> <module> [--profile file]`
+  runs camera (optional `--camera-rva/--hops/--view/--proj`), entity source and
+  position stages in one MemProcFS session.
+- Camera stage prompts for a still sample and an in-place rotation sample and
+  reports view/projection deltas, view-matrix validity and origin shift.
+- Entity stage asks for a visible-actor count (or `--count N`), scans `.data`
+  for that count near heap pointer slots, validates pointer arrays (stride 8
+  then 16, >=75% valid heap/private pointers) and reports static/root-object
+  candidates in a JSON report.
+- Position stage prompts for still A, still B (~2 s), walk and strafe captures,
+  scans the top 4 actors for f32/f64 vec3 fields that are stable while idle and
+  change when moving/strafing, and ranks offsets by cross-actor agreement.
+- Report: `scout-out/discover-report.json`; `--save-bins` keeps raw captures
+  for offline `diff`; `--skip-camera|--skip-entities|--skip-position` and
+  `--actor-size`, `--root-limit`, `--out` tune it.
+- Pure helpers live in `include/baseline/diagnostics/discover.hpp` with portable
+  tests in `tests/discover_test.cpp` (`offset_discover` CTest). Still strictly
+  read-only. Version bumped to 0.5.12. No live MemProcFS runtime here.
+
+## Checkpoint — GojiWare 0.5.11 Offset Scout sessions and chain helpers
+
+Extended the read-only discovery CLI for faster live work:
+
+- `offset_scout.exe session <runtime> <process> <module> [script-file]` opens
+  MemProcFS once and executes commands line by line (stdin or script); errors
+  do not abort the rest of the script.
+- New `regions [all|heap|private|image|stack]` command uses
+  `VMMDLL_Map_GetVadU` through `MemProcDriver::regions()`.
+- New `findptr <range> <target> [max_delta] [max_hits]` searches for pointers in
+  `target ± delta` and prints slot, value and delta; `heaps` and `private` are
+  now valid ranges for `scan`/`ptrscan`/`findptr` (merged VAD spans).
+- Scan/pointer commands use the MemProcFS read cache; `chain`/`dump` keep
+  `VMMDLL_FLAG_NOCACHE` fresh reads. `dump` also annotates `f64` candidates.
+- Still read-only; no target writes, injection or input. Portable tests pass,
+  `offset_scout` compiles with Zig clang against pinned headers; no live
+  MemProcFS runtime exists in this workspace.
+
+## Checkpoint — GojiWare 0.5.10 Offset Scout
+
+Added a read-only offset discovery CLI, `offset_scout.exe`, built with the
+Windows MemProcFS target:
+
+- `include/baseline/diagnostics/scout.hpp`: portable helpers for value and
+  pointer scanning, change detection, PE section parsing and number parsing.
+- `include/baseline/platform/memprocfs.hpp`: `MemProcDriver` now also lazily
+  exposes `read_memory()` over `VMMDLL_MemReadEx` (read-only, NOCACHE); the
+  existing scatter pipeline is unchanged.
+- `apps/offset_scout/main.cpp`: commands `info`, `chain`, `dump` (with `--save`),
+  `scan`, `ptrscan` and offline `diff`.
+- `docs/OFFSET-SCOUT.md`: full stage-by-stage offset discovery walkthrough
+  (camera verification, entity source, per-actor position, profile fill/test).
+- `tests/scout_test.cpp`: portable behavioural tests for parsing, scans, change
+  detection and PE parsing; added to CTest as `offset_scout`.
+- Packaging includes `offset_scout.exe`; version bumped to 0.5.10. Marathon
+  entity offsets remain unvalidated; the camera chain stays suspected.
+
+Next session / setup notes: the user communicates from a PC separate from the
+DMA/MemProcFS host and re-uploads this checkout to GitHub to continue from
+another device. No MemProcFS runtime, DMA device or game process exists in this
+workspace, so `offset_scout` live commands are still unexercised. On the next
+device: confirm the user's MemProcFS runtime folder and DMA/game connectivity,
+get `offset_scout.exe` (Windows CI package or `-DBASELINE_WITH_MEMPROCFS=ON`
+build), then follow `docs/OFFSET-SCOUT.md` starting with `info`, camera `chain`
+checks and the Camera alignment diagnostic. Do not record any offset until the
+corresponding live evidence exists, and keep `profiles/marathon.template.json`
+at `ready:false` until then.
+
+## Checkpoint — GojiWare 0.5.9 refined Godzilla GUI
+
+Refined the desktop shell to follow the reference `ImguiMenu` layout while
+keeping GojiWare's Godzilla signatures (Atomic blue / Evolved pink):
+
+- New palette and widgets in `include/baseline/ui/goji_theme.hpp`: dark blue-gray
+  surfaces (window 25,25,32; bar 17,17,22; card 20,20,27; border 28,29,38),
+  16px window / 8px card rounding, pill toggles with animated accent tint,
+  accent-filled sliders with value readouts, rounded cards and accent headings.
+- `apps/desktop/main.cpp` shell: centered, draggable 985x620 rounded window with
+  65px vector-icon section rail, top bar (brand, section search, quick preset
+  selector, mode pill) and a bottom-left theme popover (Evolved pink, VSync,
+  interface font, hide/close). Icons are drawn with ImDrawList primitives, so no
+  third-party icon font or image asset was copied from the reference.
+- New `--preview` launcher (and `RUN-PREVIEW.cmd`) opens the menu on the
+  synthetic fixture profile marked `PREVIEW`; `--preview` also accepts an
+  optional profile path. No live game reads, offsets or input were added.
+- Validation: `apps/desktop/main.cpp` compiles cleanly with Zig clang
+  (`-Wall -Wextra -Wpedantic`); portable behavioural tests were rerun after the
+  change. Windows MSVC/CMake, DX11 rendering and hardware remain unverified here.
+  See VALIDATION.md and WORKLOG.md.
+
 ## Latest checkpoint — GojiWare 0.5.6 camera alignment
 
 User source count=3 and source A/B/output matrices matched at separate times;
@@ -191,6 +334,30 @@ worked; do not ask for another successful report. The supplied three-entity
 report is measured evidence; larger-load latency was not independently captured.
 The current game candidate remains suspected; no Marathon adapter/entity/bone
 source or live input route is implemented. User computer/browser was not opened.
+
+## Latest checkpoint — GojiWare 0.5.8 generic chained adapter
+
+Added `chained-records-v1` profile parsing and `ChainedRecordAdapter` (new
+`games/chained.hpp`), a shared convention-checked camera module
+(`core/camera.hpp`), adapter factory (`games/adapter.hpp`) and a
+`profiles/marathon.template.json` carrying only the suspected 249529 camera
+chain. Chained profiles support camera/world pointer chains, separate
+view/projection matrices with row-vector to snapshot conversion, pointer-array
+or inline entity storage, optional component-pointer indirection for position and
+health, and bounded scan/publish limits. Desktop, demo, probe and GDI apps use the
+factory.
+
+Live Marathon entity discovery is still unvalidated: entity fields are null,
+`ready` is false, and no health/name/bone/aim integration is claimed. Next is to
+validate the camera alignment flow and use Memory inspection to identify a
+world/level/actor source and per-actor offsets, then fill the template.
+
+Portable tests were run on this Windows host with a temporary Zig/clang
+toolchain (no MSVC/CMake installed): all 12 native test executables (including
+new `chained_adapter`, plus the three ABCurves targets), `baseline_demo` and
+`abcurves_demo` passed. Desktop/esp sources compiled as objects. Windows
+MSVC/CI, DX11 visuals and hardware remain unverified here. See VALIDATION.md and
+WORKLOG.md.
 
 ## 0.5.7 guided capture — 2026-12-16
 

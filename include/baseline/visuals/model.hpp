@@ -38,13 +38,13 @@ inline Frame fixture(double time,double width,double height){
     f.servers={{"Fixture Alpha","TEST-US",8,24,22},{"Fixture Beta","TEST-EU",12,24,88}};return f;
 }
 struct ActorStyle {
-    bool enabled=true,box=true,corner=true,name=true,distance=true,health=true,shield=true,skeleton=true,shell_icons=true,shell_names=true,backpack=true;
-    float box_thickness=2,skeleton_thickness=1.5;
+    bool enabled=true,box=true,corner=true,fill=false,name=true,distance=true,health=true,shield=true,skeleton=true,shell_icons=true,shell_names=true,backpack=true,custom_color=false;
+    float box_thickness=2,skeleton_thickness=1.5,label_size=14;
     std::array<float,4> color{.15f,.77f,1.f,1.f};
 };
 struct Settings {
     ActorStyle players,ai;
-    bool loot=true,radar=true,servers=true,virtual_passthrough=false;
+    bool loot=true,radar=true,servers=true,loot_distance=true,virtual_passthrough=false;
     int min_rarity=0,loot_type=0; // 0 = all types, 1..4 = LootType + 1
     double radar_range=30;
 };

@@ -1,4 +1,5 @@
 #pragma once
+#include "baseline/core/camera.hpp"
 #include "baseline/core/snapshot.hpp"
 #include "baseline/diagnostics/inspection.hpp"
 
@@ -12,25 +13,10 @@ struct CameraPair {
 inline CameraPair camera_pair(const Inspection& sample) {
     if(sample.candidate.type!=ValueType::CameraPairF32||!sample.read_ok||!sample.value_ok||sample.bytes.size()!=128)
         throw std::invalid_argument("A complete 128-byte view/projection sample is required");
+    auto decoded=decode_camera_matrices(sample.bytes.data(),sample.bytes.size());
     CameraPair c;
-    for(unsigned i=0;i<32;++i){float v;std::memcpy(&v,sample.bytes.data()+i*4,4);
-        if(!std::isfinite(v))throw std::invalid_argument("Non-finite camera matrix");
-        (i<16?c.view[i]:c.projection[i-16])=v;
-    }
-    const auto& v=c.view;const auto& p=c.projection;
-    if(std::abs(v[3])+std::abs(v[7])+std::abs(v[11])+std::abs(v[15]-1)>.001)
-        throw std::invalid_argument("View does not match the selected affine convention");
-    for(unsigned i=0;i<3;++i)for(unsigned j=0;j<3;++j){double dot=0;
-        for(unsigned k=0;k<3;++k)dot+=v[i*4+k]*v[j*4+k];
-        if(std::abs(dot-(i==j?1.:0.))>.01)throw std::invalid_argument("View rotation is not orthonormal");
-    }
-    const double det=v[0]*(v[5]*v[10]-v[6]*v[9])-v[1]*(v[4]*v[10]-v[6]*v[8])+v[2]*(v[4]*v[9]-v[5]*v[8]);
-    if(std::abs(det-1)>.01)throw std::invalid_argument("View rotation handedness mismatch");
-    if(p[0]<=0||p[5]<=0||std::abs(p[11]+1)>.001||std::abs(p[15])>.001||p[14]>=0||p[10]>=0||
-       std::abs(p[1])+std::abs(p[2])+std::abs(p[3])+std::abs(p[4])+std::abs(p[6])+std::abs(p[7])+std::abs(p[12])+std::abs(p[13])>.001)
-        throw std::invalid_argument("Projection does not match the selected perspective convention");
-    c.origin={-(v[12]*v[0]+v[13]*v[1]+v[14]*v[2]),-(v[12]*v[4]+v[13]*v[5]+v[14]*v[6]),-(v[12]*v[8]+v[13]*v[9]+v[14]*v[10])};
-    c.forward={-v[2],-v[6],-v[10]};return c;
+    c.view=decoded.view; c.projection=decoded.projection; c.origin=decoded.origin; c.forward=decoded.forward;
+    return c;
 }
 inline std::optional<Point> project_anchor(const CameraPair& c,Vec3 world,double width,double height){
     if(!finite(world)||!std::isfinite(width)||!std::isfinite(height)||width<=0||height<=0)return {};

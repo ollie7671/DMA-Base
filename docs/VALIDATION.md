@@ -180,6 +180,110 @@ appeared. The new desktop diagnostic has not been run on Windows or hardware
 in this workspace; user screen alignment and lifecycle validation remain open.
 No live entity adapter or physical input route was added.
 
+## 0.5.14 integrated UI validation
+
+- `apps/desktop/ui/{menu,widgets,visuals,pages,status}.cpp` and
+  `apps/desktop/main.cpp` compile and link with Zig clang
+  (`x86_64-windows-gnu`, `-Wall -Wextra -Wpedantic`) into a local
+  `GojiWare.exe` (linked with `d3d11`, `dxgi`, `d3dcompiler_47`, `windowscodecs`,
+  `dwmapi`, `imm32`, `ole32`, `uuid`, `shell32`).
+- Local `--capture` runs produced PNGs for pages 0–6, Snapshot tab and pink
+  theme; captures inspected visually (menu layout, pages, live fixture snapshot).
+- Portable tests re-run: 14/14 pass (`abcurves_tests` requires the model path).
+- `apps/offset_scout/main.cpp` still compiles cleanly against pinned MemProcFS
+  headers; usage string bumped to 0.5.14.
+- Not verified here: Windows MSVC/CMake build, DX11 live window runtime, DPI
+  scaling, live input hotkeys, MemProcFS runtime and physical device. The
+  Marathon template remains `ready:false` and unvalidated.
+
+## 0.5.13 discovery workflow helpers validation
+
+- `find_strings` portable tests (ASCII/UTF-16 extraction, min length, bounds)
+  added to `tests/scout_test.cpp`; all portable test binaries pass (14/14
+  invocations incl. core/chained/ABCurves).
+- `apps/offset_scout/main.cpp` compiles cleanly with Zig clang
+  `-Wall -Wextra -Wpedantic` against pinned MemProcFS headers; local
+  `offset_scout.exe` rebuilt and `help` checked.
+- Not verified here: live `verify`/`watch`/`strings`/`prompt`/`--timed`/
+  `--confirm`/`--write-profile` behavior, or the corrected adapter-semantics
+  chain against a running process.
+
+## 0.5.12 discover wizard validation
+
+- `discover.hpp` portable tests pass (vec3 f32/f64 stability/movement/strafe
+  detection, camera origin/orthonormality/determinant); all other portable test
+  executables re-run and pass (13/13).
+- `apps/offset_scout/main.cpp` compiles cleanly with Zig clang
+  `-Wall -Wextra -Wpedantic` against pinned MemProcFS headers; local
+  `offset_scout.exe` rebuilt and `help` checked.
+- `profiles/marathon.template.json` parses through `load_profile` with camera
+  chain values populated and `ready:false`.
+- Not verified here: live `discover` behavior (prompts, VAD/heap reads, entity
+  candidate scan, position aggregation) against a running game.
+
+## 0.5.11 Offset Scout sessions validation
+
+- `apps/offset_scout/main.cpp` compiles cleanly with Zig 0.17.1 clang
+  (`x86_64-windows-gnu`, `-Wall -Wextra -Wpedantic`) against pinned official
+  MemProcFS/LeechCore headers; local `offset_scout.exe` linked and `help` plus
+  offline `diff` output were exercised.
+- Portable tests re-run: all test executables still pass.
+- Not verified here: Windows MSVC/CMake build, live `session`/`regions`/
+  `findptr`/`heaps` behavior against a MemProcFS runtime, DMA scan speed, or
+  `VMMDLL_Map_GetVadU` availability on the user's vmm.dll version.
+
+## 0.5.10 Offset Scout validation
+
+- `tests/scout_test.cpp` (new, portable) compiled and passed on this host with
+  Zig 0.17.1 clang (`x86_64-windows-gnu`): parsing, aligned value scans
+  (u32/f32/f64), pointer scans and bounds, change detection, synthetic PE
+  parsing and pointer plausibility checks.
+- `apps/offset_scout/main.cpp` compiles cleanly with
+  `-Wall -Wextra -Wpedantic` against the pinned official MemProcFS/LeechCore
+  headers. A local static `offset_scout.exe` was linked and its usage output
+  checked; no MemProcFS runtime, DMA device or game process is present on this
+  host, so no live command has been exercised here.
+- Portable tests re-run after the change: 13/13 test executables pass.
+- Not verified here: Windows MSVC/CMake build, actual MemProcFS reads, scan
+  performance over DMA, and any game offset.
+
+## 0.5.9 GUI refresh validation
+
+- `apps/desktop/main.cpp` (including `ui/goji_theme.hpp` and all UI panels)
+  compiles with temporary Zig 0.17.1 clang for `x86_64-windows-gnu` using
+  `-Wall -Wextra -Wpedantic` with zero diagnostics.
+- Portable behavioural tests were rerun after the UI-only change; no acquisition,
+  snapshot, adapter or input logic changed.
+- Not verified here: Windows MSVC/CMake build and link, DX11 runtime rendering,
+  DPI/layout at differing sizes, and any physical hardware. The `--preview`
+  showcase uses synthetic fixtures only.
+
+## 0.5.8 chained adapter validation
+
+Toolchain here: no MSVC/CMake on PATH; a temporary Zig 0.17.1 clang toolchain
+was used to compile and run native Windows x64 test executables.
+
+Passed on this host:
+- `chained_adapter_tests` (new): profile parsing including Marathon template,
+  factory selection, camera convention and row/column conversion against the
+  camera-alignment projector, rotated view, pointer chains, component
+  indirection, pointer-array and inline storage, optional/omitted health,
+  invalid pointers/positions/health, max_entities cap, max_scan rejection,
+  non-contiguous matrix offsets, template refusal, generation reset and malformed
+  profile rejection.
+- Existing `core`, `settings`, `diagnostics`, `camera_alignment`, `visuals`,
+  `aim`, `test_target` and `guided_capture` executables, plus ABCurves bridge,
+  loader and math tests: 12/12 native tests passed in total. `baseline_demo`
+  and `abcurves_demo` also exited 0. Desktop and esp_gdi sources compiled to
+  objects; smoke test only, no link/run of the DX11 host.
+
+Not verified here:
+- MSVC/CMake configure or full Windows link/package (no CMake/MSVC installed).
+- DX11 rendering, DPI, fuser view, MemProcFS DLL runtime and physical hardware.
+- Any live Marathon offset, entity discovery, skeleton or input route. The
+  Marathon template's camera chain remains suspected until the user's screen
+  alignment test supplies evidence.
+
 ## 0.5.7 guided capture — 2026-12-16
 
 Added synthetic-only guided capture with editable 37-second protocol, actual

@@ -8,6 +8,89 @@ snapshots without issuing memory or mouse-device calls.
 scene without DMA hardware. The 0.5 package contains a cross-compiled x64 EXE;
 Windows graphics and physical hardware still need runtime testing.
 
+## New in 0.5.14
+
+**Integrated GojiWare desktop UI.** The desktop shell now uses the supplied
+`GojiWare-UI` design (1060×666 rounded window, icon rail, header, Inter/Exo2
+fonts, vector icons, kaiju artwork with optional pink re-hue) while wiring every
+control to real acquisition/settings/visuals/aim/diagnostics state. Pages:
+Visuals (Players/AI/World/Snapshot), Virtual aim lab, Connection, Settings,
+Performance, Diagnostics and Misc; extra existing settings live in header
+popups. Bundled fonts/art keep their OFL notices in `assets/`
+(`Inter-OFL.txt`, `Exo2-OFL.txt`). The menu is centered inside the display and
+can be toggled with Insert; F11 toggles fullscreen overlay (ESP drawn behind the
+menu); F8 toggles entity drawing. `GojiWare.exe --capture out.png [page] [pink]
+[tab]` renders the menu to PNG for visual checks without hardware. Still
+read-only: renderer consumes snapshots only and never issues memory or input
+calls.
+
+## New in 0.5.13
+
+**Discovery workflow helpers.** `offset_scout.exe` gains `verify <profile>`
+(resolve a chained profile's camera/world chains and test-read fields),
+`watch` (poll a chain's typed value at an interval), `strings` (extract ASCII
+and UTF-16 strings from a range), session `prompt <text>` for paced scripts,
+`discover --timed SEC` (automatic countdown captures), `--confirm` stage
+pauses, and `--write-profile file` (emit a `ready:false` profile draft from
+wizard results). The `chain` command now follows the adapter's pointer-chain
+semantics exactly. All read-only. See [OFFSET-SCOUT.md](docs/OFFSET-SCOUT.md).
+
+## New in 0.5.12
+
+**Automated discovery wizard.** `offset_scout.exe discover <runtime> <process>
+<module> [--profile profiles\marathon.template.json]` runs the camera, entity
+source and position stages in one process with sequenced Enter prompts,
+aggregates f32/f64 position candidates across actors, and writes
+`scout-out/discover-report.json`. Reinforces the read-only contract. See
+[OFFSET-SCOUT.md](docs/OFFSET-SCOUT.md).
+
+## New in 0.5.11
+
+**Faster Offset Scout sessions.** `offset_scout.exe session <runtime> <process>
+<module> [script-file]` opens MemProcFS once and runs commands from a script
+file or stdin, avoiding a full re-initialization per probe. New commands:
+`regions` (target VAD map: heaps, private memory, images, stacks), `findptr`
+(pointer search around a target ± delta for walking chains toward a static
+root), and `heaps`/`private` scan ranges. Scans use the MemProcFS read cache;
+`chain`/`dump` still force fresh reads. `dump` now also annotates `f64`
+candidates. See [OFFSET-SCOUT.md](docs/OFFSET-SCOUT.md).
+
+## New in 0.5.10
+
+**Offset Scout (read-only MemProcFS discovery CLI).** `offset_scout.exe` is a
+Windows x64 command-line tool for finding game offsets without writing to the
+target. Commands: `info` (PID, module base, size, PE sections), `chain`
+(resolve pointer chains and read typed values/matrices), `dump` (annotated hex
+with optional raw save), `scan` (integer/float value search in a range),
+`ptrscan` (find static pointers into a range) and `diff` (compare two saved
+dumps after moving). It uses only `VMMDLL_MemReadEx` reads, is built when
+`BASELINE_WITH_MEMPROCFS=ON`, and ships in the Windows package. See
+[OFFSET-SCOUT.md](docs/OFFSET-SCOUT.md) for the walkthrough. No Marathon entity
+offset is validated yet; the camera chain remains suspected.
+
+## New in 0.5.9
+
+**Refined Godzilla GUI and preview showcase.** The desktop shell now follows the
+reference dark blue-gray menu layout: centred rounded window, 65px icon rail,
+top bar with section search, quick preset selector and mode pill, rounded cards,
+animated pill toggles, accent-filled sliders and a theme popover. Atomic blue and
+Evolved pink signatures are preserved.
+
+**Open the look without a game:** run `GojiWare.exe --preview` (or
+`RUN-PREVIEW.cmd`). It loads `profiles/demo.json` fixtures, marks the session
+`PREVIEW` and disables Connect; no live process, DMA hardware or input is used.
+Scroll wheel works in the content area; drag the title block to move the window.
+
+## New in 0.5.8
+
+**Generic `chained-records-v1` adapter.** Profile-driven pointer chains for the
+camera and entity source, separate validated view/projection matrices with
+row-vector to snapshot conversion, actor pointer arrays or inline records,
+optional root-component indirection and optional health. See
+[PORTING.md](docs/PORTING.md). The new `profiles/marathon.template.json` records
+the suspected Marathon 249529 camera chain; its entity layout is unconfigured and
+`ready` stays `false`. No Marathon entity offset is claimed as validated.
+
 ## New in 0.5.7
 
 **Diagnostics > Guided capture** provides a synthetic-only timed prompt and
