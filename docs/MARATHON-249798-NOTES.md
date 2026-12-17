@@ -242,12 +242,38 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   unproven.
 - Samples (run bytes only) kept in `%TEMP%\opencode\walk_samples.pkl`.
 
+### Snapshot pair during movement (snap5/snap6) and a snapshot-coverage caveat
+- `snap_walk2.py`: same region filter as snap1..4, 4 MB bulk reads. Camera
+  `cam_after_S5 (-155.22,-24.09,6.92)`, `cam_before_S6 (-154.51,-31.29,6.89)`,
+  `cam_after_S6 (-144.99,-15.44,6.89)` -> the user moved ~18 m between the
+  snapshots (z=6.9 floor, different area from the earlier lobby tests).
+- Coverage is poor: only ~321 MB of snap5's 10.9 GB is non-zero (959 of 1341
+  regions have any data). snap3 (from 2026-12-16) is the same: 262 MB non-zero
+  of 7.7 GB. Reason: a 4 MB bulk `p.memory.read` fails as a whole if any page
+  in it is invalid and the snapshot writes zeros. => earlier offline
+  "snapshot" negative results (no hkQsTransform arrays, no plain positions
+  outside pools, 48-byte scan of snap3) are weak evidence; live scans (which
+  use page-level list reads as fallback and read ~11 GB) are the trustworthy
+  source.
+- Whole-memory scan of snap6 (readable part) for 64-byte affine matrix arrays
+  (last row `(0,0,0,1)`, non-degenerate rows, >=8 records): only the six
+  static 89-record arrays; 0 changed records between snap5 and snap6.
+- Changed pages between snap5/snap6 are dominated by the render pools
+  (`0x1bd38f40000` 16 MB changed, `0x1bd3af40000` 14 MB, `0x1bd25f70000` 3 MB,
+  `0x1bd42f40000` 2.5 MB, ...); non-pool changed heaps: `0x1c201290000`
+  (1.2 MB), `0x1c160e90000` (222 KB), `0x1c0e69c0000` (199 KB) - not inspected
+  yet.
+- Observation: the 32 MB pool `0x1bddb870000` holds long 48-byte runs with a
+  unit quaternion at +16 (e.g. 1088 records at `0x1bddc798fe0`, 552 at
+  `0x1bddc8028e0`); they move address every frame and read as zeros once the
+  player stands still (particle/instance transforms, not skeletons).
+- No new skeleton/pose array found yet. Live skeleton pose remains unfound.
+
 ### Next
-- Broadest next test: two full writable-memory snapshots (same region filter
-  as snap1..4, ~39 s each) taken while the user is walking/jumping; offline
-  diff to find ANY structure that changes with movement, then classify
-  (rotation/scale-like changing records near the character). 120 GB free in
-  `%TEMP%\opencode`, snap1..4 still present.
+- Make a page-granular salvaged snapshot pair while the user moves (~2 min of
+  movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
+  `live_scan.read_region`) and diff offline; verify non-zero coverage
+  (~10 GB) before trusting. 120 GB free in `%TEMP%\opencode`.
 - Or reverse the camera object's `cam+0xE08/0xE50/0xE58` tables toward the
   local player entity; `cam+0xDD8` -> C string `first-person environment view`
   (RVA `0x39937310`).
