@@ -32,6 +32,17 @@
   persistent actor object with a plain f32/f64 position was identified. The
   camera owner slot 0x36AE5358 sometimes reads zero/transient with NOCACHE reads;
   cached reads give valid cameras.
+- Further entity probes (2026-12-16): stationary-camera snapshot diff while other
+  lobby players moved showed only render-pool copies (particle/instance records
+  at stride 0x30 in 0x1bddd47... and transform copies in 0x1bd42f40000). Note
+  MemProcFS fails whole large reads if one page is invalid; 4 KB page-level
+  batched reads salvage more memory (3.5 GB vs 2.9 GB per pass) and revealed
+  small 4 MB heap regions (e.g. 0x964f600000) holding spatial/record pools with
+  actor-like position groups but no pointer to a persistent entity yet.
+  `.rdata` has useful string names (LocalUser: entity: %s, player_object,
+  player_identifier, anchor-entity-index, entity_slots_allocated) but hot code is
+  VMProtect-virtualized so direct xrefs are hard. Player names resolve via Steam
+  only for PC players.
 
 ## Latest checkpoint — GojiWare 0.5.14 integrated GojiWare-UI shell
 
