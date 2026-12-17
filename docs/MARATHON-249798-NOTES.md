@@ -421,6 +421,46 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   set Root RVA 0x36AE5358 there for this build (pointer offsets 0x10 0x8 0x10
   already match; view +0x10, projection +0x50).
 
+### Final live pass (2026-12-17): signature-anchored ammo block, rotating pool
+- Same game session (PID 21520, base `0x7FF72D360000`); cam `(-156.92,-23.61,6.43)`
+  at the start. HUD ammo 219.
+- Observation: the ammo record does NOT stay at one address. `0x1BBE321C028` /
+  `0x1BBE321C038` (229 -> 228 -> ... -> 220 -> 219 over the session) later read
+  zero, and the same block signature reappeared at `0x1BBE312B1E8/1F8` (219),
+  then near `0x1BBE313C1C4` (126.0/40.0 pattern), then at `0x1BBE31A71E8/1F8`
+  (219). The block relocates inside the 213 MB region `0x1BBE0588000`
+  (`pte` size `0xD557000`, `-rw-` private), which behaves as a rotating pool.
+  Hash-like dwords also differ slightly between relocations (`0x68FF0E08` vs
+  `0x68FF0E0F`, `0xAAC34FAF` vs `0xAAC34FA8`).
+- Signature-anchored full scan (`final_scan.py 219`): all writable pages via
+  `pte()` (16.6 GB, 57 s) -> 3,359 int32 hits == 219; filtering for the block
+  signature (preceding 0x30 bytes contain >=3 x 40.0f and >=1 x 126.0f) left
+  exactly 2 hits: **`0x1BBE31A71E8` and `0x1BBE31A71F8`** (the same block,
+  0x10 apart). Follow-up dump of `0x1BBE31A71C0`:
+  `[4,126.0f][2,40.0f][1,40.0f][1,40.0f][1,0]` then ammo records
+  `[219,0x68FF0E0F,0x16D93EFA,0x1C761E2F]`, `[219,0xAAC34FA8,0x1A95B06C,0x0F62ECE3]`,
+  then `0x50396DC8,0`, `1000.0f` at `0x1BBE31A7210`. Identical layout to the
+  first location -> the block is a stable, self-similar record that only moves.
+- Camera-point copies also relocate inside the region: the cluster
+  `0x1BBE15FC6E0..` held cam `(-156.92,-23.61,6.43)` after holding
+  `(-158.35,-25.91,5.08)` earlier at `0x1BBE15FC8C0..`; other hits around
+  `0x1BBE21C0A10`, `0x1BBE21C1500`.
+- The `cam XY, z-1.5` ground-point rule is NOT general: for cam
+  `(-156.92,-23.61,6.43)` (z-1.5=4.93) there were 0 ground-point hits in the
+  region, while for cam `(-158.35,-25.91,5.08)` there were 25 (e.g.
+  `0x1BBE07A6890`). So z-1.5 only matched that one spot/floor.
+- Method takeaway: inside this region anchor by VALUE/SIGNATURE every pass
+  (ammo int + 40.0/126.0 block fingerprint, camera/ground triples), never by a
+  fixed address; the camera chain `0x36AE5358 -> 0x10,0x8` (transient root
+  slot) remains the only stable anchor. The camera-alignment panel's fresh
+  NOCACHE reads of the transient root explain the "rapidly changing origins"
+  seen in GojiWare (returned pointer varies / is 0).
+- No bone/skeleton array found in the live passes; next work is offline:
+  decode the `hkaSkeleton`/`hkaBone` schema blobs at `0x330C06C0`/`0x330C38B0`
+  for member offsets, look for xrefs/writers of `0x1BBE…`-class state, and
+  mine the ammo-block hash words (likely FNV-1 of identifiers) for component
+  keys; re-test candidates live only when the game is open again.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
