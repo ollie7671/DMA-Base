@@ -895,6 +895,28 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   still isn't reached through the table directly.
 - Live camera re-check: still zeroed (root cycles 4 slots), no change.
 
+### hkClass-layout decode attempt on .data registry (2026-12-17)
+- Havok 2010-era x64 `hkClass` (0x50 B: m_name, m_parent, m_objectSize,
+  m_numImplementedInterfaces, m_declaredEnums, m_numDeclaredEnums,
+  m_declaredMembers, m_numDeclaredMembers, m_defaults, m_attributes, m_flags,
+  m_describedVersion) and `hkClassMember` (0x28 B: m_name, m_class, m_enum,
+  m_type u8, m_subtype u8, m_cArraySize i16, m_flags u16, m_offset u16,
+  m_attributes) definitions pulled from public Havok headers.
+- Shape scan of .data 0x32D00000-0x35460000 for `hkClass` records (m_name ->
+  ascii, m_parent ptr, 0<objectSize<=0x2000, numInterfaces<16): 1837 loose
+  hits but none with name hkaSkeleton/hkaBone -> the 0x354154B8 entry is not a
+  stock hkClass. It is a resourcerer-style registry record:
+  [0x448086D9 hash][0x34544D30][7][0x330C06C0 "hkaSkeleton"][6][0x32833C00]
+  [0x32833CC0][0x316F88E0][0x31704000][0x00A600A6][0x00080090] ... next record
+  at 0x354154F8 starts with 0x330C0330 and continues 0x32837070, 0x448086D9,
+  0x35414970, 7, 0x330C0BA0 ("hkMemoryMeshTexture"), 2, ...
+  - the two 0x32833C00/0x32833CC0 "pointers" are code thunks (call+ret), not
+    hkClassMember arrays; 0x00A600A6/0x00080090 look like size/align pairs
+    (0xA6=166, 0x90=144, 0x08).
+- So the Havok hkClass decode didn't directly apply; the registry format needs
+  its own decode (string blob + counts + thunks). Not finished; no member
+  offsets recovered yet from the schema side.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
