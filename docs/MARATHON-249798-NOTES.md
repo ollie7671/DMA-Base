@@ -611,6 +611,20 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - Still open: parent order/hierarchy, worldfrommodel matrix, link to local
   player. Candidate transforms stay unverified for ESP; profile ready:false.
 
+#### Up-axis / chain-composition tests (pose_tests.py)
+- 89-record 64-byte affine array (snap6, `0x1BD43EAC440`): translation bbox
+  x[-1.90,0.34] (span 2.24), y[-1.00,0.42] (1.42), z[-1.16,0.48] (1.64).
+  ASCII projections for up=x, up=y, up=z: none shows a clean head/spine/legs
+  humanoid column.
+- 105-record 3x4 array `0x1BD43CD8040` composed as a parent=i-1 chain
+  (`M0*M1*...`, row-major affine): positions drift to bbox
+  [-7.24,-5.29,-4.11]..[0.01,0.19,0.08] - ~7 m span, not a compact ~2 m
+  humanoid. Ref variant `0x96505E8670` chained similarly:
+  [-1.45,-1.44,-5.28]..[3.89,5.01,2.34] (span ~10 m).
+- No up-axis choice turns the raw 105/89 point clouds or the linear-chain
+  composition into an obviously ~2 m humanoid. Parent order remains unknown;
+  chain heuristic rejected.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
