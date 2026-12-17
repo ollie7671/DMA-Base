@@ -1054,6 +1054,56 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - Live camera object still zeroed (checked again: `camvalid None`) -> no
   projection test yet, profile still `ready:false`.
 
+### March 2026 forum thread screenshots (user-supplied, 2026-12-17)
+
+#### What the thread says
+- reprax (17 Mar 2026, different build): PlayerArray=0x344158A0, WorldContext=
+  0x346F9870, MainManager=0x35EB4D48, ViewProjMatrix=0x379C96C0, GameSyncMgr=
+  0x38491D18. (The old_offsets baked into the user's scanner are from an even
+  earlier build; our 249798 pattern scan gave PlayerArray 0x34F047C0,
+  GameSyncMgr 0x3A1F32A8, MainManager 0x36AE5358, ViewProj candidates
+  0x39901AC0/0x39901A80, WorldContext cand. 0x3526C690.)
+- 214620428 (17 Mar 2026): "Camera entity array RVA 0x343EE848 (base),
+  0x343EE850 (stride=0x360, count=32) ... slots only contain 8-byte headers
+  (FEEF handles), rest is zeros. World pointer at 0x37F42148 is encrypted by
+  VMProtect runtime-generated decrypt stub. UpdatePlayers is called with
+  World ptr from qword 7FF741D22148. DatumResolver full formula: double-deref
+  + SubTable(+8/+0x30/+0x34) = 3-level chain."
+- The thread's player loop (both posts):
+  `PlayerArray = read64(PlayerArrayAddr + 8); for i in 0..31: entity =
+  PlayerArray + PlayerStride * i;`
+- GhostApex: "I'm working on the bones right now. UPD: I was careless about
+  searching for bones. The answer was in this topic" - right after the
+  question "Do you know how to use World Point Global?" -> the bones are NOT
+  the static pool palettes; they come via the entity / WorldPoint route.
+- "how are u decrypt bones?" -> bones presumably handled through the FEEF
+  datum-handle resolver / WorldPoint global.
+
+#### Mapping to our verified 249798 findings
+- `[0x34F047C0+8]` = **0x1BBE160A600** = the forum's PlayerArray: 32 slots of
+  stride 0x370. Every slot currently holds ONLY an 8-byte header:
+  slot i = `{dword id_hash, 0xFEEF0000|i}` for i=1..0x1F (slot 0 uses 0x0001;
+  slot 31 = 0xFEEFFFFF), the remaining 0x368 bytes are zero. This is exactly
+  the "slots only contain 8-byte headers (FEEF handles), rest is zeros" state
+  from the thread (empty/unloaded world, same reason camera reads zero).
+- `DatumResolver +8/+0x30/+0x34` matches our handle-pool descriptor layout:
+  descriptor = {base +0x08, stride +0x30, hi +0x34, id +0x38} at pool
+  `[0x3659B6B0] + 0x80 + k*0x40` (104 descriptors) and slot decode
+  `slot = h & 0x1FFF; desc = (((h>>13)|0xFFC0000)>>18) & ((h>>13)&0xFFFF);
+  obj = base + slot*stride - (hi & [obj+8])`. So the FEEF headers are expected
+  to be resolved through that pool once they carry handles.
+- The `[0x34F047C0]+0` side: p1 = 0x1BBE1611420 = 0x1BBE1611400+0x20; the
+  0x1BBE1611400 record is a DatumArray-like header pointing back at 0x1BBE160A600
+  (p2), stride 0x370, 0x20=32, count 0x0D=13. Immediately after it the sibling
+  32 x 0x370 record array at **0x1BBE1611770** (slot i) is the one with the 13
+  populated FNV-tagged records (quat+world-pos pairs) we dumped earlier - i.e.
+  the populated "player data" records (the old March +0x2C0-style layout was
+  for the forum's entity records; FNV-keyed so fields moved).
+- So: the forum loop reads the handle array (p2); the populated player records
+  at 0x1BBE1611770 are p1's array. When the world is loaded both should be
+  populated. WorldContext candidate 0x3526C690 is just floats
+  (3,3,3,3,-3,3, 7.5 x N), not a pointer container -> weak/false-positive.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
