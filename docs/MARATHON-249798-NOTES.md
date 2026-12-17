@@ -392,6 +392,24 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   block is in this region; next: identify the records around the ground/cam
   hits (hull/transform/component) and follow to the skeleton pose component.
 
+### Anchors put into the tooling (2026-12-17)
+- `profiles/marathon-camera-test.json` — LIVE TEST PROFILE, camera only:
+  `ready:true`, camera chain `0x36AE5358 -> 0x10,0x8`, view `0x10`, proj `0x50`.
+  The world chain points at the same camera object with `array_data:0x0`,
+  `array_count:0x0` (the camera object's first dword is 0) so the chained
+  adapter reads the camera view/projection and 0 entities. No entity/position/
+  health/bone offset is claimed. Use with `GojiWare.exe --live
+  profiles/marathon-camera-test.json <MemProcFS-folder>`. `marathon.template.json`
+  stays `ready:false`.
+- `scripts/marathon-249798-session.txt` — `offset_scout.exe session` script with
+  the camera `chain` checks, `watch` on the two ammo dwords
+  (`0x1BBE321C028` / `0x1BBE321C038`, u32), a `prompt` to fire one shot and a
+  `dump` of the player ground-point record at `0x1BBE07A6800`. Heap addresses
+  are session-specific (re-derive if PID/base changed).
+- `0x1BBE07A6890` ground point sits between tagged words (`0x808032AD`,
+  `0x8080B532`, ...): a float4 `(-158.35,-25.91,3.58,1.0)` in keyed/tagged
+  storage; no qword points directly at the ammo record.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in

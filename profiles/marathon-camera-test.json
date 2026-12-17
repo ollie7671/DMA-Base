@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "adapter": "chained-records-v1",
+  "process": "Marathon.exe",
+  "module": "Marathon.exe",
+  "build": "249798.26.12.10.2300.gol_retail.rc",
+  "source": "LIVE TEST PROFILE (camera only, no entities). Camera chain re-verified live on 249798: root 0x36AE5358 -> +0x10 -> +0x8, view +0x10, projection +0x50, position +0xBE0. The world chain points at the same camera object and reads array_count from its zeroed first dword, so the chained adapter samples the camera (view/projection matrix) with 0 entities. No entity, position, health or bone offset is claimed.",
+  "ready": true,
+  "fixture": false,
+  "camera": {
+    "root_rva": "0x36AE5358",
+    "hops": ["0x10", "0x8"],
+    "view_offset": "0x10",
+    "projection_offset": "0x50"
+  },
+  "world": {
+    "root_rva": "0x36AE5358",
+    "hops": ["0x10", "0x8"],
+    "array_data": "0x0",
+    "array_count": "0x0",
+    "array_storage": "pointers",
+    "array_stride": 32,
+    "position": {
+      "pointer_offset": null,
+      "offset": "0x0",
+      "type": "f64x3"
+    },
+    "health": null
+  },
+  "coordinates": {
+    "head_height": 1.8,
+    "up_axis": "Z"
+  },
+  "limits": {
+    "max_entities": 512,
+    "max_scan": 4096
+  }
+}

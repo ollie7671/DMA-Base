@@ -1,0 +1,26 @@
+# Marathon 249798 live anchor session for offset_scout.exe session.
+# Read-only. Run from the repo root on the DMA PC:
+#   offset_scout.exe session C:\MemProcFS Marathon.exe Marathon.exe scripts\marathon-249798-session.txt > scout-out\session.txt
+# Heap addresses (ammo/ground) are session-specific: re-derive them if MemProcFS
+# reports another PID/base or the game was restarted.
+
+info
+
+# Camera chain (verified live 2026-12-17 on 249798.26.12.10.2300.gol_retail.rc)
+# root 0x36AE5358 -> [ +0x10 ] -> [ +0x8 ] -> camera object; view +0x10, proj +0x50, pos +0xBE0
+chain rva:0x36AE5358 0x10,0x8 0x10 mat4f32
+chain rva:0x36AE5358 0x10,0x8 0x50 mat4f32
+chain rva:0x36AE5358 0x10,0x8 0xBE0 vec3f32
+
+# Ammo anchor (verified live 2026-12-17: both dropped 229 -> 228 on one shot and
+# read 220 after 8 more shots, matching the HUD). Session-specific addresses.
+prompt Fire one shot while the next watch runs (expected 220 -> 219).
+watch 0x1BBE321C028 - 0 u32 20 500
+watch 0x1BBE321C038 - 0 u32 20 500
+
+# Player ground point in the same 213 MB region: cam XY, Z-1.5 (example for
+# cam (-158.35,-25.91,5.08) -> ground (-158.353,-25.913,3.575)). Copy this
+# float4 hit at 0x1BBE07A6890 as a start for the player-state record.
+dump 0x1BBE07A6800 0x120
+
+quit
