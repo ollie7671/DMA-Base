@@ -518,6 +518,31 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   @+0x28, referencePose @+0x38, referenceFloats @+0x48, floatSlots @+0x58,
   localFrames @+0x68, partitions @+0x78 - to be verified against the schema).
 
+### Offline scan of snap8: 48-byte 3x4 local-transform arrays (new bone-format candidate)
+- `scan_3x4.py` over snap8 (page-granular snapshot taken during movement,
+  310 MB non-zero): 747 runs of >=10 records of 48-byte 3x4 affine records
+  (3 orthonormal xyz row vectors + translation in the w column: t = (w0,w1,w2)).
+  Length histogram: 10:46, 11:27, 12:122, 13:20, 14:39, 15:3, 16:31, 17:104,
+  18:107, 19:21, 20:60, 21:6, 22:2, 23:7, 24:14, 25:8, 26:28, 27:3, 28:48, 30:4,
+  32:17, 33:5, 38:14, 40:7, 41:4.  Grouping by rounded content: 280 distinct
+  (len, content) groups, most with 5-8 identical copies (multi-pass copies),
+  same 64 MB render pools 0x1bd42f40000 / 0x1bd46f40000 as the static 89x64B
+  affine arrays; addresses never outside the pools.
+- Example: `0x1BD43CD8040` (41 records) - record 0 identity + t(0,0,0), record 3
+  identity + t(0,0,-1.66), others local-like translations 0.01..0.9 with
+  repeated duplicates (e.g. t=(0.41,-0.17,0.02) x3, t=(-0.09,-0.12,0.04) x3) ->
+  looks like a local-space bone/attachment transform list. No world-space
+  translation inside the array; no world matrix in +/-0x100 bytes (pool has
+  other float data after the run; the run may continue with records that fail
+  the strict orthonormal test).
+- Also re-ran the 48-byte quat-run test on snap8 (554 runs >=12): all in
+  `0x1bddce..` particle pool (pos + 2 axes), not bones.
+- Still no world-from-model matrix or parent order for these palettes; need
+  either the owner struct (pointers are absent in pools) or xrefs of the
+  skinned-draw path in the image. RIP-relative xref search for the hkaSkeleton
+  blob (0x330C06C0) / hkaBone (0x330C38B0) in .text gave 0 hits (code likely
+  virtualized / accessed via tables).
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
