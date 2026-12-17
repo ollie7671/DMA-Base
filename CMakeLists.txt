@@ -76,6 +76,10 @@ if(WIN32)
     apps/desktop/ui/menu.cpp apps/desktop/ui/widgets.cpp apps/desktop/ui/visuals.cpp
     apps/desktop/ui/pages.cpp apps/desktop/ui/status.cpp)
   set_target_properties(dma_base PROPERTIES OUTPUT_NAME GojiWare)
+  if(MSVC)
+    # main.cpp defines WinMain; MSVC's console-subsystem default entry expects main.
+    target_link_options(dma_base PRIVATE /ENTRY:WinMainCRTStartup)
+  endif()
   target_compile_definitions(dma_base PRIVATE UNICODE _UNICODE NOMINMAX)
   target_include_directories(dma_base PRIVATE apps/desktop apps/desktop/ui)
   target_link_libraries(dma_base PRIVATE baseline imgui shell32 ole32 uuid windowscodecs)
