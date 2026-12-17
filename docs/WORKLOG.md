@@ -350,3 +350,25 @@ Entity discovery started: Python scans for count+pointer arrays in .data
 found no confirmed actor collection yet. The `discover --skip-camera
 --skip-position --count 12` CLI run crashed with 0xC0000005 (not diagnosed).
 No writes to the target, no input, no validated entity offsets yet.
+
+## 2026-12-17 - 249798 bone/skeleton hunt (read-only live)
+
+- Re-verified the live camera chain (root 0x36AE5358, hops 0x10/0x8, view
+  +0x10, projection +0x50, position +0xBE0 = (-154.913,-68.933,13.725)) on the
+  same PID 21520 / base 0x7FF72D360000.
+- Static: the 249798 image contains only hkaSkeleton (0x330C06C0) and hkaBone
+  (0x330C38B0) Havok reflection schema blobs; no plaintext bone names in the
+  image or snapshots (Tiger FNV-1 hashed bone names).
+- Live scans (read-only VMMDLL_MemReadEx via MemProcFS Python bindings):
+  - plain lobby-space f32 triples only in render pools 0x1bd42f4..-0x1bd48..;
+  - no 48-byte hkQsTransform arrays (114 short runs, 0x1bddc7..8 particle
+    pool); offline snap3 agrees (21 short runs);
+  - six 89-record 64-byte affine 4x4 transform arrays found in the 64 MB
+    render pools 0x1bd42f40000 / 0x1bd46f40000 (addresses in notes): four
+    byte-identical, two different poses; stable over ~10 s; no incoming
+    pointers; absent in snap4. Unvalidated candidate model-space skeleton
+    transforms (89 = candidate bone count).
+  - handle pool live enumeration: 104 descriptors recorded (large-stride
+    candidates listed in notes); no bone link yet.
+- Updated MARATHON-249798-NOTES.md and HANDOFF.md; profile stays ready:false.
+  No target writes, no input, no adapter/EXE changes.

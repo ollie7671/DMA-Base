@@ -130,3 +130,97 @@ All reads via MemProcFS `VMMDLL_MemReadEx` (read-only). The old captured PE
   `0x150/0x2000/0x1377`).
 - Verify any candidate by reading known values (camera position, player count
   12/11/8 transitions, health handles) via MemProcFS only.
+
+## Bone/skeleton hunt — 2026-12-17 (read-only, live)
+
+Same process session as above: Marathon.exe PID 21520, module base
+`0x7FF72D360000`, Enigma X1 via MemProcFS Python bindings (`-device fpga
+-memmap auto`). Camera chain re-verified live: root `0x36AE5358 -> +0x10 ->
++0x8`, view `+0x10`, projection `+0x50`, position `+0xBE0` =
+`(-154.913, -68.933, 13.725)` (lobby). All reads `VMMDLL_MemReadEx`; no target
+writes, no input.
+
+### Static: only Havok reflection survives in the 249798 image
+- Only two `hka*` names exist in the whole flat image (`scout-out/marathon-249798.img`):
+  `hkaSkeleton` at `0x330C06C0` and `hkaBone` at `0x330C38B0`, inside the
+  resourcerer/Havok class-schema blobs in `.data` (inline member-name strings,
+  MSVC RTTI name `.?AVhkaSkeleton@@` at `0x354379F0`). Member names visible
+  in the `hkaSkeleton` blob: `parentIndices`, `bones`, `referencePose`,
+  `referenceFloats`, `floatSlots`, `localFrames`, `partitions`; `hkaBone`:
+  `lockTranslation`. Around `0x330C3100..0x330C3900`: `worldFromBoneTransforms`,
+  `boneNames`, `defaultChildTransforms`, `localFromRootTransforms`,
+  `localFrames`, `boneSetId`, `numBones`, `hkSkinnedMeshShape::BoneSet` /
+  `BoneSection`. No `hkaSkeletonPose`, `hkaAnimation*` or `hkaPose` names.
+- No plaintext bone names (`Bip01`, `Pelvis`, `Spine`, `clavicle`, ...) exist
+  in the image nor in the 7.7 GB private-writable snapshots (snap3). Tiger
+  names bones by FNV-1 hash (public `tiger-animation-parser` uses fnv1be for
+  Marathon), so string search is not a usable anchor.
+- The schema blobs were not decoded numerically; member offsets were not
+  extracted yet.
+
+### What was scanned and what it ruled out
+- Live VADs: 1328 private-writable committed regions, 14.9 GB (snap1..4 cover
+  7.6-7.7 GB of <=256 MB regions; 216 regions / 7.4 GB were absent).
+- Plain f32 world triples in the lobby volume only exist in render pools
+  `0x1bd42f4..`-`0x1bd48..` (camera-position copies and pool records); confirms
+  the earlier "no plain positions in persistent heap" result.
+- hkQsTransform-style arrays (48-byte stride, translation + unit quat at +16 +
+  scale 1) are absent: a full live scan of the readable 11 GB yielded 114
+  short runs (<=22 records), nearly all in the `0x1bddc7..8` particle pool.
+  Offline snap3 gave 21 short runs, same picture.
+- 64-byte stride with a unit quaternion at byte `+48` did return long runs:
+  six runs of **89 records** (see next section).
+- Handle pool live enumeration (104 descriptors, `desc#k` table, populated
+  counts sampled). Large-stride candidates for later: `desc#84` stride
+  `0xB50` (38/64 populated), `desc#91` stride `0x2160` (8), `desc#87` stride
+  `0x2C0` (10, base `0x1BAF242F580`), `desc#47` stride `0x440`, `desc#36`
+  stride `0x248`, `desc#69` stride `0x220`, `desc#57` stride `0x2C0` (53).
+  None linked to bones yet.
+
+### Candidate bone arrays: six 89-record 4x4 transform arrays (unvalidated)
+Found by scanning live writable committed memory for `64-byte stride, unit
+quat at +48`; addresses (stable across re-scans, content stable over ~10 s of
+polling):
+- `0x1BD43EAC440`, `0x1BD43FB2A40` (in the 64 MB pool `0x1bd42f40000`)
+- `0x1BD47EEA940`, `0x1BD47FCCC40`, `0x1BD4806D640`, `0x1BD48149840` (in the
+  64 MB pool `0x1bd46f40000`)
+
+Record layout (64 B, row-major affine 4x4): 3x3 rotation in columns 0-2
+(rows at `+0x00/+0x10/+0x20`, orthonormal, det > 0), translation in the 4th
+column (`+0x0C/+0x1C/+0x2C`), last row always `(0,0,0,1)`. Record 0 is the
+identity. Four records (indices 51, 52, 53, 58) have all three rotation rows
+scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
+- 4 of 6 arrays are byte-identical (`...EAC440`, `...FB2A40`, `...EEA940`,
+  `...806D640`) -> translation box x[-1.90,0.34] y[-1.00,0.42] z[-1.16,0.48].
+- `...7FCCC40` differs: z spans -0.07..2.22 (looks like a ~2.2 m upright
+  figure), x[-1.05,1.11], y[-1.09,0.76].
+- `...8149840` differs: x[-0.46,1.21], y[-0.92,1.03], z[-1.15,1.31].
+- No qword in all 10.7 GB of readable private memory points at the array
+  starts; no allocator header adjacent (zeros before, pool garbage after; the
+  bytes after the array are not a world matrix). No lobby-space positions
+  within +/-32 KB of the arrays.
+- All six arrays were zero/absent in snap4 (12 h earlier); they appeared later
+  in the same session. Structure resembles a parent-first model-space pose
+  (median distance of a record to an earlier record 0.09; many duplicated
+  transforms at indices 14-47), i.e. a candidate per-bone local/model-space
+  transform list (89 = candidate skeleton bone count) built into the render
+  scratch pools.
+- Limits: NOT proven to be player bones; no world/root placement matrix found;
+  no link to an entity, health or the handle pool; the identical copies may be
+  per-pass copies or a static/reference pose (no change observed while idle).
+
+### Next
+- User walk/turn test: re-read the six arrays while the local player moves and
+  while another character walks. If records change (limbs) it is a live pose;
+  if static it is a reference/bind pose. Capture fresh work-memory snapshots
+  around a movement so the change is offline-checkable.
+- Find the writer / owner: the pool has no incoming pointers, so look for
+  job/command-list structures or compare the 4 identical copies (render
+  passes). A model->world matrix must exist for rendering; search for a 4x4
+  with lobby translation near the character (cam XY at z-1.5 for the local
+  player, cam forward a few metres for third person).
+- Count expected rigs: 72 bones (first-person player rig) and 89-bone arrays
+  were seen; other sizes (weapons 3-14) may share the same layout.
+- Decode the `hkaSkeleton` schema blob numerically if a Havok `hkaSkeleton`
+  object is found live (parentIndices/bones/referencePose arrays) to get bone
+  indices/names for head/spine selection.
