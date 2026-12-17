@@ -972,6 +972,27 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   records for the team/owner fields); then look for the skeleton/pose handle
   per player record (accessor handle?) to reach the bones.
 
+### PlayerArray elements contain float4 world positions (2026-12-17)
+- Scanned the 13 elements (0x1BBE1611770 + i*0x370) for float4 `(x,y,z,1.0)`
+  triples in map bounds: every element has 2-4 of them at varying offsets
+  (0x10, 0x80, 0xd0, 0xf0, 0x120, 0x140, 0x160, 0x190, 0x1b0, 0x200, 0x220,
+  0x250, 0x270, 0x290, 0x2a0, 0x2c0, 0x2e0, 0x310, 0x330, 0x350...). Distinct
+  positions seen: (-136.65,35.27,-0.19) & z -5.2; (-186.16,-9.92,-0.20);
+  (-113.83,-26.55,-0.19) & -5.2; (-185.86,-8.31,-0.19); (-185.91,-11.75,-0.19);
+  (-168.49,-12.07,-4.89); (-124.81,-25.04,1.14); (-124.89,-25.23,0.26);
+  (-168.03,-12.09,-4.47); (-186.17,-29.42,-0.2); (-186.16,-24.92,-0.2);
+  (-125.93,-24.87,1.08); (-126.01,-25.06,0.2); (-185.89,-23.43,-0.19);
+  (-113.97,-26.53,-0.16); (-185.89,-8.43,-0.19); (-113.75,-26.55,-0.19).
+  Many pairs share XY with z -0.19 and -5.2 (e.g. "-0.19" and "-5.2" = -5.0
+  below) -> looks like "point + point-below" (head/feet? or ground offset).
+- Elements also hold a struct at +0x180..+0x1b0 (quat + pos + tail, e.g. elem0:
+  quat (-0.71,0.71,-0.19,1.0)? at 0x180-0x190 etc). No pointer into the render
+  pools (0x1bd3..-0x1bd5..) or to the 213MB state region from any element.
+- GameSyncMgr object 0x1BAE9A71E70: array of small structs (ptrs 0x1BAE9BCC4D0
+  ..510, counts 1) + hash table-like fields; 0x1BAE9A70650 list.
+- Camera still zeroed; cannot yet match positions against the live camera /
+  ground point or project.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
