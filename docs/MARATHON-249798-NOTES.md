@@ -355,6 +355,26 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   `(-135.16, 3.50, 1.50)` (lower floor, ground z~0.0). So the handle-pool
   memory did not move; only the snapshot filter missed it.
 
+### Ammo-count anchor (value scan) — verified 2026-12-17
+- User supplied live HUD magazine count (229). Baseline scan of all writable
+  pages via `p.maps.pte()` (16.6 GB, 56 s, `ammo_scan.py`) found 4,090 int32
+  hits == 229. Polling candidates while the user fired one shot
+  (`ammo_watch.py`) gave exactly two clean `229 -> 228` drops 16 bytes apart:
+  **`0x1BBE321C028` and `0x1BBE321C038`**. After 8 more shots both read **220**
+  matching the HUD. Confirmed ammo field.
+- Record layout: `[u32 ammo][u32 h0][u32 h1][u32 h2]` x2 at `0x1BBE321C028` /
+  `0x1BBE321C038` (hash-like dwords e.g. `0x68FF0E08`, `0xAAC34FAF`).
+  Preceding block at `0x1BBE321C000`: (4, 126.0f, 2, 40.0f, 1, 40.0f, 1, 40.0f,
+  1, 0) - looks like stat/capacity pairs. After it: float 1000.0 at
+  `0x1BBE321C050`.
+- Region: `pte` `0x1BBE0588000` size `0xD557000` (213 MB, `-rw-`, private);
+  memory around is full of tagged words `0x80AA3ECC`, `0x80804E72`,
+  `0x811C9DC5` (FNV-1a offset basis), `0x11F865AD`, `0x2EEDD323`, `-1` pairs
+  (looks like the hashed/tagged ECS state storage).
+- Pointer scan of all writable memory for qwords in
+  `0x1BBE321C000..0x1BBE321C080`: 0 hits (58 s). So nothing points at the
+  ammo record directly; need the containing object/table base.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
