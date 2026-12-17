@@ -16,7 +16,14 @@ static transforms (reference/bind pose or props), not the live animated
 player pose. Pool watch found no other 89-record array. `cam+0xDD8` points to
 the string `first-person environment view` (RVA 0x39937310). Profile stays
 `ready:false`; no bone offset is claimed. Handle pool: 104 descriptors
-enumerated live (see notes for large-stride candidates). A follow-up 26-sample
+enumerated live (see notes for large-stride candidates). Ammo count anchor
+verified (user HUD 229 -> 228 -> 220): dwords `0x1BBE321C028` /
+`0x1BBE321C038` in a 213 MB region that also holds the player ground/camera
+point copies. Added `profiles/marathon-camera-test.json` (camera-only live
+test profile: chained adapter, zero-entity placeholder world, reads verified
+camera matrices) and `scripts/marathon-249798-session.txt` (offset_scout
+camera chain + ammo watch anchors, read-only, session-specific heap
+addresses). Skeleton/bones still unfound. A follow-up 26-sample
 walk-diff of the four render pools (camera traversed the map over 56 s) found
 no 4x4 affine array with changed records: the live animated pose is not plain
 4x4 matrices in those pools. A full snapshot pair during movement (snap5/6,
