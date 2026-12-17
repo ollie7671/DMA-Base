@@ -648,6 +648,26 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   hkaBone-style pointer arrays / 105 x 48B referencePose near these arrays,
   or find the owner via pointer search in full live memory.
 
+#### hkaBone-array scan and live parentIndices follow-up
+- `scan_hkabone.py` over snap8 (runs >=20 of 16-byte `{qword ptr, bool}` records):
+  only 2 weak runs (`0x1BCEE6200E0` len 241, `0x1BCB47C2F20` len 32) whose
+  "pointers" point to structs inside the same pool, not to name strings -> not
+  hkaBone name arrays.
+- Live check (game still PID 21520, DMA ok): old snapshot address
+  `0x1BD420835AC` now has pool data; a live scan (`live_parent_scan.py`, all
+  writable pages via pte, N=105) found 25 parent-like arrays again, including
+  **`0x1BD4237B5AC`** (nz=104, uniq=57, roots=8 - same family as snapshot
+  `0x1BD420835AC`; the array relocated within the pool) and `0x1BD3D079A50`
+  (nz=103, uniq=46, roots=7), plus 23 others in `0x1bb..`/`0x1bac9..` heaps.
+- Live pointer scan for qword == `0x1BD4237B5AC` / `0x1BD3D079A50` across all
+  writable pages (63 s): **0 hits** -> nothing stores the parentIndices pointer
+  directly in writable memory (owner hkaSkeleton not located; maybe in
+  read-only/heap not writable or arrays referenced by offsets/handles).
+- After a parentIndices array the pool continues with more int16 index arrays
+  (values in the thousands, e.g. 3604536...) - another index/mapping layer.
+- Parent arrays are live and relocate like the other pool data; owner/pose
+  arrays still unfound.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
