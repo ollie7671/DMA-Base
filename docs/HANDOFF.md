@@ -1,4 +1,22 @@
-## Latest checkpoint — 249798 anchors, dead ends and lessons
+## Latest checkpoint — 2026-12-17 bone/skeleton hunt (249798, read-only live)
+
+See `MARATHON-249798-NOTES.md` "Bone/skeleton hunt — 2026-12-17". Live camera
+chain re-verified at the same PID/base (position `(-154.913, -68.933, 13.725)`,
+lobby). The 249798 image has only `hkaSkeleton`/`hkaBone` Havok reflection
+schemas (`0x330C06C0` / `0x330C38B0`); no plaintext bone names exist in the
+image or snapshots (Tiger FNV-1 hashed names). A full live scan (14.9 GB
+private writable, 11 GB readable) found no hkQsTransform (48-byte) arrays and
+no plain lobby positions outside render pools. It did find six 89-record
+64-byte affine 4x4 transform arrays in the 64 MB render pools: `0x1BD43EAC440`,
+`0x1BD43FB2A40`, `0x1BD47EEA940`, `0x1BD47FCCC40`, `0x1BD4806D640`,
+`0x1BD48149840` (four byte-identical, two different; stable for ~10 s; no
+incoming pointers; absent in snap4). These are unvalidated skeleton-pose
+candidates (model-space, 89 = candidate bone count); world/root placement,
+entity link and animation response are still unproven. Profile stays
+`ready:false`; no bone offset is claimed. Handle pool: 104 descriptors
+enumerated live (see notes for large-stride candidates).
+
+## 249798 anchors, dead ends and lessons
 
 Read `MARATHON-249798-NOTES.md` first for the full session record. Key points:
 camera chain root `0x36AE5358` (hops `0x10,0x8`, view `+0x10`, proj `+0x50`,
