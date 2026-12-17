@@ -1246,6 +1246,47 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   decrypted payload from the running x8 process / scan its memory. Not done
   yet. The RARs are data only (chams bins, trc3 maps).
 
+### LOADED-WORLD SESSION (social space, 2026-12-17): entity slots populated, pos +0x2D0
+- User entered the social space. Camera valid again: cam object 0x1BAD6945180,
+  pos (-147.71,-63.93,13.72); view 16 floats @+0x10, proj 16 floats @+0x50
+  (view row3 = (151.546,-12.542,-54.511,1.0) -> row-vector convention:
+  clip = [x y z 1] @ view @ proj; ndc = clip.xy/clip.w).
+  Check: entity slot 3 pos (-139.82,-24.75,15.24) -> w=38.56, ndc=(0.224,0.090)
+  (near crosshair); local player is at the eye => w~0 (expected).
+  Root global [0x36AE5358] sometimes reads 0 transiently; the camera object
+  address 0x1BAD6945180 stayed readable with valid view/proj/pos.
+- **Raw 32-slot entity array [0x34F047C0+8] = 0x1BBE160A600 populated now:**
+  13 of 32 slots have ~550 nonzero bytes (slots 3,9,11,13,16,17,21,23,24,25,
+  26,27,28); in menu they held only the FEEF header.
+- **Entity world position found: +0x2D0 float4 (x,y,z,1.0)** in every populated
+  slot: s3 (-139.82,-24.75,15.24); s9 (-179.30,-44.77,15.24);
+  s11 (-159.56,-24.75,15.24); s16 (-139.82,-24.75,15.24);
+  s17 (-179.30,-24.75,15.24); s21 (-179.30,-24.75,15.24);
+  s23 (-139.82,-24.75,15.24); s24 (-159.56,-24.75,15.24);
+  s25 (-159.56,-24.75,15.24); s26 (-159.56,-64.80,15.24);
+  s27 (-159.56,-24.75,15.24); s28 (-159.56,-64.80,15.24).
+  (slot 13: no w=1 pos-like triple found in that read.)
+- **Local player = slot 28**: it is the only slot with a second float4 at
+  **+0x310 = (-147.71,-63.93,13.27,1.0)** (= camera XY, z-0.45), plus +0x330
+  repeats the +0x2D0 position; +0x2C0 = 1.26, +0x2B0 = (-0.06,1.00,-0.02,0)
+  quat-ish, +0x1D0 = (-0.01,0.01,0.73,0.68) quat-ish. No heap pointers inside
+  the slot record (only 0x7ff700000000 artifacts).
+- Re-checked desc storages live: pool 0x1BAC959F000, 104 descs; desc#78 now
+  stride 0x30 (48) with clusters of 3x4-ish records around world points
+  (e.g. (-206,-28,0.2), (-134,-38,-5.2)) - looks like decals/markers, not
+  bones; desc#91 (0x2160) slot 2 = 96 world float4 points (map markers).
+- Whole-memory scan (17.9 GB, 87 s) for float triples within 2.5 m of local
+  player (-159.56,-64.80,15.24): 189 hits; top blocks 0x1BC034E0000 (25),
+  0x1BC04010000 (15), 0x1BC068A0000 (15), 0x1BADD380000 (14), 0x1BC05EC0000
+  (13), 0x1BC06130000 (12) - clusters of entity/prop positions near the player
+  (e.g. (-161,-64,16.6), (-159,-82,12)), not a bone pose yet.
+- `scripts/marathon-249798-capture.py` first run was killed: pte list is 18,885
+  small regions, ~54 MB/s -> estimated ~10+ min. Second run started in
+  background (snap9_capture.log). `snap9` not available yet at time of writing.
+- Still no skeleton/pose source found. Next in a loaded world: look at the
+  entity slot +0x1D0..+0x350 structure for accessor handles, check 0x1BC03...
+  blocks, and the 105-bone palettes while the local player moves.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
