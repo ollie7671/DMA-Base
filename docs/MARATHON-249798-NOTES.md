@@ -1223,6 +1223,29 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   xor/rol/add chain -> expected 0xd961ea7be128c050.
 - CLI: `python scripts/vmp_unicorn.py --selftest | --walk 0x<RVA> | 0x<RVA> [rcx rdx r8 r9]`.
 
+### x8 Universal.exe bundle dig (20 min attempt, 2026-12-17)
+- Single-file bundle parsed: entry table at file offset 0x487D619 (230 entries:
+  .NET runtime dlls + `x8 Universal.dll` at 0x41DB000 size 0x699000 uncompressed
+  + `x8 Universal.deps.json` at 0x4874000). Extracted to
+  %TEMP%\opencode\x8universal.dll (6,918,144 B, MZ).
+- `x8 Universal.dll` is a .NET assembly: 134 TypeDefs, 1008 MethodDefs, 1006
+  fields; 16 KB #US heap with 105 strings (`x8-universal-launcher-7c3e9a12`,
+  `x8.components`, `x8.Usersettings`, `marathon`, `marathon.jpg`, ...).
+- Type names show it is the **launcher/UI**: X8.Universal.App/MainWindow/
+  LoginGate/SelfUpdater/SettingsMenu, X8.Universal.Backend.{AuthClient,
+  DmaModule, FileStreamer, Firmware, Hwid, MasterKey, PayloadCrypto,
+  StreamPipeline, Storage, UpdateManifest, AssetsInstaller}...
+- The log strings from marathon-dma.txt (`Health layout found`, `[perf]`,
+  `[chams]`, `Outland`, ...) are NOT in plain text (utf8/utf16) in either the
+  exe or the managed dll -> the actual cheat payload is elsewhere/encrypted
+  (PayloadCrypto / MasterKey) and loaded at runtime; only the launcher is in
+  the bundle. `dotnet` has runtimes only (no SDK; ilspycmd not installed),
+  installed python `dnfile` + `dncil` to read metadata.
+- So mining x8's offsets requires: (a) decompile launcher (dncil or install
+  .NET SDK + ilspycmd) to see where the payload comes from, or (b) dump the
+  decrypted payload from the running x8 process / scan its memory. Not done
+  yet. The RARs are data only (chams bins, trc3 maps).
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
