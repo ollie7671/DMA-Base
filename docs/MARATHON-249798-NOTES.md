@@ -668,6 +668,21 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - Parent arrays are live and relocate like the other pool data; owner/pose
   arrays still unfound.
 
+#### Pointer scans for the hkaSkeleton owner (live, all pte pages)
+- Confirmed live `0x1BD4237B5AC` still holds the parent array
+  `[-1,2,0,1,3,1,4,5,4,6,7,8,9,10,11,12,...]` and `0x1BD3D079A50`
+  `[-1,2,0,1,3,1,4,1,5,1,6,2,6,7,8,9,...]`.
+- Exact qword == either array start across ALL pte pages (42257 entries, 19.3 GB
+  scanned, 76 s): **0 hits**.
+- Any qword inside the array's 1 MB block `0x1bd42300000..0x1bd42400000`
+  (74 s): **0 hits**.
+- u32 candidates (low 32 bits `0x4237B5AC`, pool-relative `0x743B5AC`,
+  `0x237B5AC`) across writable pages (73 s): **0 hits**.
+- Conclusion: the pool arrays are addressed without absolute pointers in
+  readable memory (pool-allocator/offset or handle based); owner hkaSkeleton
+  not reachable by qword scan. Parent arrays still valid hierarchy data
+  (105 entries, 8 roots) but unattached.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
