@@ -269,6 +269,29 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   player stands still (particle/instance transforms, not skeletons).
 - No new skeleton/pose array found yet. Live skeleton pose remains unfound.
 
+### Approach note: entity data is component-based (ECS), not one player object
+- 249798 is data-oriented: the handle pool is the component-storage registry.
+  `HANDLE_POOL 0x3659B6B0 -> 0x1BAC959F000`, descriptor table at `pool+0x80`
+  (0x40-byte descriptors: base `+0x08`, stride `+0x30`, hi `+0x34`, id `+0x38`;
+  104 valid descriptors). Handle decode (decrypt stub / public
+  `component_get_data_ptr_from_accessor`): slot = `handle & 0x1FFF`, storage
+  index = `((handle>>13)|0xFFC0000)>>18 & ((handle>>13)&0xFFFF)`,
+  object = `base + slot*stride - (hi & [object+8])`; the accessor path also
+  adds `[accessor+8]` and, when `[accessor+0xDC] != -1`, uses the pointer
+  table `[data+0x80] + 0x80 + idx*0x48 + 0x10`.
+- Consequence: "the offset" is three things - storage (descriptor) address,
+  entity/handle -> slot mapping, field offset inside the component slot.
+  Bone data should be its own component type (a dense slot array or indirect
+  accessor), not a bone array inside a player object; field offsets are only
+  valid relative to that component slot. The six 89-record 4x4 arrays in the
+  render pools are render-side data, not a player component.
+- First check: read first 16 slots of every descriptor storage (incl. strides
+  0x2C0, 0x440, 0xB50, 0x2160): no sampled slot directly contains 48-byte
+  hkQsTransform-style runs or 64-byte affine matrices.
+- Next: chase pointers inside component slots (qword ptr + count 72/89 like
+  hkArray headers) and resolve `sobject+0x4C` accessor handles; only then map
+  entity ID -> component slot -> field.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
