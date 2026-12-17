@@ -209,11 +209,30 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   no link to an entity, health or the handle pool; the identical copies may be
   per-pass copies or a static/reference pose (no change observed while idle).
 
+### Walk test (2026-12-17, later): the six arrays are static
+- 60 s poll of the six arrays (0.4 s cadence) while the user walked, strafed,
+  turned and jumped: camera moved from `(-148.67,-66.82,13.73)` to
+  `(-159.76,-74.61,13.72)` with a jump (`z=14.32` at t=47.0), yet all six
+  arrays had 0 changed rows for the whole window. They are therefore NOT the
+  live animated local-player pose: they are static transforms (reference/bind
+  pose, fixed prop placements or similar).
+- A second 50 s watch of the 32/64/128 MB scratch pools (`0x1bd38f40000`,
+  `0x1bd3af40000`, `0x1bd42f40000`, `0x1bd46f40000`) found no new 89-record
+  run and the six arrays unchanged; transient 40-55 record "64 B + (0,0,0,1)"
+  runs come and go in the `0x1bd39..` pools every sample (particle/instance
+  data, not skeleton). This second window had no camera movement (user idle).
+- Camera-object follow-up: `cam+0xDD8` holds a pointer to the C string
+  `first-person environment view` (RVA `0x39937310`); `cam+0xE08/0xE50/0xE58`
+  point to float/handle tables (not yet identified). No direct player pointer
+  found in the camera object's first 0x1000 bytes.
+
 ### Next
-- User walk/turn test: re-read the six arrays while the local player moves and
-  while another character walks. If records change (limbs) it is a live pose;
-  if static it is a reference/bind pose. Capture fresh work-memory snapshots
-  around a movement so the change is offline-checkable.
+- Capture two memory snapshots while the user is actively walking/jumping
+  (not idle) and diff them for 4x4 affine-matrix arrays whose rotation columns
+  change (the six static arrays do not); or reverse the camera-target /
+  `cam+0xE08` tables toward the local player entity.
+- If a moving pose array is found, find its world/model placement matrix and
+  check whether its count matches 89 (or 72) bones.
 - Find the writer / owner: the pool has no incoming pointers, so look for
   job/command-list structures or compare the 4 identical copies (render
   passes). A model->world matrix must exist for rendering; search for a 4x4
