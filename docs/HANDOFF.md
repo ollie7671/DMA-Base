@@ -23,7 +23,17 @@ point copies. Added `profiles/marathon-camera-test.json` (camera-only live
 test profile: chained adapter, zero-entity placeholder world, reads verified
 camera matrices) and `scripts/marathon-249798-session.txt` (offset_scout
 camera chain + ammo watch anchors, read-only, session-specific heap
-addresses). Skeleton/bones still unfound. A follow-up 26-sample
+addresses). Skeleton/bones still unfound. Final live pass: the 213 MB region
+`0x1BBE0588000` is a rotating pool - the ammo block relocated repeatedly
+(`0x1BBE321C028/38` -> `0x1BBE312B1E8/1F8` -> `0x1BBE313C1C4` area ->
+`0x1BBE31A71E8/1F8`), same layout each time; a signature scan for ammo 219
+(3,359 int hits, filtered by the 126.0/40.0 block fingerprint) left exactly
+those 2 dwords. Camera-point copies also relocate in the region; the
+`cam XY, z-1.5` ground rule was only valid for one spot. Anchor by value /
+signature each pass, not by address. GojiWare live test profile run verified
+(LIVE, PID 21520, snapshot sequence increasing, 0 entities). Next: entirely
+offline (decode hkaSkeleton/hkaBone schema blobs, mine ammo-block hash words,
+static xrefs) until offsets are found. A follow-up 26-sample
 walk-diff of the four render pools (camera traversed the map over 56 s) found
 no 4x4 affine array with changed records: the live animated pose is not plain
 4x4 matrices in those pools. A full snapshot pair during movement (snap5/6,
