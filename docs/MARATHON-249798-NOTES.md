@@ -326,6 +326,35 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - Next: interpret desc#91 slot 1/2, desc#57 and desc#84 contents for a bone
   array (72/89 transforms); or do the page-granular salvaged snapshot pair.
 
+### Page-granular snapshot pair (snap7/snap8) and snapshot-region root cause
+- `snap_page.py`: every 4 KB page read individually (`p.memory.read([[page,
+  4096],...])`, batches of 8192). 90 s + 107 s for the two 10.7 GB files.
+  Camera before S7 `(-148.56,-12.69,5.98)` -> after S7 `(-165.49,-32.40,1.50)`;
+  before S8 `(-161.21,-34.55,1.79)` -> after S8 None (root slot retry).
+- Readable pages: 753,334 ok / 2,053,849 failed (2.8 GB of 10.7 GB); non-zero
+  bytes only 307 MB (S7) / 310 MB (S8). Still sparse - the same picture as
+  snap3..6.
+- Root cause: the `p.maps.vad()` list OMITS the ranges holding the handle pool
+  and all descriptor storages (`HANDLE_POOL 0x1BAC959F000`, descriptor bases
+  `0x1BAD7E0..`, `0x1BAEE0F00`, `0x1BAF6473C00`, ... are readable live but not
+  in `vad()`; its list jumps from `0x1BAC5940000` to `0x1BBF0490000`). So all
+  vad()-filtered snapshots (snap1..8) missed those heaps entirely.
+  `p.maps.pte()` (46,581 entries with `va/size/pages/flags`) DOES include them
+  (2,809 entries in `0x1BAC8000000..0x1BAF8000000`). Use `pte()` for region
+  enumeration next time.
+- Diff S7->S8 (`diff_pages_78.txt`): 61,925 changed pages. Top 1 MB blocks are
+  the render pools (`0x1bd39..`, `0x1bd3d..`, `0x1bd41..`, ...); non-pool
+  changed blocks total 15.7 MB: `0x1bd1a8..`-`0x1bd1ff..` (2 MB pools),
+  `0x1c205e00000`-`0x1c206100000` (4 x ~0.4-0.5 MB), `0x1c04d600000`,
+  `0x1c161c00000`, `0x1c119c00000`, `0x1c0f1500000`, `0x1bdc8a00000`,
+  `0x964f900000`, `0x1bcfe600000`, `0x1bde0a00000`, `0x1c0f0600000`,
+  `0x1c109600000`, `0x1c04f800000`, `0x1c161200000`, ... (not inspected yet).
+- Live re-check right after: HANDLE_POOL global still `0x1BAC959F000`, same
+  104 descriptors (desc#57 base `0x1BAD7E0..`? no: desc#57 base `0x1BADAEE0F00`,
+  #84 `0x1BAF22F0300`, #91 `0x1BAF6473C00`), camera chain works: cam pos
+  `(-135.16, 3.50, 1.50)` (lower floor, ground z~0.0). So the handle-pool
+  memory did not move; only the snapshot filter missed it.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
