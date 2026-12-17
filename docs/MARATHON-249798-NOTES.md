@@ -711,6 +711,28 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   name arrays (Tiger hashes names) and referenced through pool/offset
   mechanisms not visible as plain pointers.
 
+#### Descriptor-storage skeleton scan (live, 104 storages)
+- `live_desc_skel_scan.py` read up to 4 MB of each of the 104 handle-pool
+  descriptor storages (live) and ran the quat/3x4/parent/{ptr,bool} detectors:
+  - desc#1 (stride 32, id 0x2010005, base 0x1BAC969B700): a 105-int16
+    parent-like sequence at byte offset 0xC0B2:
+    `[-1,2,0,3,1,4,2,5,3,6,4,7,5,8,6,9,7,10,8,...]` (max 53, 1 root) - an
+    interleaved two-step pattern (not always parent<i) - possibly a
+    mapping/strip table, not a clean parentIndices.
+  - desc#40 (stride 112, id 0x10000DA, base 0x1BAD8360A80): a 1786-record
+    48-byte 3x4 run at byte 0x58680 (500 identity-rotation placeholder records,
+    1286 non-identity; rec 8 = identity t=(0,0,-1.66); translations bbox
+    [-1.16,-1.2,-1.66]..[1.54,2.32,1.75]); quat-like runs inside it
+    (indices 98724/99504/102288 len 39/24/61 = w columns). Period tests
+    (105/89/14/70) weak.
+  - desc#43 (stride 176): 3x4 runs len 16/38/23; desc#57 (stride 704):
+    quat runs len 20-22.
+  - No 105-length unit-quat referencePose run in any descriptor storage.
+- Conclusion: descriptor storages hold more 3x4 transform lists (a 1786-record
+  one in desc#40) but still no hkaSkeleton owner / bones array / world
+  matrix; the clean 105-parentIndices arrays live in the pool (not in these
+  storages).
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
