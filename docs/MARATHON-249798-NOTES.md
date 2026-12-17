@@ -292,6 +292,19 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   hkArray headers) and resolve `sobject+0x4C` accessor handles; only then map
   entity ID -> component slot -> field.
 
+- Follow-up on the "moving runs": the 48-byte runs in the 32 MB pool
+  `0x1bddb870000` (len 1088 at `0x1bddc798fe0`, 552 at `0x1bddc8028e0`, 410 at
+  `0x1bddc7e6e00`, 229 at `0x1bddc7e42b0` in one read) are NOT hkQsTransform
+  quaternions: each record is `[pos, w=1] [axis1, 0] [axis2, 0]` (two
+  orthonormal axes) or `[axis1,0][axis2,0][pos,1]`. Positions cluster near the
+  player's walking path (e.g. 410 records inside a 0.24x0.39x0.85 m box at
+  `(-151.1,-16.6,5.4)`), lengths/addresses change every frame and the pool is
+  mostly zeros when idle => VFX/particle instance records, not bones.
+- `sobject+0x4C` accessor-handle probe across the 104 descriptor storages
+  (first 64 slots, offsets 0x40..0x58): only loose hits (dwords that decode to
+  some valid descriptor); no descriptor where all slots carry a consistent
+  accessor handle -> sobject storage not identified yet.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
