@@ -375,6 +375,23 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   `0x1BBE321C000..0x1BBE321C080`: 0 hits (58 s). So nothing points at the
   ammo record directly; need the containing object/table base.
 
+### Player ground/camera points in the ammo region (2026-12-17, same session)
+- After the ammo test (ammo 220, cam `(-158.35,-25.91,5.08)`), scanned the ammo
+  region `0x1BBE0588000..+0xD557000` for the player ground point (cam XY,
+  z-1.5 = `(-158.353,-25.913,3.575)`) and the camera point:
+  - ground triples: 25 hits (e.g. `0x1BBE07A6890` = float4
+    `(-158.35,-25.91,3.58,1.0)`; others at `0x1BBE213ED00`, `0x1BBE21C1710`,
+    `0x1BBE3037BC0` cluster (`...BC0/C00/C20` stride 0x20), `0x1BBE3042240`, ...).
+  - camera-point triples: 32 hits (`0x1BBE15FC8C0..` cluster, `0x1BBE21C1A00`
+    cluster, `0x1BBE21C6110`, `0x1BBE21C9A10`, ...).
+- Surroundings: tagged words `0x80AA0DFB/0x8080B88F/0x80AA1CB0/0x8080AF8D`
+  and `0xFFFFC750`-style pairs around `0x1BBE3037BC0`; at `0x1BBE21C1A00`
+  records like `[0,0,0,0] [~0,0.01,0.01,1.0] [-119.2,3.68,1.19,1.0]
+  [0,0,0,1] [0,0,0,1]` (quat+position+rows? transform-like).
+- Same 213 MB region holds the verified ammo dwords -> the player's state
+  block is in this region; next: identify the records around the ground/cam
+  hits (hull/transform/component) and follow to the skeleton pose component.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
