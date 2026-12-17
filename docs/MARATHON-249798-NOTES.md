@@ -786,6 +786,25 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   snapshots, check snap3..6 (lobby snapshots) for same arrays, deeper schema
   decode.
 
+#### Offline verification round (pairing / headers / older snapshots)
+- Pair-compose test (23 distinct 105 palettes x 4 parent arrays x 2 rotation
+  orientations): best spans still 2.4-3.2 m - e.g. 8-root par `0x1BD420835AC`
+  best with palette `a7a32ecb`@0x1BD434C3440 transpose=True span
+  [2.98,3.15,3.19]; 13-root par `0x1BD424F5C10` best with `ad2afa05`
+  @0x96505E8670 span [2.51,2.66,3.23]; 13-root par `0x1BD414FDDCA` only
+  resolves 69/105 -> [2.02,1.75,2.74]. No pair gives a compact ~1.8 m
+  humanoid; no pairing stands out.
+- hkArray{ptr,N,N} headers in snap8/snap7 (N in 69..105): 15 each; plausible
+  ptrs are all N=70 and point to non-parent int16 data (values like
+  29800/28788/14963...); none point at the known parent arrays.
+- Older snapshots snap3-6 also contain parent-like 105 arrays (relocating):
+  snap4 `0x1BD3E8BD282` (nz=104 uniq=40 roots=8), `0x1BD41A65CF4` (uniq=77
+  roots=4), plus sliding-window noise; snap5/snap6 `0x1BD3D41E808/812`
+  (roots 11/10), `0x1BD3FB2C3FE` (roots=4) ... -> hierarchies persist across
+  sessions at moving pool addresses.
+- Still nothing ties a hierarchy to a palette or to a world transform; the
+  hkaSkeleton schema decode was not advanced further this round.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
