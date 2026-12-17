@@ -625,6 +625,29 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   composition into an obviously ~2 m humanoid. Parent order remains unknown;
   chain heuristic rejected.
 
+### Major offline find: hkaSkeleton-style parentIndices arrays in snap8
+- Stricter parent-search (`parent_search2.py`, N=105 int16, `-1` roots, parent<i,
+  non-zero, varied): found two convincing `hkaSkeleton.m_parentIndices`-style
+  arrays in the render pools:
+  - `0x1BD420835AC`: [-1,2,0,1,3,1,4,5,4,6,7,8,9,10,11,12,11,13,11,14,11,15,...]
+    105 entries, 8 roots at indices [0,38,48,58,71,79,95,103], max parent 55,
+    57 distinct values, parent-first ordering holds for all.
+  - `0x1BD409B4D4C`: [-1,1,2,0,2,3,4,5,6,7,8,9,10,11,12,11,13,...] 105 entries,
+    8 roots [0,34,45,61,68,89,94,99], max parent 73, 75 distinct values.
+  - Before `0x1BD420835AC` (0x1BD4208356C..) another int16 parent-array-like
+    block with values up to `0x119C` (4508) - a larger/different skeleton or
+    mapping table.
+- No qword pointer to those arrays exists in snap8 and no 48-byte unit-quat
+  runs within +/-256 KB (tested stride 12 qoff 4/0, stride 16 qoff 12) ->
+  the owner `hkaSkeleton` object (m_bones, m_referencePose) is in a heap not
+  covered by the snapshot. The arrays themselves are in the 128 MB pool
+  `0x1bd3af40000` (near its end).
+- Meaning: the bone-hierarchy data definitely exists in memory as plain
+  int16 parentIndices (Havok hkaSkeleton). The matching bones/referencePose
+  array was not in the snapshot window; next: scan whole snap8 for 16-byte
+  hkaBone-style pointer arrays / 105 x 48B referencePose near these arrays,
+  or find the owner via pointer search in full live memory.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
