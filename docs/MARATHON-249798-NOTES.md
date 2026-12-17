@@ -749,6 +749,19 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   plausible posed humanoid to project; no world/model placement matrix found.
 - Status unchanged: candidates only, ready:false.
 
+#### Attempted live camera/world-matrix scan (blocked: camera object zeroed)
+- Live camera chain no longer yields a valid matrix: root slot cycles
+  (`0x1BAD48B8E00` -> [v+0x10]=0; `0x1BAD5671FC0` -> a `0x1BAD6CCE490` ->
+  b `0x1BAD6CCE4A0` but all view/projection/pos values read 0.0; earlier
+  `0x1BAD4F956E0` -> a `0x1BAD73E0AD0` -> b `0x1BAD6945180` all-zero 0x2000
+  bytes). Root pointer still changes per poll -> slot alive, camera object
+  data zero (game may be in menu/loading/state transition).
+- Writable-memory scan for the projection pattern (0.791/1.391/-1.0): 0 hits
+  in 73 s -> no alternate camera object present.
+- The planned ground-point world-matrix scan + projection test is therefore
+  on hold until the game camera is live again (needs the game back in a
+  loaded world). No state changes to candidates; profile ready:false.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
