@@ -1174,6 +1174,25 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   prints camera validity before/after). Run it while in a loaded world
   (`python scripts/marathon-249798-capture.py` -> %TEMP%\opencode\snap9.bin).
 
+### Overwatch ECS notes (user-supplied analogy) + FEEF handle decode test
+- OW uses an ECS: entity header {uid, component-presence bitmap, component-table
+  pointer}, decrypt_component(entity, CID) with 1-byte CIDs (HEALTH, VISIBILITY,
+  BONE, LINK, ROTATE, VELOCITY, PLAYERCONTROLLER, HERO...); globals encrypted at
+  rest via XOR/ADD/ROR chains with build-specific 64-bit constants. Engine and
+  enum numbers are OW-only; the shape matches Marathon's sobject/accessor
+  system (sobject+0x4C handle -> component_get_data_ptr_from_accessor ->
+  descriptor pool [0x3659B6B0]).
+- Tried decoding the 32 FEEF entries at PlayerArray DataPtr+0x60..+0x160
+  ({hash32, 0xFEEF0001..0xFEEFFFFF}) with the verified accessor handle formula
+  (low dword and full qword): desc index comes out 109..958, outside the 104
+  descriptors -> these FEEF values are not direct accessor handles in that
+  formula (or use a different table / extra step). Slot part (h & 0x1FFF)
+  varies 0..0x1FFF.
+- VMProtect anti-debug article (sachiel-archangel.medium.com) mostly concerns
+  debugger detections (PEB, timing, hw breakpoints) - irrelevant for external
+  read-only DMA; the relevant part is encrypted constants / virtualized stubs,
+  i.e. the ExtractConstantByRVA (new 3.txt) approach.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
