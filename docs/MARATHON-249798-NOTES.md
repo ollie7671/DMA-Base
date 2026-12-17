@@ -410,6 +410,17 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   `0x8080B532`, ...): a float4 `(-158.35,-25.91,3.58,1.0)` in keyed/tagged
   storage; no qword points directly at the ammo record.
 
+- Live run of that profile (2026-12-17): rebuilt `build/Release/GojiWare.exe`
+  (MSVC Release, target `dma_base`, needed `/ENTRY:WinMainCRTStartup` on MSVC
+  because main.cpp defines `WinMain` for the console subsystem - CMakeLists
+  fix commit 75d679d), then `GojiWare.exe --live profiles/marathon-camera-test.json
+  <MemProcFS-folder>`: SDK log `MemProcFS initialized; looking up process;
+  Connected: PID 21520; module base 140699592163328`; UI shows LIVE pill and
+  Live adapter, Snapshot Sequence increasing (736+), 0 entities shown (as
+  designed). Camera alignment panel preset still says 0x36AE5348 (249529);
+  set Root RVA 0x36AE5358 there for this build (pointer offsets 0x10 0x8 0x10
+  already match; view +0x10, projection +0x50).
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
