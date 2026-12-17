@@ -1104,6 +1104,58 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   populated. WorldContext candidate 0x3526C690 is just floats
   (3,3,3,3,-3,3, 7.5 x N), not a pointer container -> weak/false-positive.
 
+### More user-supplied material: accessor post, old dumper log, VMProtect stub script (2026-12-17)
+
+#### "sobjects / component accessors" forum post
+- Engine objects: sobjects, props, network facets, actors, component accessors.
+  Props/facets/actors each have an sobject; sobject+0x4C is a handle to a list
+  of accessors; `component_get_data_ptr_from_accessor` pasted in the post is
+  byte-for-byte the decode we already verified (slot = h & 0x1FFF, index =
+  ((h>>13)|0xFFC0000)>>18 & ((h>>13)&0xFFFF), desc = pool + 0x80 + idx*0x40,
+  obj = desc.base + slot*desc.stride - (desc.hi & [obj+8])). "You can find HP,
+  position etc. through component accessors, even for players."
+- Player names live in a "massive 0x10000ish player data object, array of up to
+  32" -> that is the PlayerArray (32 slots). Searching for it: look at code
+  right after handling of "encrypted positions" (vpxor code).
+
+#### Old MarathonDumper.dll log (older build, stride 0x360, count 11)
+- Confirms PlayerArray layout: global at RVA 0x3441E890 -> +0x00 DataPtr
+  0x2437D781220, +0x10 Stride 0x360, +0x18 Count 11. Entity[0] at DataPtr is
+  the header: +0x00 ptr to raw array (0x2437D77A600, first_q FEEF00017263C190),
+  +0x08 ptr to container, +0x10 stride, +0x18 0x200020, +0x1C 0x20,
+  +0x60..+0x160 32 FEEF handles {hash,0xFEEF0001..0xFEEFFFFF}, +0x160
+  sub-container {8,0x40,self+0x18,0,ptr to handle list,self,8,4,0x200020,0x20},
+  +0x220 quat-like floats, +0x22C pos (-0.183,191.283,-42.454).
+- Entity[i] = DataPtr + 0x360*i; records carry a position at +0x22C (also
+  +0x228/+0x234 nearby) or +0xCC; old run only resolved 5/11 slots, ViewProj
+  matrix at RVA 0x379C96C0 was all zero, matrix-scan results were junk
+  constants (2.998, 1.2, 1.4 ...) -> that run was also taken outside a loaded
+  world.
+- Our 249798 equivalent (verified live): global 0x34F047C0 =
+  {DataPtr 0x1BBE1611420, raw array 0x1BBE160A600, stride 0x370, 0x14=0x20,
+  count 0x18=13}. DataPtr (= "E00") has the same 32-FEEF list at +0x60..+0x160,
+  the same sub-container at +0x160, and a quat (0.09,0.72,-0.09,0.68) at +0x220
+  with position (-185.72,-7.87,-0.20,1.0) at +0x230.
+- Entities E01..E12 = DataPtr + 0x370*i (i=1..12) each hold one unit quat +
+  world position pair (at varying record offsets - the records are FNV-keyed):
+  E01 (-136.65,35.27,-0.19), E02 (-186.16,-9.92,-0.20), E03 (-186.17,-29.42,-0.20),
+  E04 (-185.86,-8.31,-0.19), E05 (-185.91,-11.75,-0.19), E06 (-168.49,-12.07,-4.89),
+  E07 (-124.81,-25.04,1.14), E08 (-113.75,-26.55,-0.19), E09 (-113.87,-26.64,0.23),
+  E10 (-168.03,-12.09,-4.47), E11 (-186.16,-24.92,-0.20), E12 (-125.93,-24.87,1.08),
+  E13 (-185.89,-23.43,-0.19)/(-113.97,-26.53,-0.16), E14 (-185.72,-24.39,-0.20).
+- So the "13 elements" ARE the PlayerArray entity records (E00 header + 12/13
+  populated player records), and the old dumper's meaning of DataPtr matches.
+- The old +0x22C position offset does not hold in 249798: the 0x370 records are
+  FNV-keyed; the transform sits at a record-specific offset (E01 +0x160,
+  E02 +0xA0, E03 +0x290, E04 +0x1D0, ... 16-byte-aligned quat at X, pos at X+0x10).
+
+#### VMProtect constant-extractor script (Zydis)
+- Walks a VMProtect-encrypted-constant stub (follows JMP rel32 and LEA) and
+  returns the first `MOV RAX, imm64` immediate. Purpose in the thread: read the
+  encrypted "World pointer global" (RVA 0x37F42148 in the old build). Needs the
+  stub RVA for 249798; not located yet. Our candidate WorldContext 0x3526C690
+  (float tables 3/7.5) is not a pointer container.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
