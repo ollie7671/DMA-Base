@@ -461,6 +461,37 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   mine the ammo-block hash words (likely FNV-1 of identifiers) for component
   keys; re-test candidates live only when the game is open again.
 
+### Offline: what `hkaSkeleton` / `hkaBone` are (reference + 249798 status)
+- `hkaSkeleton` is Havok Animation's character rig class (derived from
+  `hkReferencedObject`): `m_name` (hkStringPtr), `m_parentIndices`
+  (`hkArray<hkInt16>`, parent bone index per bone, -1 root), `m_bones`
+  (`hkArray<hkaBone>`; `hkaBone` = `hkStringPtr m_name` + `hkBool
+  m_lockTranslation`, 16 B), `m_referencePose` (`hkArray<hkQsTransform>`,
+  local-space bind pose), `m_referenceFloats` (`hkArray<hkReal>`),
+  `m_floatSlots` (`hkArray<hkStringPtr>`), `m_localFrames`
+  (`hkArray<LocalFrameOnBone>`), `m_partitions` (`hkArray<Partition>`
+  `{startBoneIndex, numBones}`).
+- `hkQsTransform` = 48 B: `hkVector4f translation` (16), `hkQuaternionf
+  rotation` (16, x y z w), `hkVector4f scale` (16).
+- Runtime state is not the skeleton asset: `hkaPose` / `hkaSkeletonPose` hold
+  per-instance `hkArray<hkQsTransform>` in local or model space;
+  `hkaSkeletonUtils::transformLocalPoseToModelPose` / `...ToWorldPose` (given
+  `worldFromModel`) produce world bone transforms. For ESP one would read a
+  live pose array attached to an entity, use `m_parentIndices`/`m_bones` for
+  head/spine/limb selection, and `m_referencePose` as fallback.
+- 249798 image: `.data` schema blobs at `0x330C06C0` (hkaSkeleton) and
+  `0x330C38B0` (hkaBone), RTTI name `.?AVhkaSkeleton@@` at `0x354379F0`.
+  Member-name strings in the hkaSkeleton blob: `parentIndices`, `bones`,
+  `referencePose`, `referenceFloats`, `floatSlots` (plus neighbours
+  `hkStorageSkinnedMeshShape`, `bonesBuffer`, `transformSet`, `boneSets`,
+  `boneSections`, `parts`, `mapping` - skinning shapes). Format: 8-aligned
+  inline name strings + counts + pointers to RTTI/type metadata (`tENUM` at
+  `0x32DDB35C`, `tTYPE` at `0x32DDEFE0`, `tSTORAGE` at `0x32DDF408`, `tBITS`
+  at `0x32DDF400`, `tAllocator` at `0x32DC79F0`). Numeric member offsets were
+  not yet located in the blob.
+- No live `hkaSkeleton`/`hkaPose` object found so far (no 48-byte unit-quat
+  pose runs, no bone-name strings in memory - names may be FNV-1 hashes).
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
