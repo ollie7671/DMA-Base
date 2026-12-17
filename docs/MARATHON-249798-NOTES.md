@@ -993,6 +993,21 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - Camera still zeroed; cannot yet match positions against the live camera /
   ground point or project.
 
+### PlayerArray elements = spawn-style quat+position transforms
+- Each element holds 1-2 `(unit quaternion float4, world float4 w=1.0)` pairs
+  (quat normalised, position in map): e.g. elem0 @+0x180 quat (0,0,-0.71,0.71)
+  -> pos (-136.65,35.27,-0.19); elem1 @+0xC0 quat (0.20,0.68,-0.20,0.68) ->
+  (-186.16,-9.92,-0.20); elem2 has 2 pairs (quat (0,0,1,0.01) -> (-113.83,-26.55,
+  -0.19), and (0.22,0.67,-0.22,0.67) -> (-186.17,-29.42,-0.2)); etc for all 13.
+  -> looks like a "player spawn point" transform array (position + facing),
+  not live entity/bone data. No ASCII names (only hashes).
+- GameSyncMgr small structs (0x1BAE9BCC4D0..510) hold hash-like qwords
+  (0x5FD2F500... / 0x5FD2F700...) + zeros + some floats; sync list head
+  `0x1BAE9A70650` -> pointers 0x1BAE8DEA590, 0x1BAE9C162C0, ... (linked list).
+- Camera still zeroed at check time -> projection validation still pending.
+- Still no verified skeleton/pose offset; the 3x4 palettes / parentIndices /
+  89x64B arrays remain unlinked.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
