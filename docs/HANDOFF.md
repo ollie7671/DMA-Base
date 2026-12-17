@@ -16,7 +16,11 @@ static transforms (reference/bind pose or props), not the live animated
 player pose. Pool watch found no other 89-record array. `cam+0xDD8` points to
 the string `first-person environment view` (RVA 0x39937310). Profile stays
 `ready:false`; no bone offset is claimed. Handle pool: 104 descriptors
-enumerated live (see notes for large-stride candidates).
+enumerated live (see notes for large-stride candidates). A follow-up 26-sample
+walk-diff of the four render pools (camera traversed the map over 56 s) found
+no 4x4 affine array with changed records: the live animated pose is not plain
+4x4 matrices in those pools. Next: full writable-memory snapshot pair during
+movement, or follow `cam+0xE08/0xE50/0xE58` tables to the local player entity.
 
 ## 249798 anchors, dead ends and lessons
 

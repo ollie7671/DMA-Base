@@ -226,11 +226,31 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   point to float/handle tables (not yet identified). No direct player pointer
   found in the camera object's first 0x1000 bytes.
 
+### Walk-diff capture (2026-12-17): no moving 4x4 matrix array in the pools
+- 26 samples over 56.5 s of the four render pools (`0x1bd38f40000`,
+  `0x1bd3af40000`, `0x1bd42f40000`, `0x1bd46f40000`) while the user moved
+  continuously: camera traversed the map (`(-132.4,-16.0,9.7)` ->
+  `(-149.1,-35.7,6.5)` -> `(-152.1,-59.4,13.7)` -> `(-137.7,-82.5,13.7)` ->
+  `(-133.3,0.6,7.6)` -> `(-157.2,-13.6,7.95)`, z 6.5..14.8).
+- Detected every 64-byte affine array (last row `(0,0,0,1)`, non-degenerate
+  rows) of >=12 records: only the six 89-record arrays exist and all had
+  **0 changed records / maxdiff 0.0** across all 26 samples. No transient
+  array persisted for >=2 samples.
+- Conclusion: the live animated skeleton pose is NOT stored as plain 4x4
+  affine matrices in these four pools. The six 89-record arrays are static
+  data (reference/bind pose or props) — candidate bone count 89 remains
+  unproven.
+- Samples (run bytes only) kept in `%TEMP%\opencode\walk_samples.pkl`.
+
 ### Next
-- Capture two memory snapshots while the user is actively walking/jumping
-  (not idle) and diff them for 4x4 affine-matrix arrays whose rotation columns
-  change (the six static arrays do not); or reverse the camera-target /
-  `cam+0xE08` tables toward the local player entity.
+- Broadest next test: two full writable-memory snapshots (same region filter
+  as snap1..4, ~39 s each) taken while the user is walking/jumping; offline
+  diff to find ANY structure that changes with movement, then classify
+  (rotation/scale-like changing records near the character). 120 GB free in
+  `%TEMP%\opencode`, snap1..4 still present.
+- Or reverse the camera object's `cam+0xE08/0xE50/0xE58` tables toward the
+  local player entity; `cam+0xDD8` -> C string `first-person environment view`
+  (RVA `0x39937310`).
 - If a moving pose array is found, find its world/model placement matrix and
   check whether its count matches 89 (or 72) bones.
 - Find the writer / owner: the pool has no incoming pointers, so look for
