@@ -917,6 +917,36 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   its own decode (string blob + counts + thunks). Not finished; no member
   offsets recovered yet from the schema side.
 
+### March-2026 offset scanner patterns applied to the 249798 image (user-supplied)
+- Ran the user-supplied March offset_scanner patterns against the flat image
+  (RVA==offset, `.text` 0x1000..0x32D9EEBC). Matches:
+  - **MainManager -> 0x36AE5358** (all 3 patterns agree) = the verified camera
+    owner global (the scanner's "MainManager" is our camera-owner root).
+  - **GameSyncMgr -> 0x3A1F32A8** (all 3 patterns) -> live `[glob]` =
+    `0x1BAE9A71E70` (object with ptrs 0x1BAE9A70650, counts 0x301 ...).
+  - **ViewProjMatrix -> 0x39901AC0 / 0x39901A80** (2 patterns each; floats
+    there look matrix-like: `0,0,-0,1, -1.38,0,0,0, 0,2.45,0,0 ...`), plus
+    0x345E9950, 0x3A211900 (all-FF / pointer table).
+  - **PlayerArray -> 0x34F047C0** (pattern 0 only, 5 hits):
+    live DatumArray-like `{p1=0x1BBE1611420, p2=0x1BBE160A600, stride=0x370,
+    0x14:2, count=13}` - stride 0x370 (old 0x360), count 13 players, p2
+    region reads zeros; slots p1+i*0x370 are FNV-hash-filled state records
+    (`0x811C9DC5` FNV basis everywhere, e.g. slot1: +0x00 0x811C9DC5,
+    +0x04 0x8080A33B, ...) -> looks like the "player data" (32-slot array,
+    cap=0x20) mentioned in the public reversal rather than the old entity
+    layout (old +0x88/+0xB8 0xFFFFFFFF checks / +0x2C0 position mostly not
+    present at those offsets; a few plausible float triples appear at +0x2C0
+    in slots 1,10 e.g. (-136.65,35.27,-0.20), (-185.89,-8.43,-0.19)).
+  - Other PlayerArray candidates: 0x34F674A0 (stride 0xd0, cap 0x6e),
+    0x34F35100 (stride 0x270, cap 3, count 1), 0x34F62B40 (stride 0xB8,
+    cap 0x20, count 0x17) - other DatumArrays.
+  - WorldContext -> 0x3526C690 (pattern 0): floats 3.0/7.5 etc - not obviously
+    a pointer container.
+- So the user-supplied March patterns still find the camera owner global
+  (MainManager) on 249798 plus new GameSyncMgr/ViewProjMatrix/PlayerArray
+  globals. PlayerArray = 13 live records, stride 0x370, in the 0x1BBE region
+  (same 213 MB region as the ammo anchor).
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
