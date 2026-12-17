@@ -768,6 +768,24 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   game window not visible (minimized/behind). Blocked on the game being back
   in a loaded world for the live camera/world-matrix scan.
 
+#### More parentIndices-like arrays found (multi-length scan, snap8)
+- Strict scan for parent-like int16 arrays of lengths 69/70/72/81/89/95/96/105
+  (sl[0]==-1, roots<=10, varied, parent-first) found new candidates besides the
+  two known 105-arrays:
+  - `0x1BD414FDDCA`: [-1,1,2,0,2,3,2,4,5,-1,7,8,6,8,9,10,9,11,12,-1,...] (13 roots in
+    105-window, max 59)
+  - `0x1BD424F5C10`: [-1,2,0,1,3,1,4,5,-1,8,6,7,9,7,10,11,-1,...] (13 roots, max 69)
+  - `0x1BD424F5C06` is the same array shifted-6 view starting [-1,36,34,35,37,-1,2,0,...]; ...]
+- Many earlier "multi-length" hits at 0x1bd420835ac / 0x1bd409b4d4c are just
+  prefixes of the 105 arrays (sliding windows) - not separate arrays.
+- So at least 5 parent-like arrays in the same pool area; several distinct
+  hierarchies exist (8-root and 13-root variants, different contents). Which
+  pairs with which 3x4 palette is still unknown.
+- Other offline ideas to raise confidence: pair these arrays with palettes of
+  matching length (compose test), hkArray{ptr,N,N} header searches in
+  snapshots, check snap3..6 (lobby snapshots) for same arrays, deeper schema
+  decode.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
