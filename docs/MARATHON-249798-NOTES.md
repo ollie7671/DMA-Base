@@ -492,6 +492,32 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - No live `hkaSkeleton`/`hkaPose` object found so far (no 48-byte unit-quat
   pose runs, no bone-name strings in memory - names may be FNV-1 hashes).
 
+### Offline schema decode attempt (hkaSkeleton blob, 2026-12-17)
+- The `tENUM/tTYPE/tSTORAGE/tBITS/tAllocator` pointers are kind tags: strings
+  at `0x32DDB35C` ("tENUM", next to semantics enums), `0x32DDEFE0` ("tTYPE",
+  next to `arrayArray`, `hk::Ui_MinInterval`), `0x32DDF408` ("tSTORAGE", next
+  to "tBITS" at 0x32DDF400), `0x32DC79F0` ("tAllocator").  These are
+  reflection type-kind name tables (resourcerer-style type graph), not offsets.
+- The blob after `hkaSkeleton` (0x330C06C0) is a pointer-rich recursive type
+  graph: e.g. `parentIndices` (0x330C06F8) is followed by
+  `0x35415C50` (a descriptor whose fields include a pointer to `hkEnum` at
+  `0x32DD570C`), qword `2`, `0x35414C30`, the "tENUM" tag, `0x3453E938`
+  (node: value 8, pointer, "hkInt8" at `0x32DD4888`), "tSTORAGE".
+  Other resolved nodes: `0x3453DA10` -> "hk::MemoryTracker", `0x330BFBE8`
+  (n=1, 0x35414C30, n=0xE, pointers) - class/struct descriptors with counts.
+- Member names seen in the hkaSkeleton cluster: parentIndices, bones,
+  referencePose, referenceFloats, floatSlots; neighbour class block
+  `hkStorageSkinnedMeshShape` with bonesBuffer, transformSet, boneSets,
+  transformIsDirty, transformSetUpdated, boneSections, parts, mapping ...
+  (skinning). Names are 8-byte aligned inline strings; records between names
+  are 6-12 qwords of pointers/small counts - no plain tiny offset ints
+  (0x10..0x80) found near the names yet.
+- So exact member offsets were NOT yet recovered from the blob. The known
+  Havok layout remains the reference for a live `hkaSkeleton` object
+  (hkReferencedObject base 0x10, m_name @+0x10, parentIndices @+0x18, bones
+  @+0x28, referencePose @+0x38, referenceFloats @+0x48, floatSlots @+0x58,
+  localFrames @+0x68, partitions @+0x78 - to be verified against the schema).
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
