@@ -1008,6 +1008,52 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - Still no verified skeleton/pose offset; the 3x4 palettes / parentIndices /
   89x64B arrays remain unlinked.
 
+### Parent-array xref scan, 3x4 palette reuse, static palette check (2026-12-17)
+
+#### Whole-memory pointer scan for all 25 live 105-int16 parent-like arrays
+- Two targets alone (`0x1bd4237b5ac`, `0x1bd3d079a50`) had 0 xrefs; scanning the
+  full pte space (19.9 GB, 165 s) for any qword within +/-0x400 of all 25
+  `live_parent_found.txt` addresses gave 20 hits:
+  - only in `0x964c..`, `0x965d..` (2 static module globals), `0x1bac959..`
+    (handle pool), `0x1bacc5b2..`, `0x1bace69..`, `0x1bad36...` (3 regions);
+  - none of the 0x1BD3/0x1BD4 pool arrays (the 8-root `0x1BD4237B5AC` etc.)
+    has any incoming pointer -> still no hkArray owner / hkSkeleton object.
+- The hits come from a table of 0x58-byte records at `0x1BAD36C7538...`:
+  `{0, 1, tag1, tag2, 0x200D3C298, 0, ptrA, ptrB, size, 0, fn 0x7FF75EC7C590}`
+  (e.g. tag1=0x80A71CEF, tag2=0x75817EE7, ptrA=0x1BB76437680, ptrB=0x1BB78D6ED00,
+  size=0x6580). Both buffers of a pair start with **int16 index tables**
+  (`0,1,2,3,1,0,4,2,1,3,4,1,0,2,5,3,6,4,7,0,5,3,0,8,...` then `29,28,27,26,
+  15,30,...`), not float transforms -> these are mesh/collision-like resource
+  blocks, not hkaSkeleton referencePose.
+- `0x1BD4237B5AC` (8-root parent array): the int16 parent-like sequence does
+  not stop at 105. It runs at least 640 entries (roots at 0,38,48,58,71,79,95,
+  103,118,127,139,147,...; max 257 at 640) and keeps going for >12k int16
+  values (values `0..0x807f` then look like pairs), i.e. the 105-entry window
+  is only the head of a larger table/blob. The ~0x60 bytes before it are
+  another int16 table (values 0x1132..0x119C = 4402..4508 with -1s).
+- So the "parentIndices" window is likely a slice of a serialized blob rather
+  than a standalone hkArray<int16> -> this explains the missing owner.
+
+#### 105-record 3x4 palettes (snap8) re-examined
+- All 32 runs of exactly 105 48-byte records: bbox spans ~1.7-2.2 x 1.6-2.2 x
+  2.2-2.8 m and **min z = -1.66 in 29/32** (e.g. `0x1bd43442d40` record 3 =
+  identity rotation, t=(0,0,-1.66)) -> looks like a fixed ground/feet plane and
+  model-space-ish pose data, not arbitrary matrices.
+- `0x1BD43CD8040` is **byte-identical live vs snap8** (same_frac 1.000, all
+  1260 floats non-zero) -> persistent/static palette (the others in the
+  0x1BD43..0x1BD47.. pool had already been overwritten, same_frac 0.002-0.1).
+- Composed that palette with all 25 live parent arrays (model = parent *
+  local, 105/105 resolved for most): best compact span `1.43 x 1.03 x 1.66 m`
+  for `0x1BAC96A77B2` / `0x1BBDE9A1152` (same contents), min z -1.66; others
+  1.0-4.3 m. But the composed positions are bimodal (most bones at z=0.00,
+  a few at z=-1.66), not a humanoid; direct model-space use is a diffuse cloud.
+  No pairing is verified.
+- ViewProj candidates `0x39901AC0/0x39901A80` dump: not a 4x4 view-proj
+  (`[4.7e-5,3.3e-4,-2.6e-6,1 | -1.376,0,0,0 | 0,2.447,0,0 | 0,0,0.15,0 ...]`),
+  looks like a constants/FOV-style struct; not used.
+- Live camera object still zeroed (checked again: `camvalid None`) -> no
+  projection test yet, profile still `ready:false`.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
