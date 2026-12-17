@@ -762,6 +762,12 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   on hold until the game camera is live again (needs the game back in a
   loaded world). No state changes to candidates; profile ready:false.
 
+- Re-checked later: game PID 21520 alive, root cycles over 4 heap slots
+  (`0x1bad5671fc0`, `0x1bad5d4e8a0`, `0x1bad41dc520`, `0x1bad4f956e0`) but the
+  camera view/projection still reads 0/zeroed; desktop screenshot shows the
+  game window not visible (minimized/behind). Blocked on the game being back
+  in a loaded world for the live camera/world-matrix scan.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
