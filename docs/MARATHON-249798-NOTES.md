@@ -305,6 +305,27 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   some valid descriptor); no descriptor where all slots carry a consistent
   accessor handle -> sobject storage not identified yet.
 
+### Component-storage watch during movement (storage_watch.py, 57 samples, 60 s)
+- Sampled first 512 slots of all 104 descriptor storages every ~1 s while the
+  user walked (camera e.g. `(-129.33,-15.77,9.73)`): 30+ descriptors changed.
+  Most active: desc#57 stride 704 (155/512 slots changed every sample; floats
+  0.05..0.34 + pointers), desc#84 stride 2896 (15 slots: counters/hash pairs
+  +0xAC4/+0xB30), desc#91 stride 8544 (3 slots: slot 1/2 large changing float
+  ranges), desc#78 stride 48 (105 slots, float at +0x1C), desc#79 stride 12
+  (406 slots), desc#80 stride 80 (63), desc#70 stride 68 (35), desc#71 stride
+  160 (37), desc#72 stride 8 (39), desc#39 stride 200 (17), desc#102/103/104
+  (16 each), desc#4-6 stride 64 (in 33 samples), desc#52-56 (small counts).
+- `desc#91` (base `0x1BAF6473C00`, stride `0x2160`) slots 1 and 2 contain
+  world-space float4 points; one in slot 2 at float idx 296 is
+  `(-129.449,-15.551,8.225,1)` which equals camera XY with Z-1.5 (player
+  ground point) for cam `(-129.33,-15.77,9.73)`. Neighbouring points in the
+  same array: `(-133.3,-26.1,-5.06)`, `(-153.3,-78.9,9.5)` - looks like a
+  marker/position list, not yet a skeleton. Unit-quat detection inside the
+  slot is inconclusive (identity (0,0,0,1)/(1,0,0,0) and pos+1 tuples match
+  the norm test).
+- Next: interpret desc#91 slot 1/2, desc#57 and desc#84 contents for a bone
+  array (72/89 transforms); or do the page-granular salvaged snapshot pair.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
