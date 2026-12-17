@@ -1156,6 +1156,24 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   stub RVA for 249798; not located yet. Our candidate WorldContext 0x3526C690
   (float tables 3/7.5) is not a pointer container.
 
+### Using the "moving around" snapshots (snap5-8) for PlayerArray: partial
+- Checked snap7/snap8 (taken while the user walked, camera (-161.21,-34.55,1.79)
+  valid): the module image/global page (0x7FF72D360000+0x34F047C0) and the
+  0x1BBE... state region are NOT in the snapshots (VAD list omitted them).
+  Snapshot regions in 0x1BB* are only 0x1BBF... (46 MB); the 0x1BAC handle pool
+  and 0x1BAD descriptor storages are missing too. Covered: 0x1BD38..-0x1BD4..
+  render pools (3.5 GB), 0x1BC0..-0x1C20.. pools, 0x96... pools - which is why
+  the 3x4 palettes/parentIndices/89-arrays came from snap8 but PlayerArray,
+  camera object and handle-pool descriptors did not.
+- The live menu-state 0x1BBE region (not zeroed in menu) still holds the
+  populated PlayerArray (DataPtr 0x1BBE1611420, 13 records, quat+pos each) -
+  already read live (see E00-E14 above).
+- Added `scripts/marathon-249798-capture.py`: pte()-based page-granular
+  snapshot (writable pages>0, ~17.9 GB, includes 0x1BBE state, 0x1BAC handle
+  pool, 0x1BAD descriptor storages and module .data 0x7FF761960000-0x7FF762265000;
+  prints camera validity before/after). Run it while in a loaded world
+  (`python scripts/marathon-249798-capture.py` -> %TEMP%\opencode\snap9.bin).
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
