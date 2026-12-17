@@ -733,6 +733,22 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   matrix; the clean 105-parentIndices arrays live in the pool (not in these
   storages).
 
+#### 105-palette x 105-parentIndices composition test (compose105.py)
+- Parent array `0x1BD420835AC` (8 roots, max depth 12, 105/105 covered):
+  composed `model[i] = model[parent] * local[i]` with palette `0x1BD43CD8040`
+  (both rotation orientations):
+  - transpose=False: model bbox [-1.65,-1.42,-2.33]..[0.79,0.86,1.49], spans
+    [2.44, 2.29, 3.82] m.
+  - transpose=True: spans [2.55, 3.77, 4.85].
+  ASCII projections: diffuse cloud (some limb-like spread), still not a clean
+  ~2 m humanoid.
+- Parent array `0x1BD409B4D4C`: composing with the same palette only resolves
+  70/105 bones (parents reference later entries / cycles) -> probably not the
+  matching hierarchy; spans [3.52,1.98,4.25] (False) / [5.14,4.24,5.37] (True).
+- Projection against the live camera view/projection not yet meaningful: no
+  plausible posed humanoid to project; no world/model placement matrix found.
+- Status unchanged: candidates only, ready:false.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
