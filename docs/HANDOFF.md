@@ -19,7 +19,14 @@ the string `first-person environment view` (RVA 0x39937310). Profile stays
 enumerated live (see notes for large-stride candidates). A follow-up 26-sample
 walk-diff of the four render pools (camera traversed the map over 56 s) found
 no 4x4 affine array with changed records: the live animated pose is not plain
-4x4 matrices in those pools. Next: full writable-memory snapshot pair during
+4x4 matrices in those pools. A full snapshot pair during movement (snap5/6,
+user moved ~18 m on the z=6.9 floor) again showed only the six static 64-byte
+affine arrays across readable memory. Caveat: the 4 MB bulk-read snapshots are
+mostly zeros (snap5 ~321 MB non-zero of 10.9 GB; snap3 ~262 MB of 7.7 GB), so
+page-granular salvaged snapshots (or live page-level scans) are required for
+negative claims. Within readable data, changed pages are dominated by render
+pools; a 48-byte quat-at-+16 particle pool `0x1bddb870000` is transient
+(vanishes when idle). Next: page-granular salvaged snapshot pair during
 movement, or follow `cam+0xE08/0xE50/0xE58` tables to the local player entity.
 
 ## 249798 anchors, dead ends and lessons
