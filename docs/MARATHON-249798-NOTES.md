@@ -850,6 +850,25 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   `7ff75ca50cfc`, `7ff75c99e6ce`), `FUN_7ff75ee21170`, and the
   `0x34F654A8` table users.
 
+### Ghidra follow-up 2: handle-pool xref sites
+- `FUN_7ff75ee21170` (tail-called by accessor resolver 0x533F581) is a 20-byte
+  thunk to `func_0x7ff75e423ea0` (rva 0x31AC1170, target rva ~0x30E23EA0).
+- The other handle-pool-global xrefs are inside inline decode sequences
+  (not defined as functions by the partial analysis):
+  - rva 0x3154DDD6: `mov rax,[rip+0x504D8D3]` (=0x3659B6B0) after
+    `or ecx,0xffc0000 / shr 0x12 / and ecx,eax / shl ecx,6 / mov rdx,[rax]`
+    (accessor pattern) and `mov ecx,[rcx+0x3e8]` handle read.
+  - rva 0x2FC77287: `mov rax,[rip+0x6924422]` (=0x3659B6B0); `mov r10d,[rcx+0x3e8]`;
+    `sar r8d,0xd; and r10d,0x1fff; mov rbx,[r14+8]` - same inline accessor decode
+    reading a handle at `+0x3E8` of an object.
+  - rva 0x2EF283F8: `mov rax,[rip+0x76732b2]` (=0x3659B6B0) after the same
+    `or ecx,0xffc0000/shr 0x12/and/shl 6` decode, `movzx eax,r9w; and eax,0x1fff;
+    lea r9,[rbp+0x120]`.
+- So the accessor decode is inlined all over (each use recomputes desc from the
+  handle pool) - consistent with the public reversal.
+- Live camera re-check: still zeroed (game not in loaded world).
+- Still no skeleton/pose component offset.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
