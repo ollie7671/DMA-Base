@@ -1193,6 +1193,26 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   read-only DMA; the relevant part is encrypted constants / virtualized stubs,
   i.e. the ExtractConstantByRVA (new 3.txt) approach.
 
+### x8 Universal folder (user-supplied tool) - unicorn + working Marathon log
+- `x8/` contains `unicorn.dll` (Unicorn Engine) next to `x8 Universal.exe`
+  (76 MB, no plain "unicorn"/"decrypt" strings -> pulls unicorn.dll
+  dynamically), `vmm.dll`, `leechcore.dll`, `FTD3XX.dll`, `marathon-crash.dmp`,
+  `marathon-dma.txt(.1)` and `Marathon Chams.rar` / `Marathon Maps.rar`.
+- `marathon-dma.txt` shows the tool running against Marathon with full ESP:
+  `[perf] ... bones 133 Hz 0.20 ms/44 | camera 250 Hz ... entities 144 Hz ...
+  players 3 ai 38 loot 298 | los 151 Hz ...`; `[entity] Health layout found AI
+  key=0x66F7F1AC entity=0x179D1F1DA10 anchor=+0x1F18 downed=+0x0`,
+  `... player key=0x80000000681C1D62 entity=0x179D23BE1E0 anchor=+0x1968
+  downed=+0x3910 (player table)`; `[chams] weapons: players=4 hand_roots=10
+  guns=3 ...`; `[chams] weapon root 0x74F98BAD player 0x67975D46 def 0x80AA3D97
+  -> item 0x0515 (Outland) source=loadout`. Entity heap addresses are 0x179D...
+  (a different run/session), health anchors +0x1F18/+0x22D8/+0x1968, downed
+  +0x3910, keys look like 0xF7.. / 0x80000000... hashes.
+- Installed Python `unicorn` 2.1.4 (capstone 5.0.7 already present): plan is to
+  emulate VMP decrypt stubs directly (map image at 0x7FF72D360000, set args,
+  run to ret, read RAX) - covers both the jmp/lea + mov rax,imm stubs from
+  new 3.txt and the XOR/ADD/ROR constant chains described in the OW notes.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
