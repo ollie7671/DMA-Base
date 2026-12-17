@@ -91,6 +91,36 @@ All reads via MemProcFS `VMMDLL_MemReadEx` (read-only). The old captured PE
    contains.
 9. Assumed old forum offsets transfer between patches without re-validation.
 
+## Handle pool + decrypt stub follow-up (same session)
+
+- `HANDLE_POOL` global `0x3659B6B0` -> pool object `0x1BAC959F000`.
+  - `[pool+0x00]` = `pool+0x80` (descriptor table); `[pool+0x20]` = same,
+    `[pool+0x28]` = 3, `[pool+0x08]`/`[pool+0x30]` = `0x1BAC961B080`.
+  - Descriptor table entries are 0x40 bytes: `base ptr @+0x08`,
+    `stride (u32) @+0x30`, `hi/key (i32) @+0x34`, `id (u32) @+0x38`,
+    module/vtable ptrs and heap ptrs at `+0x10..+0x28`.
+  - **103 descriptors** parsed. Stride histogram: 8 (x21), 24 (x12), 64 (x10),
+    96 (x10), 16 (x9), 48 (x5), 40 (x4), 32 (x3), 320 (x2), 12 (x2),
+    112 (x2), 704 (x2), plus single stride values including `0x2c0`.
+  - Handle resolution (from decrypt stub): index = handle & 0x1fff,
+    object = descriptor.base + index * descriptor.stride; descriptor index
+    derived from higher handle bits (`and 0xffc0000; shl 6`); one extra
+    xor-mask with `descriptor.hi` (u32 sign-extended) & `[object+8]`.
+- Decrypt stub `0x2FF3F630..0x2FF3F6DE` resolves a handle via the pool, then
+  reads the 16-byte basket at `[0x34600F28] + rcx + 0x110` (key id `+0x24`),
+  calls the key function (`lea rax,[r15+rcx]`), `vpxor` with broadcast key,
+  mask/blend (`0x32dc6700`, `0x32dc66f0`, `0x32dc6910`), stores 16 decrypted
+  bytes at `[rdi]`. Second variant at `0x31B6D04D` uses `add rdx, 0xB00`.
+- `0x34600F28` -> `0x1BBE22CEE80`, fields `0x150, 0x2000, 0x1377, 0x150` —
+  base structure for the encrypted-block accessor; not yet identified.
+- Descriptor `id 0x4000109` = stride `0x2C0`, base `0x1BADAEE0F00`:
+  - first 40 slots all populated/non-zero; slot 0 fields: floats at `+0x20`
+    (`1.0, 1.0, 0.216, 1.0, 0.3`), tagged values `0x80AA0F03/0x80AA0EFB` at
+    `+0x200`, counters 29492/306, float 30.0, sizes 2512/1488/928, heap ptr
+    `+0x2A0` -> `0x1BAD5161DD0`; `+0x288` large floats (~1e7).
+  - some slots have floats at `+0x100` of 99/100/125/120 (max-health-like), but
+    the pool is large/generic; **not confirmed as players yet**.
+
 ## Next steps
 - Parse the `HANDLE_POOL` (`0x3659B6B0` -> `0x1BAC959F000`): enumerate live
   handles/objects, look for `sobject` layouts (accessor handle at `+0x4C`),
