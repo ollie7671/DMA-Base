@@ -591,6 +591,26 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   ~105-bone rig but are static in snapshots and still unlinked to an actor's
   world matrix or to the local player.
 
+#### 451 vs 105 palette comparison; model-space tests
+- `cmp451_105.py`: matching the 105-record palette (`0x1BD43CD8040`) against
+  the 451-record palette (`0x1BD38FF3400`) by rotation angle (<2 deg) and
+  translation (<0.02): only **2 of 105** records have a near-exact partner
+  (indices 0 and 23, both the identity+origin/identity+-1.66 roots). Period
+  search inside the 451-run gives no strong period (105:32, 96:41, 95:41,
+  23:24, 186:33 exact pairs - weak). The 451-run has two root-like records
+  (identity + t=(0,0,-1.66)) at indices 23 and 209, with long identity-
+  placeholder blocks before them -> a different/multi-skeleton palette, not
+  the 105 rig repeated.
+- 105-run variants: `0x96505E8670` (z 0..2.24, rec3 t=0) vs the parked ones
+  (z -1.66..1.1, rec3 t=(0,0,-1.66)) differ by a 1.66 z root offset. Pairwise
+  distance distributions differ (median 1.25 vs 0.94) -> not rigid copies;
+  different poses/variants.
+- ASCII projections (x,z) and (y,z) of both variants: two clusters with a gap,
+  not a clean standing-humanoid column (no obvious head/spine/legs); cannot
+  yet confirm the 105 translations are model-space bone positions.
+- Still open: parent order/hierarchy, worldfrommodel matrix, link to local
+  player. Candidate transforms stay unverified for ESP; profile ready:false.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
