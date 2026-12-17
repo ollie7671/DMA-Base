@@ -869,6 +869,19 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - Live camera re-check: still zeroed (game not in loaded world).
 - Still no skeleton/pose component offset.
 
+### Ghidra follow-up 3: registry entries & misc probes
+- `.data` registry entries `0x354154B8` (-> hkaSkeleton blob) and `0x35414E90`
+  (-> hkaBone blob): 0 Ghidra xrefs (registry is indexed via pointer tables;
+  neighbours: 0x32833C00/0x32833CC0/0x316F88E0, 0x34544D30, 0x330C0BA0,
+  0x330C0330 - also 0 refs). Schema reached through indexed lookups.
+- Immediate scan for storage strides 0x2160 / 0xB50 / 0x2C0 in .text: too many
+  hits (stack offsets/frame sizes, 54..2600 hits) to pinpoint storage consumers.
+- `x8/marathon-crash.dmp` is an x8 Universal.exe (.NET) minidump (149 modules,
+  thread+mem streams) - contains only x8 config text (`skeleton_enabled- ...`
+  etc.); no bone offsets/strings (ascii bone=0, utf16 bone=0).
+- Live camera re-check: still zeroed (not in a loaded world).
+- Status unchanged: no verified skeleton/pose offset; profile ready:false.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
