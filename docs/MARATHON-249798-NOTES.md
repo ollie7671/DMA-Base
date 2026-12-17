@@ -698,6 +698,19 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - Owner hkaSkeleton still not found; hierarchy data (105-int16 parent arrays,
   8 roots) remains unattached; profile ready:false.
 
+#### Live whole-memory hkaBone-style {ptr,bool} scan
+- Live scan over all writable pages: 13 runs >=25 of 16-byte `{qword ptr,
+  qword<=0xff}` records. Validating pointers as ASCII name strings: only 1 run
+  with >=3 plausible name pointers (`0x1BC73638C90` len 55, ptr
+  `0x1BC72220AD0` -> not ascii `'0;Fr¼\x01'`) -> no hkaBone name array found
+  in writable memory.
+- Summary of all owner-hunt attempts: qword/range/u32 pointer scans, hkArray
+  {ptr,105,105} header scan, live 4MB window around parent array, live
+  {ptr,bool} scan -> no hkaSkeleton owner / m_bones / referencePose found.
+  The skeleton assets in memory appear to be stored without hashable
+  name arrays (Tiger hashes names) and referenced through pool/offset
+  mechanisms not visible as plain pointers.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
