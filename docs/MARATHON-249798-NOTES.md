@@ -827,6 +827,29 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
     from table `[[pool] + descIndex*0x40 + 0x10]` with slot `(h&0x1fff)*stride`
     + `desc+0x1c`/`desc+0x20` fields; writes encoded id.
 
+### Ghidra follow-up: accessor resolver found, camera writer virtualized
+- Camera owner-global writer `FUN_7ff74bd8e4f8` (rva 0x1EA2E4F8, writes
+  `0x36AE5358`) decompiles to VMProtected "bad instruction" junk -> camera
+  code is virtualized.
+- Byte-pattern search for the public `component_get_data_ptr_from_accessor`
+  decode (`and r8d,0x1fff` + `0xffc0000`/`shr 0x12`/`[+0x30]`/`[+0x34]`) found
+  a matching non-virtualized resolver at **rva 0x533F581** (function size 141):
+  `h = param_1`; `uVar1 = *(u32*)((h & 0x1fff) * [0x34F654B0] + 0x200 +
+  [0x34F654A8])`; then desc = `[0x3659B6B0]` + `descIndex*0x40`
+  (descIndex = `(((h>>13)|0xFFC0000)>>18) & ((h>>13)&0xFFFF)`), obj =
+  `desc.base + (uVar1&0x1fff)*desc.stride`, `obj -= desc.hi & [obj+8]`, then
+  calls `FUN_7ff75ee21170(param_1, param_2, *(u64*)(obj + 0x118))` (tail call).
+  So `+0x118` is the field read from the decoded object; global
+  `0x34F654A8`/`0x34F654B0` is an index table (`+0x200` block) feeding the
+  second-level handle.
+- Decompiled earlier: `FUN_7ff75d4cf790` (5-handle release), `FUN_7ff75d7d8320`
+  (handle make) - both clean, confirm the descriptor/stride rule.
+- Current state: still no skeleton/pose component offset; next Ghidra targets:
+  the other handle-pool-global refs (`7ff75e8addd6`, `7ff75e8adee6`,
+  `7ff75cfd7287`, `7ff75cfd7362`, `7ff75d3f2748`, `7ff75c2883f8`,
+  `7ff75ca50cfc`, `7ff75c99e6ce`), `FUN_7ff75ee21170`, and the
+  `0x34F654A8` table users.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
