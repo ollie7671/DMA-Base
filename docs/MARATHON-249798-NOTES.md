@@ -947,6 +947,31 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   globals. PlayerArray = 13 live records, stride 0x370, in the 0x1BBE region
   (same 213 MB region as the ammo anchor).
 
+### PlayerArray (0x34F047C0) layout dig (2026-12-17, target: bone ESP)
+- `[0x34F047C0]` static global: `{p1=0x1BBE1611420, p2=0x1BBE160A600, stride=0x370,
+  +0x14=2, count=13}` (DatumArray-like).
+- `p1 = 0x1BBE1611420` is `struct@0x1BBE1611400 + 0x20`; header at 0x1BBE1611400:
+  `{08, 40, 0x1BBE1611418, 0, 0, p2, 0x1BBE1611400, 0x370, 4, 0x00200020, 0x20}`.
+  -> element storage starts at `0x1BBE1611770` (`p1 - 0x20 + 0x370`), element i =
+  `0x1BBE1611770 + i*0x370`, i=0..12.
+- Elements are FNV-keyed / tagged records: repeated `0x811C9DC5` (FNV-1a basis)
+  and tag dwords like `0x8080A33B`, `0x80809FB6`, `0x96`, `0x1BB`, key tags
+  `0xFEEF0001..0xFEEF001F` in the header/index block, `0x400/0x370` sizes.
+  Also pointer-like `0x7FF75EED249B` (module code) and `0x1BB..` heap pointers.
+- Two elements carry a plausible float triple at +0x2C0: element 0 (0x1BBE1611790
+  read) -> (-136.65, 35.27, -0.20); another -> (-185.89, -8.43, -0.19).
+  Most other old-March entity offsets (+0x88/+0xB8 0xFFFFFFFF, +0x351 alive,
+  +0x4A/+0x50/+0x52/+0x120 team) do NOT match at those offsets.
+- Conclusion: PlayerArray global now resolves live to a 13-record, stride-0x370
+  FNV-keyed record array (probably the "player data" of the public reversal,
+  cap 0x20=32). The per-field layout differs from March (probably hash-keyed
+  field map) - worked to identify new offsets. GameSyncMgr=0x3A1F32A8 ->
+  0x1BAE9A71E70 also live. Camera still zeroed (not in loaded world).
+- Next: find position/team/alive fields inside the 0x370 record (diff the
+  records against known ground/camera point when camera returns; or scan
+  records for the team/owner fields); then look for the skeleton/pose handle
+  per player record (accessor handle?) to reach the bones.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
