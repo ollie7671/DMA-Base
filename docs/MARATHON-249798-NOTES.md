@@ -568,6 +568,29 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - Still missing: world/model placement, parent order, and which run belongs
   to the local player.
 
+#### snap7 vs snap8: palettes static across 2 min; world-transform search
+- snap7 rescanned with the fixed 3x4 detector: 1212 runs; length hist has
+  105 x39, 96 x20, 95 x64, 81 x45, 69 x57, 450 x2, 452 x1 ...
+- Addresses of >=100-record runs: 42 (snap7) / 36 (snap8); **20 common
+  addresses, all byte-identical (0 changed records)** between snap7 and
+  snap8 (taken ~2 min apart while the user walked from `(-165.49,-32.4,1.5)`
+  to `(-161.21,-34.55,1.79)`). So the palettes did not change with movement.
+- 23 distinct 105-record contents all share the same rig shape: rec0 t ~ 0,
+  rec3 t = (0,0,-1.66), translations bbox ~[-0.9..1.2, -1.3..1.1, -1.66..1.1]
+  (one variant `0x96505E8670` has z 0..2.24 and rec3 t=0) -> same skeleton in
+  different static poses/variants, not an animation sequence.
+- World-transform search in snap8 around the cam-before-S8 point
+  `(-161.21,-34.55,1.79)`: 0 float triples (the 213 MB game-state region is
+  mostly zeros in the snapshot). Broad world-box scan (x -185..-120,
+  y -65..5, z -12..22): 9700 float triples, ~95% in the render pools
+  (`0x1bd431..`, `0x1bd471..`, `0x1bd42f..`, ...); heap hits are scalar
+  x-floats followed by zeros (e.g. `-182.45,0,0`), not affine matrices.
+  Sample pool contexts are mixed float data; no 4x4/3x4 actor matrix with a
+  walk-area translation found next to the palettes.
+- Verdict: the 3x4 palettes are verified as local/model transform lists of a
+  ~105-bone rig but are static in snapshots and still unlinked to an actor's
+  world matrix or to the local player.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
