@@ -543,6 +543,31 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   blob (0x330C06C0) / hkaBone (0x330C38B0) in .text gave 0 hits (code likely
   virtualized / accessed via tables).
 
+#### Corrected 3x4 scan (run-walk fix) — long runs, likely skinning palettes
+- The first run-walk broke on "hits" from shifted float offsets that also
+  passed the orthogonality test. Fixed walk: for each r in 0..11 treat
+  `good[r::12]` as a boolean sequence and take True runs (`scan_3x4.py`).
+- Re-scan of snap8: **1351 runs** of 48-byte 3x4 records; lengths: 451 x3
+  (`0x1BD38FF3400`, `0x1BD393F3C00`, `0x1BD39C9D800`, 32 MB pool
+  `0x1bd38f40000`), 105 x32 (23 distinct contents, in pools
+  `0x1bd43..`/`0x1bd47..`/`0x96505e8670`), 96 x60, 95 x49, 89 x2, 81 x45,
+  70 x18, 69 x149, 63 x6, 51 x4, ... 10 x190.
+- 451-run: 129 of 451 records are exact identity-rotation records (identity
+  placeholders / unused slots), translations bbox ~[-0.9..1.1, -1.5..1.1,
+  -1.66..2.09].
+- 105-run at `0x1BD43CD8040`: local-like transforms; identity-rotation at
+  rec 0 (t≈0) and rec 3 (t=(0,0,-1.66)); translations span ~2 m. 32 copies
+  with 23 distinct contents -> either animated poses of the same rig or
+  different rigs; needs a cross-copy diff (compare rotation columns per
+  record) to tell.
+- 48-byte record = 3 rows of `(x,y,z, w)` where xyz is an orthonormal rotation
+  column and w is the translation component (t = w0,w1,w2). Looks like the
+  engine's skinning-palette form ("matrix: 3 rows, columns 0-2, translation in
+  W" per the Sunrise rendering notes), i.e. per-bone local/model transforms
+  (not world-space: translations small, many copies).
+- Still missing: world/model placement, parent order, and which run belongs
+  to the local player.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
