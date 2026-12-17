@@ -1213,6 +1213,16 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   run to ret, read RAX) - covers both the jmp/lea + mov rax,imm stubs from
   new 3.txt and the XOR/ADD/ROR constant chains described in the OW notes.
 
+### VMP unicorn tooling ready: scripts/vmp_unicorn.py
+- `walk_constant(rva)`: fast ExtractConstantByRVA-style walker (jmp rel32 / lea
+  rip chains -> first `mov/movabs rax, imm64`), returns (imm, steps).
+- `emulate(rva, rcx, rdx, r8, r9)`: maps the 986 MB image at 0x7FF72D360000 +
+  2 MB stack into unicorn, sets args, runs to `ret` (RIP==rsp sentinel) with
+  max_insn cap, returns RAX. ~1.7 s for 50k insns incl. mapping.
+- selftest passes: jmp->`mov rax, 0x1122334455667788` -> 0x1122334455667788;
+  xor/rol/add chain -> expected 0xd961ea7be128c050.
+- CLI: `python scripts/vmp_unicorn.py --selftest | --walk 0x<RVA> | 0x<RVA> [rcx rdx r8 r9]`.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
