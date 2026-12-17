@@ -1287,6 +1287,22 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   entity slot +0x1D0..+0x350 structure for accessor handles, check 0x1BC03...
   blocks, and the 105-bone palettes while the local player moves.
 
+### snap9 captured (pte-based, loaded social space) - 2026-12-17
+- `marathon-249798-capture.py` finished: 17.92 GB file, 19135 regions,
+  2,193,338 ok pages / 2,504,788 failed, 2830 MB nonzero, 232 s.
+  (camera before/after None only because the root global happened to be 0
+  transiently - the camera object inside the snapshot is valid.)
+- Verified in snap9: PA global 0x34F047C0 -> p2 0x1BBE160A600 stride 0x370,
+  count 13, 15 populated slots (13 + 2 transient), slot28 pos2d0
+  (-159.56,-64.80,15.24), camera object 0x1BAD6945180 valid
+  (proj 0.827/1.471/-1.0, pos (-147.71,-63.93,13.72)), handle pool
+  0x1BAC959F000 present, module image present.
+- Offline scans on snap9: near-local triples = same 189 hits as live
+  (top blocks 1BC034E0000 25, 1BC04010000 15, 1BC068A0000 15, 1BADD380000 14,
+  1BC05EC0000 13, 1BC06130000 12); unit-quat stride-12 runs >=10: 37, biggest
+  575 records at 0x1BC03EEEC6C / 0x1BC0678314C (translation+quat+scale-like
+  48B records but values in the hundreds/thousands - not obviously bones).
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
