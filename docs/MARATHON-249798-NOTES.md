@@ -683,6 +683,21 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   not reachable by qword scan. Parent arrays still valid hierarchy data
   (105 entries, 8 roots) but unattached.
 
+#### hkArray{ptr,105,105} header search (live)
+- Live scan for hkArray-like headers `{ptr, 105, 105}` (u32 size/cap) over
+  writable pages (65 s): 19 hits; 16 have junk ptr (0x1000002C7 etc.), 3 have
+  plausible heap pointers (`0x1BAEA3CE2F8 -> 0x1BAE99664A0`,
+  `0x1BAEAD38C38 -> 0x1BAE818EC50`, `0x1BAEAF44E68 -> 0x1BAE8943C90`) but
+  those pointers read as all-zero memory (first 210 bytes 0) -> not the
+  parentIndices arrays. Contexts look like small float tables (values like
+  -0.68, 0.68, 10.0, -0.82, 100.0, -3.0, -0.29 ...).
+- 4 MB live window around the live parent array `0x1BD4237B5AC`
+  (`0x1BD4217B5AC..0x1BD4257B5AC`): only 0.85 MB nonzero; 0 quat(48B) runs
+  >=8, 0 16-byte {ptr,bool} runs >=16 -> no referencePose / hkaBone array
+  nearby.
+- Owner hkaSkeleton still not found; hierarchy data (105-int16 parent arrays,
+  8 roots) remains unattached; profile ready:false.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
