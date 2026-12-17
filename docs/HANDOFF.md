@@ -10,9 +10,11 @@ no plain lobby positions outside render pools. It did find six 89-record
 64-byte affine 4x4 transform arrays in the 64 MB render pools: `0x1BD43EAC440`,
 `0x1BD43FB2A40`, `0x1BD47EEA940`, `0x1BD47FCCC40`, `0x1BD4806D640`,
 `0x1BD48149840` (four byte-identical, two different; stable for ~10 s; no
-incoming pointers; absent in snap4). These are unvalidated skeleton-pose
-candidates (model-space, 89 = candidate bone count); world/root placement,
-entity link and animation response are still unproven. Profile stays
+incoming pointers; absent in snap4). Follow-up walk test: camera moved ~11 m
+with a jump yet the six arrays stayed byte-identical for 60 s, so they are
+static transforms (reference/bind pose or props), not the live animated
+player pose. Pool watch found no other 89-record array. `cam+0xDD8` points to
+the string `first-person environment view` (RVA 0x39937310). Profile stays
 `ready:false`; no bone offset is claimed. Handle pool: 104 descriptors
 enumerated live (see notes for large-stride candidates).
 
