@@ -882,6 +882,19 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - Live camera re-check: still zeroed (not in a loaded world).
 - Status unchanged: no verified skeleton/pose offset; profile ready:false.
 
+### Ghidra follow-up 4: .data hkClass table layout around 0x35415300-0x35415600
+- The hkaSkeleton pointer at 0x354154B8 sits inside a dense table of
+  hkClass-style entries (each ~0x70-0x90 bytes): name-blob pointer (e.g.
+  0x330C06C0 hkaSkeleton, 0x330C1260, 0x330C0BA0, 0x330C0330, 0x330C3488,
+  0x330C0820), flags/counts, member-array pointers into 0x32833xxx-0x32837xxx
+  (e.g. 0x32833C00/0x32833CC0 for hkaSkeleton), vtable-ish pointers
+  (0x3454FA30/0x34544D30/0x34546C10), and strings like "hkMemoryMeshSystem"
+  (0x330C0820), hkSkinnedMeshShape (0x330C0BA0) etc.
+- These are the Havok class descriptors (hkClass) - static registration data.
+  Their entries have no xrefs (indexed), so the registering/deserializer code
+  still isn't reached through the table directly.
+- Live camera re-check: still zeroed (root cycles 4 slots), no change.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
