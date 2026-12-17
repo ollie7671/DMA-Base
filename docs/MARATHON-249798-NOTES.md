@@ -805,6 +805,28 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - Still nothing ties a hierarchy to a palette or to a world transform; the
   hkaSkeleton schema decode was not advanced further this round.
 
+### Ghidra 12.2 headless setup (2026-12-17)
+- Installed Ghidra 12.2 (`C:\Users\ollie\ghidra-install\ghidra_12.2_PUBLIC`,
+  needs JDK 25+: `jdk-25.0.5.1+2`) and imported the image as raw x86-64 at
+  base `0x7FF72D360000` into project `C:\Users\ollie\ghidra-proj\Marathon`
+  (`/marathon-249798.img`, one block `ram 7ff72d360000 size 3acef000`).
+- Auto-analysis hit the cap twice (1800 s then 1200 s, both saved); partial
+  state has 16,523 functions and disassembly (timeout eaten by Non-Returning
+  Functions discovery). Java GhidraScript + DecompInterface work.
+- Xrefs: `hkaSkeleton` blob / `hkaBone` / `tENUM` / entity strings
+  (`player_object`, `player_identifier`, `entity_slots_allocated`,
+  `anchor-entity-index`, `LocalUser: entity`) = 0 refs; handle-pool global
+  `0x3659B6B0` (abs `0x7FF7638FB6B0`) = 12 READ refs; `0x34600F28` = 12;
+  camera owner global `0x36AE5358` = 1 (READ_WRITE at `0x7ff74bd8e594`).
+- Decompiled handle‑pool functions (addresses absolute, base 0x7FF72D360000):
+  - `FUN_7ff75d4cf790` = per-handle release/decrement: decodes handle ->
+    `desc = [[pool] + descIndex*0x40]`, `obj = desc.base + (h&0x1fff)*desc.stride`,
+    `obj -= desc.hi & [obj+8]`, calls `func_0x7ff75c99e690(obj,...)` for each of
+    up to 5 handles. Confirms the accessor/decode rule from the public reversal.
+  - `FUN_7ff75d7d8320` = handle "make/rebase": `param_2` handle -> new handle
+    from table `[[pool] + descIndex*0x40 + 0x10]` with slot `(h&0x1fff)*stride`
+    + `desc+0x1c`/`desc+0x20` fields; writes encoded id.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
