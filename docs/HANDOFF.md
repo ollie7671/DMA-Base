@@ -1,3 +1,14 @@
+## Latest checkpoint — 249798 anchors, dead ends and lessons
+
+Read `MARATHON-249798-NOTES.md` first for the full session record. Key points:
+camera chain root `0x36AE5358` (hops `0x10,0x8`, view `+0x10`, proj `+0x50`,
+pos `+0xBE0`); `HANDLE_POOL` global `0x3659B6B0` and the `vpxor` decrypt stub at
+`0x2FF3F630` (encrypted block `[0x34600F28]+rcx+0x110`, key id at `+0x24`;
+second variant `+0xB00` at `0x31B6D04D`) are the current-build anchors. Plain
+`vec3` positions/names exist only in render pools / Steam tables; x8 values and
+March 2026 offsets are stale. MemProcFS large reads fail on partial pages —
+use 4 KB page reads. Next: enumerate the handle pool / identify `0x34600F28`.
+
 ## Latest checkpoint — live 249798 build change and camera RVA re-derivation
 
 - On the user's DMA PC the running game is build `249798.26.12.10.2300.gol_retail.rc`
