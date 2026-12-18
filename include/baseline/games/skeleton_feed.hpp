@@ -65,9 +65,10 @@ inline std::optional<baseline::Vec3> read_camera_point(Backend &backend, Address
 }
 
 inline constexpr std::uint64_t camera_root_rva = 0x36AE5358ULL;
-// Live heap window that holds the skeleton instances: every rig in snap9 sits in
-// 0x1BAD38..-0x1BAD7E.., live hits were 0x1BAD3F..-0x1BAD46... Swept in 1 MiB chunks,
-// a slice per acquisition tick, so one tick stays fast and a full sweep takes ~9 ticks.
+// Live heap window that holds the skeleton instances: snap9 rigs sat in 0x1BAD38..-0x1BAD7E..,
+// live hits were 0x1BAD3F..-0x1BAD46.. and 0x1BAD3B..-0x1BAD64.. (a few 1 MiB chunks hold every
+// instance). Swept in 1 MiB chunks; the first sweep visits all 71 chunks, later sweeps visit the
+// chunks that recently produced rigs plus a small round-robin slice of the rest.
 inline constexpr std::uint64_t actor_range_start = 0x1BAD3800000ULL;
 inline constexpr std::uint32_t actor_range_size = 0x4700000u; // 71 MiB
 inline constexpr std::uint32_t chunk_bytes = 0x100000u;
@@ -108,17 +109,51 @@ struct Found {
 };
 
 struct FeedState {
-    std::size_t next_chunk = 0;
+    std::vector<int> score; // per chunk: 3 when the last sweep found rigs there, decays to 0 (cold)
+    std::vector<int> found; // per chunk: rigs accepted in the sweep in progress
+    std::vector<std::uint8_t> attempts; // failed reads of the chunk in the sweep in progress
+    std::vector<std::size_t> queue;     // chunk visit order of the current sweep
+    std::size_t queue_pos = 0;
+    std::size_t cold_cursor = 0;
     int sweep = 0;
     std::vector<Found> current;   // deduped skeletons of the sweep in progress
     std::vector<Found> published; // last completed sweep (= snapshot entities)
-    void reset() {
-        next_chunk = 0;
-        sweep = 0;
-        current.clear();
-        published.clear();
+    FeedState();
+    std::size_t hot_chunks() const {
+        return static_cast<std::size_t>(std::count_if(score.begin(), score.end(), [](int v) { return v > 0; }));
     }
 };
+
+// Cold chunks (no recent rigs) visited round-robin per sweep in addition to the hot chunks.
+inline constexpr int cold_chunks_per_sweep = 6;
+
+inline void begin_sweep(FeedState &st);
+
+inline FeedState::FeedState() : score(actor_chunks, 0), found(actor_chunks, 0), attempts(actor_chunks, 0) {
+    begin_sweep(*this);
+}
+
+inline void begin_sweep(FeedState &st) {
+    st.queue.clear();
+    st.queue_pos = 0;
+    std::fill(st.found.begin(), st.found.end(), 0);
+    std::fill(st.attempts.begin(), st.attempts.end(), 0);
+    if (st.sweep == 0) {
+        // First sweep visits the whole actor window; afterwards only chunks that held rigs are
+        // visited every sweep and the rest rotates through the cold slice.
+        for (std::size_t i = 0; i < actor_chunks; ++i) st.queue.push_back(i);
+        return;
+    }
+    for (std::size_t i = 0; i < actor_chunks; ++i)
+        if (st.score[i] > 0) st.queue.push_back(i);
+    for (int guard = 0, want = cold_chunks_per_sweep; want > 0 && guard < static_cast<int>(actor_chunks); ++guard) {
+        const std::size_t c = st.cold_cursor++ % actor_chunks;
+        if (st.score[c] == 0) {
+            st.queue.push_back(c);
+            --want;
+        }
+    }
+}
 
 inline bool near_position(const std::vector<Found> &list, const Vec3 &p) {
     for (const auto &f : list)
@@ -128,41 +163,56 @@ inline bool near_position(const std::vector<Found> &list, const Vec3 &p) {
 }
 
 inline void finish_sweep(FeedState &st) {
+    for (std::size_t i = 0; i < actor_chunks; ++i)
+        st.score[i] = st.found[i] > 0 ? 3 : std::max(0, st.score[i] - 1);
     st.published = std::move(st.current);
     st.current.clear();
     // Unique ids per slot so the live aim controller can lock a target (0x534B4500 + slot).
     for (std::size_t i = 0; i < st.published.size(); ++i)
         st.published[i].entity.id = 0x534B4500ULL + i;
     ++st.sweep;
-    st.next_chunk = 0;
+    begin_sweep(st);
 }
 
 inline std::string feed_status(const FeedState &st, bool cam) {
     return std::string("skelfeed cam=") + (cam ? "1" : "0") + " ents=" + std::to_string(st.published.size()) +
-           " sweep=" + std::to_string(st.sweep) + " next=" + std::to_string(st.next_chunk) + "/" +
-           std::to_string(actor_chunks) + " calls=" + std::to_string(dbg_calls) + " ok=" + std::to_string(dbg_reads_ok) +
+           " sweep=" + std::to_string(st.sweep) + " next=" + std::to_string(st.queue_pos) + "/" +
+           std::to_string(st.queue.size()) + " hot=" + std::to_string(st.hot_chunks()) +
+           " calls=" + std::to_string(dbg_calls) + " ok=" + std::to_string(dbg_reads_ok) +
            " fail=" + std::to_string(dbg_reads_fail) + " hits=" + std::to_string(dbg_hits) +
            " camfail=" + std::to_string(dbg_cam_fail);
 }
 
-// One acquisition tick: verify the camera chain (skip scanning outside a loaded world), scan the
-// next slice of chunks, collect every humanoid skeleton instance (struct + bone array read the
-// instant a candidate matches), dedupe copies by position, and publish the last completed sweep
-// as snapshot entities (all 14-joint skeletons, the local player included).
+// One acquisition tick: verify the camera chain (skip scanning outside a loaded world), then scan
+// at most `chunks_per_tick` chunks of the current sweep. A failed hot-chunk read is retried later
+// in the same sweep (twice) so one bad read does not drop a player's rig for a whole sweep.
+// Candidates are read (struct + bone array) the instant they match; the last completed sweep is
+// published as snapshot entities every tick.
 inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address base, std::string &status,
-                      int chunks_per_tick = 8) {
+                      int chunks_per_tick = 4) {
     ++dbg_calls;
     const auto cam = read_camera_point(backend, base, camera_root_rva);
     if (!cam) ++dbg_cam_fail;
     if (cam) {
-        for (int k = 0; k < chunks_per_tick && st.next_chunk < actor_chunks; ++k) {
-            const std::size_t ci = st.next_chunk++;
+        int ok_reads = 0;
+        while (st.queue_pos < st.queue.size() && ok_reads < chunks_per_tick) {
+            const std::size_t ci = st.queue[st.queue_pos++];
             const Address addr = actor_range_start + std::uint64_t(ci) * chunk_bytes;
             std::vector<Read> r;
             r.emplace_back(addr, chunk_bytes);
-            try { backend.read_many(r, Phase::Diagnostics); } catch (...) { ++dbg_reads_fail; continue; }
-            if (!r[0].ok()) { ++dbg_reads_fail; continue; }
+            bool ok = false;
+            try { backend.read_many(r, Phase::Diagnostics); ok = r[0].ok(); } catch (...) { ok = false; }
+            if (!ok) {
+                ++dbg_reads_fail;
+                // Hot chunks are retried later in the same sweep; cold chunks wait for the rotation.
+                if (st.score[ci] > 0 && st.attempts[ci] < 2) {
+                    ++st.attempts[ci];
+                    st.queue.push_back(ci);
+                }
+                continue;
+            }
             ++dbg_reads_ok;
+            ++ok_reads;
             const auto *b = r[0].data.data();
             for (std::uint32_t p = 0x40; p + 16 <= chunk_bytes; p += 4) {
                 float f[4];
@@ -181,10 +231,11 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 const auto joints = compose_14_joints(b + p - 0x40, 0x50, br[0].data.data(), br[0].data.size());
                 if (!joints) continue;
                 ++dbg_hits;
+                ++st.found[ci];
                 st.current.push_back({make_entity(*joints, 0x534B4500ULL), inst->world_pos});
             }
         }
-        if (st.next_chunk >= actor_chunks) finish_sweep(st);
+        if (st.queue_pos >= st.queue.size()) finish_sweep(st);
     }
     snap.entities.clear();
     snap.entities.reserve(st.published.size());

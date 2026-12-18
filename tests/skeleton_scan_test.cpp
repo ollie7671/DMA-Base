@@ -121,17 +121,24 @@ int main() {
         std::memcpy(broken.data() + 0x800 + 0x30, bad_q, 16);
         CHECK(!skeleton::parse_instance(broken.data() + 0x800, 0x50).has_value());
 
-        // --- feed_step: slices of 1 chunk per tick, full sweep over actor_chunks chunks.
+        // --- feed_step: sweep 0 visits all actor_chunks chunks (1 chunk per tick here); later sweeps
+        // visit the chunks that recently produced rigs plus a small rotating cold slice.
         skeleton::dbg_calls = skeleton::dbg_reads_ok = skeleton::dbg_reads_fail = skeleton::dbg_hits = skeleton::dbg_cam_fail = 0;
         Backend backend(std::move(driver));
         skeleton::FeedState st;
         Snapshot snap;
         std::string status;
         skeleton::feed_step(snap, backend, st, base, status, 1);
-        CHECK(st.next_chunk == 1 && st.sweep == 0 && snap.entities.empty());
+        CHECK(st.queue_pos == 1 && st.queue.size() == skeleton::actor_chunks && st.sweep == 0 && snap.entities.empty());
         CHECK(status.find("cam=1") != std::string::npos && status.find("ok=1") != std::string::npos);
-        for (std::size_t i = 1; i < skeleton::actor_chunks; ++i) skeleton::feed_step(snap, backend, st, base, status, 1);
-        CHECK(st.sweep == 1 && st.next_chunk == 0);
+        auto run_sweep = [&](int per_tick) {
+            const int before = st.sweep;
+            for (int i = 0; i < 500 && st.sweep == before; ++i) skeleton::feed_step(snap, backend, st, base, status, per_tick);
+            return st.sweep != before;
+        };
+        CHECK(run_sweep(1));
+        CHECK(st.sweep == 1 && st.queue_pos == 0);
+        CHECK(st.hot_chunks() == 1 && st.score[0] == 3);
         CHECK(snap.entities.size() == 1);
         {
             const auto &e = snap.entities[0];
@@ -140,29 +147,40 @@ int main() {
             CHECK(near(e.feet.x, expected(29).x) && near(e.feet.y, expected(29).y));
         }
         CHECK(skeleton::dbg_hits == 1);
+        // Sweep 1 visits the hot chunk plus cold_chunks_per_sweep cold chunks only.
+        CHECK(st.queue.size() == 1 + skeleton::cold_chunks_per_sweep);
 
         // --- sweep 2: a 2.2 m rig and a 46-bone prop are skipped; a duplicate copy is deduped;
-        // a second 96-bone 1.66 m rig at another position is published with the next id.
+        // a second 96-bone 1.66 m rig at another position (chunk 2, in the cold slice) is published.
         put_instance(*map, skeleton::actor_range_start + skeleton::chunk_bytes, 0x1000, 88, {-168.1f, -0.9f, -5.4f}, {0, 0, 0, 1}, 2.2f / 1.66f);
         put_instance(*map, skeleton::actor_range_start + skeleton::chunk_bytes, 0x4000, 46, {-150.0f, -20.0f, 3.0f}, {0, 0, 0, 1});
         put_instance(*map, skeleton::actor_range_start + skeleton::chunk_bytes, 0x7000, 81, wp, wq);
         put_instance(*map, skeleton::actor_range_start + 2 * skeleton::chunk_bytes, 0x3000, 96, {-151.8f, -27.0f, 4.5f}, {0, 0, 0, 1});
-        for (std::size_t i = 0; i < skeleton::actor_chunks; ++i) skeleton::feed_step(snap, backend, st, base, status, 1);
+        CHECK(run_sweep(1));
         CHECK(st.sweep == 2);
         if (snap.entities.size() != 2) std::cerr << "entities=" << snap.entities.size() << " " << status << "\n";
         CHECK(snap.entities.size() == 2);
         CHECK(snap.entities[0].id == 0x534B4500ULL && snap.entities[1].id == 0x534B4501ULL);
         CHECK(near(snap.entities[1].head.z, 4.5 + 1.66 * 2.0 / 96.0, 1e-3));
+        CHECK(st.hot_chunks() == 2 && st.score[1] == 0); // chunk 1 only had rejected/duplicate rigs
+
+        // --- a failed hot-chunk read is retried twice later in the same sweep, then skipped.
+        map->blocks.erase(kChunk0);
+        const auto fail_before = skeleton::dbg_reads_fail;
+        CHECK(run_sweep(1));
+        CHECK(skeleton::dbg_reads_fail >= fail_before + 3); // chunk 0 tried 3 times in the sweep
+        CHECK(st.score[0] == 2);                            // no hit this sweep: decays, still hot
+        CHECK(snap.entities.size() == 1 && near(snap.entities[0].head.z, 4.5 + 1.66 * 2.0 / 96.0, 1e-3));
 
         // --- camera failure: tick is not scanned and the last published entities stay in the snapshot.
         map->blocks.erase(0x400000);
-        const auto next_before = st.next_chunk;
-        const auto fail_before = skeleton::dbg_cam_fail;
+        const auto next_before = st.queue_pos;
+        const auto camfail_before = skeleton::dbg_cam_fail;
         skeleton::feed_step(snap, backend, st, base, status, 4);
-        CHECK(skeleton::dbg_cam_fail == fail_before + 1);
-        CHECK(st.next_chunk == next_before && snap.entities.size() == 2);
-        CHECK(status.find("cam=0") != std::string::npos && status.find("camfail=1") != std::string::npos);
-        std::cout << "PASS: skeleton instance parse (f32 world pos), quat world transform, 81->14 joints, sliced actor sweep, dedupe/rig filters, camera skip\n";
+        CHECK(skeleton::dbg_cam_fail == camfail_before + 1);
+        CHECK(st.queue_pos == next_before && snap.entities.size() == 1);
+        CHECK(status.find("cam=0") != std::string::npos && status.find("camfail=") != std::string::npos);
+        std::cout << "PASS: skeleton instance parse (f32 world pos), quat world transform, 81->14 joints, adaptive actor sweep, retry, dedupe/rig filters, camera skip\n";
         return 0;
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
