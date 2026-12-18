@@ -1409,6 +1409,20 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   instance position (z levels: -7.1..22.1, none 15.24) - those 13 look like
   spawn/actor markers; the real actors are the 62 skeleton-instance positions.
 
+### LIVE instance scan works (2026-12-17, camera None at check)
+- Ran the skeleton-instance scan live (pte writable pages, 77 s): 139 candidates
+  (vs 142 in snap9); instance positions differ from snap9 (actors moved):
+  e.g. pos@0x1BAD3FA9AA0 (-153.72,-38.40,-5.38) count=81, 0x1BAD3FB0A20
+  (-134.25,-5.12,-5.38) count=85, 0x1BAD3FB93B0 (-150.15,20.26,-0.20) count=81,
+  0x1BAD3FC86D0 (-158.48,-19.26,-7.12) count=88 ... plus copies at 0x1BAD46D...
+- Camera was None at the live check (not in loaded world/menu) -> live local
+  player ground-point match (cam XY, z-1.5 vs instance pos) not done yet.
+  The snap9 addresses (0x1BAD3F9D5F0 etc.) were reused live -> addresses move,
+  the instance scan is the stable lookup.
+- Live validation is BLOCKED until the user is back in the social space with a
+  valid camera; then: get_cam → ground point → match instance pos → compose
+  81 bones → project through view@proj → confirm on crosshair.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
