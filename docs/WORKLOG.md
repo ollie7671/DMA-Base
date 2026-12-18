@@ -646,3 +646,13 @@ No writes to the target, no input, no validated entity offsets yet.
   0x1BBEDAE5000 394, 0x7FF7623D7000 381, 0x1BAD1CA0000 134, pool region 83).
 - Notes repo for Astra updated: docs/04 + new docs/07, pushed 8b9f168.
 - FINDINGS 1.6c added.
+
+## 2026-12-18 - CORRECTION: +0x120 is a second key-stub RVA (not actor id)
+
+- Snap-emulator test (snap_emu.py): slot +0x120 (block+0x20) and +0x124
+  (block+0x24) both evaluate (err=0) to the same 64-bit key - 15/15 slots,
+  606/606 pool-84 records (99 keys), 7 regions sampled 25/25.
+- 0x7FF761921000 = flat list of key-stub RVAs (13 hits, no pairs).
+- Record shape: [16B enc float4][16B other][stub A][stub B]. The actor-id join
+  was key sharing. Notes repo 920d3cf (docs/08 + corrections in 02/04/05/07).
+- FINDINGS 1.6d added.
