@@ -178,6 +178,41 @@ inline void publish_skeleton_entity(baseline::Snapshot &snap, const std::array<b
     snap.entities.push_back(std::move(e));
 }
 
+// Scan the given address regions (e.g. writable pte ranges) for the skeleton
+// instance whose world position equals the camera ground point (cam XY, z-1.5);
+// compose 81 -> 14 joints and publish them as an entity with bones.
+inline bool scan_publish_skeleton(baseline::Snapshot &snap, baseline::Backend &backend,
+                                  const std::vector<std::pair<std::uint64_t, std::uint32_t>> &regions,
+                                  double gx, double gy, double gz) {
+    for (const auto &rg : regions) {
+        for (std::uint64_t off = 0; off < rg.second; off += 0x100000) {
+            const auto len = static_cast<std::uint32_t>(std::min<std::uint64_t>(0x100000, rg.second - off));
+            std::vector<baseline::Read> r;
+            r.emplace_back(rg.first + off, len);
+            try { backend.read_many(r, baseline::Phase::Diagnostics); } catch (...) { continue; }
+            if (!r[0].ok()) continue;
+            const auto *b = r[0].data.data();
+            for (std::uint32_t p = 0x40; p + 16 <= len; p += 4) {
+                float f[4];
+                std::memcpy(f, b + p, 16);
+                if (f[3] != 1.0f || std::abs(f[0] - gx) > 0.3 || std::abs(f[1] - gy) > 0.3 || std::abs(f[2] - gz) > 0.3)
+                    continue;
+                const auto inst = baseline::skeleton::parse_instance(b + p - 0x40, 0x50);
+                if (!inst) continue;
+                std::vector<baseline::Read> br;
+                br.emplace_back(inst->bone_array, static_cast<std::uint32_t>(inst->count * 32));
+                try { backend.read_many(br, baseline::Phase::Details); } catch (...) { continue; }
+                if (!br[0].ok()) continue;
+                const auto joints = baseline::skeleton::compose_14_joints(b + p - 0x40, 0x50, br[0].data.data(), br[0].data.size());
+                if (!joints) continue;
+                publish_skeleton_entity(snap, *joints);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 struct Runtime {
     baseline::Profile game_profile;
     bool demo = true, inspection_only = false, preview = false;
