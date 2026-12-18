@@ -2,7 +2,22 @@
 > facts, file map, what is still mock in the UI, and the open work list.
 > **Complete 2026-12-18 session report: `docs/FINDINGS-2026-12-18.md`.**
 
-## Latest checkpoint — 2026-12-18 component probe: nested parent objects, inner offset
+## Latest checkpoint — 2026-12-18 player-array record carries more encoded body points (torso/head/top)
+
+- Snap9 analysis of the 0x370 record: besides the encoded position at `+0x100` (key stub pair at
+  `+0x120`/`+0x124`) there are more 16-byte encoded float4 blocks at `+0x140` (torso, root z
+  ~+1.15), `+0x170` (head, ~+1.47..1.50; `+0x1E0` repeats it), `+0x1A0` (top, ~+1.50..1.53) and
+  `+0x220`/`+0x250`/`+0x280` (decode to (0,0,0,1) when unused). Every block at `+B` has two
+  copies of the key stub RVA at `+B+0x20` and `+B+0x24`; both stubs return the same key.
+- `player_array::read_slots` decodes torso/head/top for every occupied slot (keys cached per
+  RVA like the position key; a few extra Unicorn evals per new slot, then cached). `Slot` gains
+  torso/head/top + has_* flags.
+- `skeleton_feed` synthetic 14-joint mannequin (array-only players without bones yet) now uses
+  the decoded head point for the head joint and torso point for the chest/neck - live aim at the
+  real head/chest with zero extra reads of pose descriptors. Merged rigs keep real bones.
+- Tests: body-point block decode (torso/head, block+0x24 stub). CTest 18/18; exe copied.
+
+## Checkpoint — 2026-12-18 component probe: nested parent objects, inner offset
 
 - Answer to Astra's "Scenario A (stable descriptor, changing bone buffer) or B (descriptor moves
   too)": live data is **B with several simultaneous copies** - the same rig position is held by

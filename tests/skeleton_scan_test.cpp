@@ -496,7 +496,53 @@ int main() {
             CHECK(ps.players[0].local && near(ps.players[0].pos[0], -151.5, 1e-3));
             CHECK(!ps.players[1].local && ps.players[1].index == 5);
             CHECK(near(ps.players[1].pos[0], 10.0, 1e-4) && near(ps.players[1].pos[1], 20.0, 1e-4) && near(ps.players[1].pos[2], 30.0, 1e-4));
+            CHECK(!ps.players[1].has_head && !ps.players[1].has_torso); // no extra blocks in this slot
             (void)am;
+            // extra body-point blocks: +0x140 torso, +0x170 head (key stub RVA at block+0x24)
+            {
+                auto bd = std::make_unique<MapDriver>();
+                auto *bm = bd.get();
+                put_camera(*bm, base);
+                std::vector<std::uint8_t> arr2(player_array::stride * player_array::slots, 0);
+                auto sp2 = [&](std::uint32_t i) { return arr2.data() + std::size_t(i) * player_array::stride; };
+                const float lp2[4] = {-151.5f, -41.25f, 7.25f, 1.0f};
+                std::memcpy(sp2(3) + player_array::off_plain, lp2, 16);
+                const std::uint64_t k1 = 0x1122334455667788ULL, k2 = 0x0F1E2D3C4B5A6978ULL;
+                const std::uint32_t r1 = 0x20000, r2 = 0x24000, r3 = 0x28000;
+                std::uint64_t qq[2];
+                const float p5[4] = {10.f, 20.f, 30.f, 1.f};
+                std::memcpy(qq, p5, 16);
+                qq[0] ^= k1; qq[1] ^= k1;
+                std::memcpy(sp2(5) + player_array::off_enc, qq, 16);
+                std::memcpy(sp2(5) + player_array::off_key_rva, &r1, 4);
+                const float hp[4] = {10.1f, 20.2f, 31.5f, 1.f};
+                std::memcpy(qq, hp, 16);
+                qq[0] ^= k2; qq[1] ^= k2;
+                std::memcpy(sp2(5) + 0x170, qq, 16);
+                std::memcpy(sp2(5) + 0x170 + 0x24, &r2, 4);
+                const float tp[4] = {10.05f, 20.1f, 31.15f, 1.f};
+                std::memcpy(qq, tp, 16);
+                qq[0] ^= k2; qq[1] ^= k2;
+                std::memcpy(sp2(5) + 0x140, qq, 16);
+                std::memcpy(sp2(5) + 0x140 + 0x24, &r3, 4);
+                bm->blocks[list] = arr2;
+                auto put_at2 = [&](Address addr, const void *src, std::size_t n) {
+                    const Address page = addr & ~0xFFFULL;
+                    if (!bm->blocks.count(page)) bm->blocks[page] = std::vector<std::uint8_t>(0x1000, 0);
+                    std::memcpy(bm->blocks[page].data() + (addr - page), src, n);
+                };
+                const std::uint64_t lv2 = list;
+                put_at2(base + player_array::rva_player_list, &lv2, 8);
+                put_at2(base + player_array::rva_local_pos, lpos, 16);
+                player_array::State ps2;
+                ps2.keys[r1] = k1; ps2.keys[r2] = k2; ps2.keys[r3] = k2;
+                Backend ab2(std::move(bd));
+                player_array::read_slots(ab2, base, ps2);
+                CHECK(ps2.players.size() == 2);
+                CHECK(ps2.players[1].has_head && ps2.players[1].has_torso && !ps2.players[1].has_top);
+                CHECK(near(ps2.players[1].head[2], 31.5, 1e-3) && near(ps2.players[1].torso[2], 31.15, 1e-3));
+                CHECK(near(ps2.players[1].head[0], 10.1, 1e-3));
+            }
         }
         // --- Tiger / Destiny 2 style skeleton component layouts: inline component (root quat +0xB0,
         // root pos +0xC0, u32 count +0x140, bones inline at +0x180 stride 0x20) and the instance
