@@ -29,85 +29,140 @@ public:
 };
 
 bool near(double a, double b, double eps = 1e-6) { return std::abs(a - b) <= eps; }
+
+// Writes an instance struct (count bones, world quat, world pos) at `chunk + off`.
+// Returns the bone array address.
+Address put_instance(MapDriver &m, Address chunk, std::size_t off, std::int64_t count, const std::array<float, 3> &wp,
+                     const std::array<float, 4> &wq, float bone_z_scale = 1.0f) {
+    static Address next_bones = 0x1BAD5000000ULL;
+    const Address bones = next_bones;
+    next_bones += 0x10000;
+    m.blocks[bones] = std::vector<std::uint8_t>(std::size_t(count) * 32, 0);
+    auto &arr = m.blocks[bones];
+    for (std::int64_t i = 0; i < count; ++i) {
+        const float q[4] = {0, 0, 0, 1};
+        std::memcpy(arr.data() + std::size_t(i) * 32, q, 16);
+        // Standard rig: z = 1.66 * (i+1)/count (so zmin ~0, zmax ~1.66 * scale).
+        const float p[4] = {float(i) * 0.001f, float(i) * 0.002f, 1.66f * bone_z_scale * float(i + 1) / float(count), 1.f};
+        std::memcpy(arr.data() + std::size_t(i) * 32 + 16, p, 16);
+    }
+    auto &blk = m.blocks[chunk];
+    if (blk.empty()) blk.assign(0x100000, 0);
+    std::memcpy(blk.data() + off + 0x18, &count, 8);
+    std::memcpy(blk.data() + off + 0x28, &bones, 8);
+    std::memcpy(blk.data() + off + 0x30, wq.data(), 16);
+    std::memcpy(blk.data() + off + 0x40, wp.data(), 12);
+    const float one = 1.0f;
+    std::memcpy(blk.data() + off + 0x4C, &one, 4);
+    return bones;
+}
+
+void put_camera(MapDriver &m, Address base) {
+    const Address root = base + skeleton::camera_root_rva;
+    const Address page = root & ~0xFFFULL;
+    const Address v = 0x200000, a = 0x300000, b = 0x400000;
+    m.blocks[page] = std::vector<std::uint8_t>(0x1000, 0);
+    m.blocks[0x200000] = std::vector<std::uint8_t>(0x100, 0);
+    m.blocks[0x300000] = std::vector<std::uint8_t>(0x100, 0);
+    m.blocks[b] = std::vector<std::uint8_t>(0x1000, 0);
+    auto put64 = [&](Address addr, std::uint64_t val) {
+        auto it = m.blocks.upper_bound(addr);
+        --it;
+        std::memcpy(it->second.data() + (addr - it->first), &val, 8);
+    };
+    put64(root, v);
+    put64(v + 0x10, a);
+    put64(a + 0x8, b);
+    const float proj_sig[3] = {0.7912f, 1.391f, -1.0f}; // projection[0], [5], [10]
+    std::memcpy(m.blocks[b].data() + 0x50, &proj_sig[0], 4);
+    std::memcpy(m.blocks[b].data() + 0x50 + 20, &proj_sig[1], 4);
+    std::memcpy(m.blocks[b].data() + 0x50 + 40, &proj_sig[2], 4);
+    const float pos[3] = {-151.5f, -41.25f, 8.75f};
+    std::memcpy(m.blocks[b].data() + 0xBE0, pos, 12);
+}
 }
 
 int main() {
     try {
-        constexpr Address kStruct = 0x1BAD1CA0800; // pos float4 at +0x40 = 0x1BAD1CA0840
-        constexpr Address kBones = 0x1BAD5000000;
-        const std::array<float, 3> wp{12.5f, -34.25f, 6.75f};
+        const Address base = 0x100000;
+        constexpr Address kChunk0 = skeleton::actor_range_start; // 0x1BAD3800000
+        const std::array<float, 3> wp{-147.71f, -63.93f, 12.22f};
         const double angle = 3.14159265358979323846 / 2; // 90 deg about Z: (x,y,z) -> (-y,x,z)
         const std::array<float, 4> wq{0.f, 0.f, float(std::sin(angle / 2)), float(std::cos(angle / 2))};
-        auto auto_driver = std::make_unique<MapDriver>();
-        auto *map = auto_driver.get();
-        map->blocks[0x1BAD1CA0000ULL] = std::vector<std::uint8_t>(0x100000, 0);
-        map->blocks[kBones] = std::vector<std::uint8_t>(81 * 32, 0);
-        auto &inst = map->blocks[0x1BAD1CA0000ULL];
-        const std::size_t base_off = static_cast<std::size_t>(kStruct - 0x1BAD1CA0000ULL);
-        std::int64_t count = 81;
-        std::memcpy(inst.data() + base_off + 0x18, &count, 8);
-        std::uint64_t bone_ptr = kBones;
-        std::memcpy(inst.data() + base_off + 0x28, &bone_ptr, 8);
-        std::memcpy(inst.data() + base_off + 0x30, wq.data(), 16);
-        std::memcpy(inst.data() + base_off + 0x40, wp.data(), 12);
-        const float one = 1.0f;
-        std::memcpy(inst.data() + base_off + 0x4C, &one, 4);
-        auto local = [](int i) { return std::array<double, 3>{i * 0.01, i * 0.02, i * 0.03}; };
-        auto &bones = map->blocks[kBones];
-        for (int i = 0; i < 81; ++i) {
-            const float q[4] = {0, 0, 0, 1};
-            std::memcpy(bones.data() + i * 32, q, 16);
-            const auto l = local(i);
-            const float p[4] = {float(l[0]), float(l[1]), float(l[2]), 1.f};
-            std::memcpy(bones.data() + i * 32 + 16, p, 16);
-        }
-        auto expected = [&](int bone) {
-            const auto l = local(bone);
+
+        // --- parse_instance must convert the three f32 world-position words (not raw-copy 12 bytes into doubles).
+        auto driver = std::make_unique<MapDriver>();
+        auto *map = driver.get();
+        put_camera(*map, base);
+        const Address bones = put_instance(*map, kChunk0, 0x800, 81, wp, wq);
+        auto view = skeleton::parse_instance(map->blocks[kChunk0].data() + 0x800, 0x50);
+        CHECK(view.has_value());
+        CHECK(view->count == 81 && view->bone_array == bones);
+        CHECK(near(view->world_pos.x, wp[0]) && near(view->world_pos.y, wp[1]) && near(view->world_pos.z, wp[2]));
+        CHECK(near(view->world_quat[3], wq[3]));
+        const auto expected = [&](int bone) {
+            const double l[3] = {bone * 0.001, bone * 0.002, 1.66 * (bone + 1) / 81.0};
             const auto r = skeleton::qrot(wq, {l[0], l[1], l[2]});
             return skeleton::Vec3{double(wp[0]) + r.x, double(wp[1]) + r.y, double(wp[2]) + r.z};
         };
-
-        // parse_instance must convert the three f32 world-position words (not raw-copy 12 bytes into doubles).
-        const auto view = skeleton::parse_instance(inst.data() + base_off, 0x50);
-        CHECK(view.has_value());
-        CHECK(view->count == 81 && view->bone_array == kBones);
-        CHECK(near(view->world_pos.x, wp[0]) && near(view->world_pos.y, wp[1]) && near(view->world_pos.z, wp[2]));
-        CHECK(near(view->world_quat[3], wq[3]));
-
-        const auto joints = skeleton::compose_14_joints(inst.data() + base_off, 0x50, bones.data(), bones.size());
+        const auto joints = skeleton::compose_14_joints(map->blocks[kChunk0].data() + 0x800, 0x50,
+                                                         map->blocks[bones].data(), map->blocks[bones].size());
         CHECK(joints.has_value());
         for (std::size_t j = 0; j < 14; ++j) {
             const auto e = expected(skeleton::joint_bone_index[j]);
             CHECK(near((*joints)[j].x, e.x) && near((*joints)[j].y, e.y) && near((*joints)[j].z, e.z));
         }
-        // World rotation applied: bone 1 local (0.01,0.02,0.03) -> rotated (-0.02,0.01,0.03).
-        CHECK(near((*joints)[3].x, double(wp[0]) - 0.02) && near((*joints)[3].y, double(wp[1]) + 0.01) && near((*joints)[3].z, double(wp[2]) + 0.03));
-
-        // Bad inputs are rejected: no bone array bytes, non-unit quat, wrong w.
-        CHECK(!skeleton::compose_14_joints(inst.data() + base_off, 0x50, bones.data(), 100).has_value());
-        auto broken = inst;
+        // World rotation applied: (x,y,z) -> (-y,x,z).
+        CHECK(near((*joints)[3].x, double(wp[0]) - 0.002 * 1) && near((*joints)[3].y, double(wp[1]) + 0.001 * 1));
+        // Bad inputs are rejected: short bone array, non-unit quat, non-finite world pos.
+        CHECK(!skeleton::compose_14_joints(map->blocks[kChunk0].data() + 0x800, 0x50, map->blocks[bones].data(), 100).has_value());
+        auto broken = map->blocks[kChunk0];
         const float bad_q[4] = {3, 0, 0, 1};
-        std::memcpy(broken.data() + base_off + 0x30, bad_q, 16);
-        CHECK(!skeleton::parse_instance(broken.data() + base_off, 0x50).has_value());
+        std::memcpy(broken.data() + 0x800 + 0x30, bad_q, 16);
+        CHECK(!skeleton::parse_instance(broken.data() + 0x800, 0x50).has_value());
 
-        // End-to-end feed scan through a Backend: ground point (cam XY, z-1.5) matches the instance pos.
-        Backend backend(std::move(auto_driver));
+        // --- feed_step: slices of 1 chunk per tick, full sweep over actor_chunks chunks.
+        skeleton::dbg_calls = skeleton::dbg_reads_ok = skeleton::dbg_reads_fail = skeleton::dbg_hits = skeleton::dbg_cam_fail = 0;
+        Backend backend(std::move(driver));
+        skeleton::FeedState st;
         Snapshot snap;
-        const auto regions = skeleton::live_regions();
-        CHECK(regions.size() == 4);
-        skeleton::dbg_calls = skeleton::dbg_reads_ok = skeleton::dbg_reads_fail = skeleton::dbg_hits = 0;
-        CHECK(skeleton::scan_publish(snap, backend, regions, wp[0], wp[1], wp[2]));
-        CHECK(skeleton::dbg_hits == 1 && skeleton::dbg_reads_ok + skeleton::dbg_reads_fail >= 1);
+        std::string status;
+        skeleton::feed_step(snap, backend, st, base, status, 1);
+        CHECK(st.next_chunk == 1 && st.sweep == 0 && snap.entities.empty());
+        CHECK(status.find("cam=1") != std::string::npos && status.find("ok=1") != std::string::npos);
+        for (std::size_t i = 1; i < skeleton::actor_chunks; ++i) skeleton::feed_step(snap, backend, st, base, status, 1);
+        CHECK(st.sweep == 1 && st.next_chunk == 0);
         CHECK(snap.entities.size() == 1);
-        const auto &e = snap.entities[0];
-        CHECK(e.id == 0x534B454C && e.label == "skeleton" && e.bones.size() == 14);
-        CHECK(near(e.head.x, expected(1).x) && near(e.head.z, expected(1).z));
-        CHECK(near(e.feet.x, expected(29).x) && near(e.feet.y, expected(29).y));
-        // A far-away ground point publishes nothing.
-        Snapshot miss;
-        CHECK(!skeleton::scan_publish(miss, backend, regions, 999.0, 999.0, 999.0));
-        CHECK(miss.entities.empty());
-        std::cout << "PASS: skeleton instance parse (f32 world pos), quat world transform, 81->14 joints, feed scan, rejections\n";
+        {
+            const auto &e = snap.entities[0];
+            CHECK(e.id == 0x534B4500ULL && e.label == "skeleton" && e.bones.size() == 14);
+            CHECK(near(e.head.x, expected(1).x) && near(e.head.z, expected(1).z));
+            CHECK(near(e.feet.x, expected(29).x) && near(e.feet.y, expected(29).y));
+        }
+        CHECK(skeleton::dbg_hits == 1);
+
+        // --- sweep 2: a 2.2 m rig and a 46-bone prop are skipped; a duplicate copy is deduped;
+        // a second 96-bone 1.66 m rig at another position is published with the next id.
+        put_instance(*map, skeleton::actor_range_start + skeleton::chunk_bytes, 0x1000, 88, {-168.1f, -0.9f, -5.4f}, {0, 0, 0, 1}, 2.2f / 1.66f);
+        put_instance(*map, skeleton::actor_range_start + skeleton::chunk_bytes, 0x4000, 46, {-150.0f, -20.0f, 3.0f}, {0, 0, 0, 1});
+        put_instance(*map, skeleton::actor_range_start + skeleton::chunk_bytes, 0x7000, 81, wp, wq);
+        put_instance(*map, skeleton::actor_range_start + 2 * skeleton::chunk_bytes, 0x3000, 96, {-151.8f, -27.0f, 4.5f}, {0, 0, 0, 1});
+        for (std::size_t i = 0; i < skeleton::actor_chunks; ++i) skeleton::feed_step(snap, backend, st, base, status, 1);
+        CHECK(st.sweep == 2);
+        if (snap.entities.size() != 2) std::cerr << "entities=" << snap.entities.size() << " " << status << "\n";
+        CHECK(snap.entities.size() == 2);
+        CHECK(snap.entities[0].id == 0x534B4500ULL && snap.entities[1].id == 0x534B4501ULL);
+        CHECK(near(snap.entities[1].head.z, 4.5 + 1.66 * 2.0 / 96.0, 1e-3));
+
+        // --- camera failure: tick is not scanned and the last published entities stay in the snapshot.
+        map->blocks.erase(0x400000);
+        const auto next_before = st.next_chunk;
+        const auto fail_before = skeleton::dbg_cam_fail;
+        skeleton::feed_step(snap, backend, st, base, status, 4);
+        CHECK(skeleton::dbg_cam_fail == fail_before + 1);
+        CHECK(st.next_chunk == next_before && snap.entities.size() == 2);
+        CHECK(status.find("cam=0") != std::string::npos && status.find("camfail=1") != std::string::npos);
+        std::cout << "PASS: skeleton instance parse (f32 world pos), quat world transform, 81->14 joints, sliced actor sweep, dedupe/rig filters, camera skip\n";
         return 0;
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';

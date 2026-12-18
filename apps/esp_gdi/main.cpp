@@ -132,9 +132,9 @@ int main(int argc,char** argv) {
                     if(fixture) baseline::seed_demo(*fixture,std::chrono::duration<double>(tick-start).count());
                     auto snapshot=adapter->sample(backend,base);
                     if(!demo) {
-                        // Same read-only skeleton feed as GojiWare: camera ground point -> 81->14 joints.
-                        static auto regions=baseline::skeleton::live_regions();
-                        baseline::skeleton::feed(snapshot,backend,regions,base,snapshot.status);
+                        // Same read-only skeleton feed as GojiWare: actor heap sweep -> 14-joint skeletons.
+                        static baseline::skeleton::FeedState skel_state;
+                        baseline::skeleton::feed_step(snapshot,backend,skel_state,base,snapshot.status);
                         snapshot.captured=std::chrono::steady_clock::now();
                     }
                     if(demo) snapshot.status="DEMO - synthetic entities | "+snapshot.status;

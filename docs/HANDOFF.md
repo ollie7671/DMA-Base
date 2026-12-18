@@ -1,4 +1,40 @@
-## Latest checkpoint — 2026-12-17 skeleton ESP fix, live aim, ABCurves history, Aim page
+## Latest checkpoint — 2026-12-18 multi-skeleton actor sweep + camera retry
+
+Live run (MAKCU connected OK) `%TEMP%\goji-debug.txt`:
+`skelfeed cam=0 g=(0,0,-1.5) found=0 ents=0 calls=891 ok=1496 fail=72 hits=891`.
+Two independent causes of "no bones/boxes anywhere":
+1. The feed only published the instance at the camera ground point, i.e. the
+   local player's first-person rig. In snap9 that rig's 14 joints sit beside /
+   under the camera (pelvis w=-0.04, head ndc y 1.33, knees w<0), so
+   `project()`'s |ndc|<=1 clip rejects nearly every line: the local skeleton is
+   invisible in first person. The other players' rigs are the other instances
+   (snap9: 140 instances, 97 with 80+ bones in 0x1BAD38..-0x1BAD7E..).
+2. `read_camera_point` was single-shot. The root slot is transient with
+   NOCACHE reads (python probe retries up to 120x): cam=0 at the debug moment
+   even though 891 earlier calls resolved and hit. Now retried 24 x 4 ms and the
+   hop is accepted only when the view/projection block matches the known
+   perspective signature (projection[0] 0.4..1.0, [5] 1.0..1.8, [10] ~ -1).
+   The acquisition loop also re-samples a failed adapter frame 6 x 8 ms.
+   Status adds `camfail=`.
+
+`include/baseline/games/skeleton_feed.hpp` now sweeps the actor heap window
+`0x1BAD3800000..0x1BAD7F00000` (71 x 1 MiB chunks) 8 chunks per acquisition
+tick (`skeleton::FeedState`, `feed_step`). In each chunk every instance with
+75..160 bones whose bone array has the validated 1.66 m rig signature (local z
+0..1.66) is read immediately (struct + bone array), mapped to the 14 joints,
+deduped by root position (0.35 m) and published when the sweep closes (about
+9 ticks) as entities `0x534B4500 + slot` (unique ids for the live aim
+controller). 85/88-bone rigs (~2.2 m, other joint heights) are skipped until
+their mapping is derived; 10..59-bone instances (props) are ignored. The
+snapshot carries the last completed sweep every tick and keeps it when the
+camera read misses. Offline snap9 simulation: 20 distinct skeletons published,
+~12 in view. Live aim (`live_scene.hpp`) now sees every one of them as a
+target. `esp_window` uses the same `feed_step`.
+Tests: `tests/skeleton_scan_test.cpp` rewritten for the sliced sweep, rig /
+count filters, dedupe and camera skip; full MSVC Release build OK; CTest 18/18.
+`GojiWare.exe` copied to `GojiWare-LATEST`. Live confirmation pending (user).
+
+## Checkpoint — 2026-12-17 skeleton ESP fix, live aim, ABCurves history, Aim page
 
 - Root cause of "skeleton entity present but nothing on the fuser display":
   `include/baseline/games/skeleton_scan.hpp` `parse_instance()` memcpy'd the

@@ -119,13 +119,18 @@ public:
                         if (fixture) seed_demo(*fixture, std::chrono::duration<double>(tick - start).count());
                         Snapshot snapshot;
                         if (adapter) { snapshot = adapter->sample(backend, base);
+                        // The camera root slot is transient with fresh reads; a failed sample (world_ready false)
+                        // is usually a single zero root read, so retry briefly before publishing an empty frame.
+                        for (int attempt = 0; attempt < 6 && running_ && !snapshot.world_ready; ++attempt) {
+                            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+                            snapshot = adapter->sample(backend, base);
+                        }
                         if (adapter) {
-                            // Skeleton feed: read the live camera position (root 0x36AE5358 -> +0x10 -> +0x8, pos +0xBE0),
-                            // then scan writable memory for the skeleton instance at (cam XY, z-1.5) and publish the
-                            // composed 81->14 joints into snapshot.entities.
-                            static std::vector<std::pair<std::uint64_t, std::uint32_t>> skel_regions;
-                            if (skel_regions.empty()) skel_regions = baseline::skeleton::live_regions();
-                            baseline::skeleton::feed(snapshot, backend, skel_regions, base, snapshot.status);
+                            // Skeleton feed: verify the camera chain (root 0x36AE5358 -> +0x10 -> +0x8, pos +0xBE0),
+                            // sweep the actor heap window a slice per tick and publish every humanoid skeleton
+                            // (81..103-bone rigs -> 14 joints) found in the last completed sweep into snapshot.entities.
+                            static baseline::skeleton::FeedState skel_state;
+                            baseline::skeleton::feed_step(snapshot, backend, skel_state, base, snapshot.status);
                             // The scan can take longer than the stale window; the frame is fresh as of publish.
                             snapshot.captured = Clock::now();
                             {

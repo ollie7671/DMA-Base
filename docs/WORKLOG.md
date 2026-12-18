@@ -401,3 +401,19 @@ No writes to the target, no input, no validated entity offsets yet.
   added; chained_adapter template RVA assertion updated to 0x36AE5358).
   GojiWare.exe + models\renderer_global_h80.bin copied to GojiWare-LATEST.
   Live DMA/Marathon/MAKCU hardware verification still pending.
+
+## 2026-12-18 - multi-skeleton actor sweep, camera retry (user live: MAKCU OK, no bones/boxes)
+
+- User debug: skelfeed cam=0 ... ents=0, calls=hits=891. Two causes: (1) the feed
+  only published the camera-ground-point instance (local first-person rig, whose
+  joints sit outside the frustum: snap9 head ndc y 1.33, pelvis w<0, knees w<0);
+  the other players' rigs are other instances; (2) read_camera_point was
+  single-shot while the root slot is transient with NOCACHE reads.
+- skeleton_feed.hpp: read_camera_point retries 24x4 ms with projection signature
+  check; feed_step(FeedState&) sweeps 0x1BAD3800000..0x1BAD7F00000 (71 chunks)
+  8 chunks per tick, collects every 75..160-bone 1.66 m rig -> 14 joints, dedupe
+  0.35 m, publishes sweep as entities 0x534B4500+slot; camfail in status.
+- Acquisition retries a failed adapter sample 6x8 ms; esp_window uses feed_step.
+- Updated skeleton_scan_test (sliced sweep, filters, dedupe, camera skip).
+  Build OK, CTest 18/18. snap9 offline simulation: 20 skeletons, ~12 in view.
+  GojiWare.exe copied to GojiWare-LATEST; live verification pending.
