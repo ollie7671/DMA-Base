@@ -165,6 +165,19 @@ inline std::string key_name(int key) {
     return "Pause";
 }
 
+inline void publish_skeleton_entity(baseline::Snapshot &snap, const std::array<baseline::skeleton::Vec3, 14> &j) {
+    baseline::Entity e;
+    e.id = 0x534B454C;
+    e.label = "skeleton";
+    e.health = 100;
+    e.bones.reserve(14);
+    for (std::size_t i = 0; i < 14; ++i)
+        e.bones.push_back(baseline::Vec3{j[i].x, j[i].y, j[i].z});
+    e.feet = e.bones[11];
+    e.head = e.bones[3];
+    snap.entities.push_back(std::move(e));
+}
+
 struct Runtime {
     baseline::Profile game_profile;
     bool demo = true, inspection_only = false, preview = false;
