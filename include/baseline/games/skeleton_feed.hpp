@@ -991,9 +991,22 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             if (i < st.comp_ok.size() && st.comp_ok[i])
                 snap.entities.push_back(make_entity(st.comp_joints[i], root, id, st.comp_height[i], EntityKind::Player,
                                                     st.comp_count[i]));
-            else
-                snap.entities.push_back(make_entity(synthetic_joints(root, rig_height), root, id, rig_height,
-                                                    EntityKind::Player, 0));
+            else {
+                // No skeleton bones yet: synthetic mannequin, but the decoded body points from the
+                // player-array record (torso ~+1.15 m, head ~+1.5 m) replace the guessed joints
+                // so live aim targets the real head/chest even without a rig read.
+                auto joints = synthetic_joints(root, rig_height);
+                if (p.has_head) {
+                    joints[3] = Vec3{p.head[0], p.head[1], p.head[2]};
+                    if (p.has_torso) {
+                        joints[1] = Vec3{p.torso[0], p.torso[1], p.torso[2]};
+                        joints[2] = Vec3{p.torso[0] + (p.head[0] - p.torso[0]) * 0.8,
+                                         p.torso[1] + (p.head[1] - p.torso[1]) * 0.8,
+                                         p.torso[2] + (p.head[2] - p.torso[2]) * 0.8};
+                    }
+                }
+                snap.entities.push_back(make_entity(joints, root, id, rig_height, EntityKind::Player, 0));
+            }
         }
     status = feed_status(st, st.cam_ok);
 }

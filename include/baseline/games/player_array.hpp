@@ -41,6 +41,12 @@ struct Slot {
     bool local = false;
     std::uint32_t team = 0;
     float pos[3]{};
+    // Body points decoded from the other encrypted float4 blocks of the 16-byte-block + key-stub
+    // pattern (block at +B, key stub RVA at +B+0x24): torso (~root+1.15), head (~root+1.5),
+    // top (~root+1.53). Observed in snap9: +0x140 torso, +0x170 head, +0x1A0 top (+0x1E0 repeats
+    // head); +0x220/+0x250/+0x280 decode to (0,0,0,1) when unused.
+    float torso[3]{}, head[3]{}, top[3]{};
+    bool has_torso = false, has_head = false, has_top = false;
 };
 
 inline bool plausible(const float v[3]) {
@@ -284,6 +290,30 @@ inline void read_slots(Backend &backend, Address module_base, State &st) {
     }
     const std::uint8_t *b = blob.data.data();
     st.raw.assign(b, b + stride * slots);
+    // Decode the extra body-point blocks (torso/head/top) of a slot: block at +boff, key stub RVA
+    // at +boff+0x24, 16-byte XOR with the key; origin blocks decode to (0,0,0,1) and are ignored.
+    auto decode_point = [&](const std::uint8_t *slot, std::uint32_t boff, float out[3]) -> bool {
+        if (boff + 0x28 > stride) return false;
+        std::uint32_t rva = 0;
+        std::memcpy(&rva, slot + boff + 0x24, 4);
+        if (rva < 0x1000u || rva >= max_key_rva) return false;
+        std::uint64_t key = 0;
+        auto it = st.keys.find(rva);
+        if (it != st.keys.end()) {
+            key = it->second;
+        } else {
+            key = st.eval.evaluate(backend, module_base, module_base + rva);
+            ++st.evals;
+            st.keys[rva] = key;
+        }
+        if (!key) return false;
+        float v[3];
+        if (!decrypt(slot + boff, key, v)) return false;
+        out[0] = v[0];
+        out[1] = v[1];
+        out[2] = v[2];
+        return true;
+    };
     for (std::uint32_t i = 0; i < slots; ++i) {
         const std::uint8_t *slot = b + static_cast<std::size_t>(i) * stride;
         float plain[4];
@@ -297,6 +327,9 @@ inline void read_slots(Backend &backend, Address module_base, State &st) {
             s.local = true;
             s.team = team;
             std::memcpy(s.pos, plain, 12);
+            s.has_torso = decode_point(slot, 0x140, s.torso);
+            s.has_head = decode_point(slot, 0x170, s.head);
+            s.has_top = decode_point(slot, 0x1A0, s.top);
             st.players.push_back(s);
             continue;
         }
@@ -334,6 +367,9 @@ inline void read_slots(Backend &backend, Address module_base, State &st) {
         s.index = static_cast<int>(i);
         s.team = team;
         std::memcpy(s.pos, pos, 12);
+        s.has_torso = decode_point(slot, 0x140, s.torso);
+        s.has_head = decode_point(slot, 0x170, s.head);
+        s.has_top = decode_point(slot, 0x1A0, s.top);
         st.players.push_back(s);
     }
 }

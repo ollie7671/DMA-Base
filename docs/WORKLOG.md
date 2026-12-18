@@ -615,3 +615,11 @@ No writes to the target, no input, no validated entity offsets yet.
   count (81->76, 85->105, 88->117, 96->104, 103->104); 81-rigs have a second
   descriptor at +0x80 (model-space root) and bones at +0xD0; others bones at +0x80.
   No shared identity marker in header - per-copy pointers differ. FINDINGS updated.
+
+## 2026-12-18 - player-array record: extra encoded body points (torso/head/top)
+
+- Snap9: 0x370 record has more encoded float4 blocks at +0x140 (torso ~+1.15), +0x170 (head
+  ~+1.47-1.50, +0x1E0 repeats), +0x1A0 (top ~+1.50-1.53); key stub pairs at block+0x20/+0x24.
+- read_slots decodes them per slot (cached keys); synthetic mannequin uses decoded head/torso so
+  aim targets real head/chest before any pose descriptor read. Test updated. CTest 18/18.
+  Exe copied; docs FINDINGS/HANDOFF updated.
