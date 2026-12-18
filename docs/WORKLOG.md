@@ -656,3 +656,18 @@ No writes to the target, no input, no validated entity offsets yet.
 - Record shape: [16B enc float4][16B other][stub A][stub B]. The actor-id join
   was key sharing. Notes repo 920d3cf (docs/08 + corrections in 02/04/05/07).
 - FINDINGS 1.6d added.
+
+## 2026-12-18 - live checks in a loaded social space (PID 21520)
+
+- live decode: 13/13 occupied slots had +0x120 and +0x124 evaluate to the same key
+  (snap-based emulator); local slot 18 decoded to localpos exactly (dist 0.000) -> key-stub correction confirmed live.
+- live probe_components replica (skelptr=/hpc=): hpc=None, 32 ptr-ish candidates (all
+  encoded qwords), 0 skeleton layout hits -> array fast path has no pointer to a skeleton component.
+- live pool 84: descriptor identical (base 0x1BAF22F0300, stride 0xB50, id 0x2400014A);
+  bulk reads flaky, several pages unreadable live (VAD lookup incomplete).
+- slot dwords resolving as pool handles: chance level (640/2860, 85 with FEEF headers spread across many
+  descriptors) -> no handle link from slot fields.
+- slot records: every [A][B] pair inside a slot (0x120, 0x160, 0x190, 0x1C0, 0x200, 0x240, 0x270, 0x2A0)
+  returns the same key A==B -> slot is a list of independently keyed encoded records.
+- D2-style inline skeleton (count +0x140 / quat +0xB0 / bones +0x180) at any offset in pool-84 entries:
+  none (0 of 400).
