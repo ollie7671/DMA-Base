@@ -291,6 +291,7 @@ public:
         }
         return pressed;
     }
+    const std::array<bool, 256> &down() const { return down_; }
 };
 
 std::string narrow(const wchar_t *s) {
@@ -489,8 +490,10 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
         ui.window_focused = runtime.window_focused;
 
         auto &prof = state.cfg();
+        std::array<bool, 256> pressed{};
         if (!capture) {
-            const auto pressed = keys.poll(runtime.window_focused && !io.WantTextInput);
+            pressed = keys.poll(runtime.window_focused && !io.WantTextInput);
+            runtime.poll_key_capture(pressed); // custom key bind: capture the next real key press as a VK code
             if (prof.settings.menu_key >= 0 && prof.settings.menu_key < 256 && pressed[prof.settings.menu_key]) {
                 runtime.menu_visible = !runtime.menu_visible;
                 if (!runtime.menu_visible) state.expanded = false;
@@ -503,6 +506,8 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
         } else {
             keys.poll(false);
         }
+        // Activation state for the aim controller comes from the same polled key arrays.
+        const auto key_down = keys.down();
 
         if (!placement_done || runtime.place_monitor || state.profile != last_profile ||
             prof.settings.fullscreen != surface.fullscreen) {
@@ -553,14 +558,15 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
         io.DeltaTime = static_cast<float>(frame_ms / 1000.0);
         ImGui::NewFrame();
         // Aim runs every frame (not only on the lab page) so the live aimbot and the fuser overlay keep ticking.
-        runtime.tick_aim(frame_ms, state.profile, runtime.window_focused, !io.WantTextInput);
+        runtime.tick_aim(frame_ms, state.profile, runtime.window_focused, !io.WantTextInput, key_down, pressed);
 
         auto *bg = ImGui::GetBackgroundDrawList();
         const auto &settings = state.cfg().settings;
         if (surface.fullscreen || !runtime.menu_visible)
             bg->AddRectFilled({0, 0}, io.DisplaySize, IM_COL32(0, 0, 0, 255));
         if (runtime.show_entities && runtime.snapshot)
-            goji_app::draw_entities(bg, runtime.snapshot.get(), settings, true, {0, 0}, io.DisplaySize, 1.f);
+            goji_app::draw_entities(bg, runtime.snapshot.get(), settings, &state.cfg().visuals, true, {0, 0},
+                                    io.DisplaySize, 1.f);
         if (!runtime.menu_visible && !capture)
             bg->AddText(ImGui::GetFont(), 15.f * ui.scale, {16.f * ui.scale, 14.f * ui.scale},
                         IM_COL32(255, 255, 255, 210),

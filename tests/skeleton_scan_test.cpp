@@ -274,7 +274,8 @@ int main() {
         CHECK(snap.entities.size() == 2);
         {
             const auto &e = snap.entities[0];
-            CHECK(e.id == 0x534B4500ULL && e.label == "skeleton" && e.bones.size() == 14);
+            CHECK(e.id == 0x534B4500ULL && e.label == "player" && e.kind == EntityKind::Player && e.rig_bones == 81 &&
+                  e.bones.size() == 14);
             // head/feet are the rig root and root + 1.66 m (stable box anchor), bones carry the joints.
             CHECK(near(e.head.x, wp[0]) && near(e.head.y, wp[1]) && near(e.head.z, double(wp[2]) + 1.66));
             CHECK(near(e.feet.x, wp[0]) && near(e.feet.y, wp[1]) && near(e.feet.z, wp[2]));
@@ -282,6 +283,9 @@ int main() {
             CHECK(near(e.bones[3].x, j3.x) && near(e.bones[3].z, j3.z));
             const auto &e88 = snap.entities[1];
             CHECK(e88.id == 0x534B4501ULL && e88.bones.size() == 14);
+            // Category evidence: the 81-bone rig is a Player, the 88/96-bone kinds are AI.
+            CHECK(e88.kind == EntityKind::AI && e88.label == "ai" && e88.rig_bones == 88);
+            CHECK(status.find("players=1 ai=1") != std::string::npos);
             CHECK(near(e88.feet.x, wp88[0]) && near(e88.head.z, double(wp88[2]) + 1.66));
             CHECK(near(e88.bones[3].z, double(wp88[2]) + 1.66));     // head joint bone 1
             CHECK(near(e88.bones[9].z, double(wp88[2]) + 1.10));     // right hand joint bone 74 (base table)
@@ -300,6 +304,7 @@ int main() {
         CHECK(near(snap.entities[2].head.z, 4.5 + 1.66, 1e-3));
         CHECK(near(snap.entities[2].bones[11].z, 4.5 + 0.03, 1e-3)); // 96-bone left foot = bone 33
         CHECK(near(snap.entities[2].bones[9].z, 4.5 + 1.10, 1e-3));  // 96-bone right hand = bone 78
+        CHECK(snap.entities[2].kind == EntityKind::AI && snap.entities[2].rig_bones == 96 && snap.entities[2].label == "ai");
         CHECK(st.hot_chunks() == 3 && st.score[1] == 3 && st.hot_end == 3);
 
         // --- a failed hot-chunk read (chunk 2 erased): retried twice later in the same cycle, the
@@ -397,11 +402,13 @@ int main() {
             if (bsnap.entities.size() != 2) std::cerr << "big entities=" << bsnap.entities.size() << " " << bstatus << "\n";
             CHECK(bsnap.entities.size() == 2);
             const auto &e85 = bsnap.entities[0];
+            CHECK(e85.kind == EntityKind::AI && e85.rig_bones == 85);
             CHECK(near(e85.head.z, double(wp85[2]) + 2.27) && near(e85.feet.z, wp85[2]));
             CHECK(near(e85.bones[11].z, double(wp85[2]) + 0.03)); // left foot joint = bone 31 (base 29 + 2)
             CHECK(near(e85.bones[9].z, double(wp85[2]) + 1.00));  // right hand joint = bone 76 (base 74 + 2)
             CHECK(near(e85.bones[3].z, double(wp85[2]) + 1.56));  // head joint = bone 1
             const auto &e88 = bsnap.entities[1];
+            CHECK(e88.kind == EntityKind::AI && e88.rig_bones == 88);
             CHECK(near(e88.head.z, double(wp88b[2]) + 2.27));
             CHECK(near(e88.bones[9].z, double(wp88b[2]) + 1.00));  // right hand joint = bone 74 (base table)
             CHECK(near(e88.bones[11].z, double(wp88b[2]) + 0.03)); // left foot joint = bone 29 (base table)

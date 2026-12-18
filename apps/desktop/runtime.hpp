@@ -215,13 +215,7 @@ public:
     }
 };
 
-inline std::string key_name(int key) {
-    if (key >= VK_F1 && key <= VK_F12) return "F" + std::to_string(key - VK_F1 + 1);
-    if (key == VK_INSERT) return "Insert";
-    if (key == VK_HOME) return "Home";
-    if (key == VK_END) return "End";
-    return "Pause";
-}
+inline std::string key_name(int key) { return baseline::aim::vk_name(key); }
 
 struct Runtime {
     baseline::Profile game_profile;
@@ -284,22 +278,32 @@ struct Runtime {
         return list;
     }
     bool makcu_connect(const std::string &port) {
+        abc_makcu_tried = true;
         try {
             const bool ok = abc_makcu.connect(port);
             if (ok) {
-                abc_makcu_tried = true;
                 abc_use_makcu = true;
                 makcu_status = "connected " + abc_makcu.port();
             } else {
+                abc_use_makcu = false;
                 makcu_status = "error: " + (abc_makcu.error().empty() ? std::string("no MAKCU port found - enter COM port") : abc_makcu.error());
             }
             return ok;
         } catch (const std::exception &e) {
+            abc_use_makcu = false;
             makcu_status = e.what();
             return false;
         }
     }
-    void makcu_disconnect() { abc_makcu.disconnect(); abc_use_makcu = false; makcu_status = "disconnected"; }
+    void makcu_disconnect() { abc_makcu.disconnect(); abc_use_makcu = false; abc_makcu_tried = false; makcu_status = "disconnected"; }
+    // Try once (auto-detect or the manual COM port) to bring the MAKCU output online; the UI
+    // connect button / disconnect resets the one-shot so it can be retried at any time.
+    void makcu_auto_connect() {
+        if (abc_makcu.connected()) { abc_use_makcu = true; return; }
+        if (abc_makcu_tried) return;
+        makcu_connect(makcu_port);
+    }
+    unsigned long long makcu_moves = 0, makcu_move_fail = 0;
     void makcu_test_move() {
         if (!abc_makcu.connected()) {
             makcu_status = "not connected";
@@ -321,6 +325,38 @@ struct Runtime {
     std::uint64_t abc_hist_total = 0, abc_hist_prepared = 0, abc_sent = 0;
     bool aim_latched = false, ads = false;
     float relay_x = 0, relay_y = 0;
+
+    // Custom key capture: the next real key press (polled from GetAsyncKeyState by the UI loop)
+    // is stored as a Windows VK code into *target. Settings hotkeys must differ from c1/c2.
+    struct KeyCapture {
+        int *target = nullptr;
+        const int *c1 = nullptr, *c2 = nullptr;
+        bool lab = false;
+    } key_capture;
+    void begin_key_capture(int &key, bool lab_aim, const int *conflict1 = nullptr, const int *conflict2 = nullptr) {
+        key_capture = {&key, conflict1, conflict2, lab_aim};
+    }
+    bool capturing() const { return key_capture.target != nullptr; }
+    void poll_key_capture(const std::array<bool, 256> &pressed) {
+        if (!key_capture.target) return;
+        int vk = 0;
+        for (int k = 1; k < 255; ++k) {
+            if (!pressed[k]) continue;
+            if (k == 0x10 || k == 0x11 || k == 0x12) continue; // generic modifiers: prefer the left/right VK below
+            vk = k;
+            break;
+        }
+        if (!vk) return;
+        if (vk == 0x1B) { key_capture = {}; return; } // Esc cancels
+        int *t = key_capture.target;
+        if (!key_capture.lab && !baseline::ui::valid_key(vk)) return;
+        if (vk == *t) { key_capture = {}; return; }
+        if (key_capture.c1 && vk == *key_capture.c1) { notice = std::string("Key ") + key_name(vk) + " is already used by another action"; return; }
+        if (key_capture.c2 && vk == *key_capture.c2) { notice = std::string("Key ") + key_name(vk) + " is already used by another action"; return; }
+        *t = vk;
+        notice = std::string("Bound ") + key_name(vk);
+        key_capture = {};
+    }
 
     Runtime(std::filesystem::path config_root, baseline::Profile profile, bool demo_mode,
             bool inspect_mode, bool preview_mode, std::string runtime_folder)
@@ -347,19 +383,6 @@ struct Runtime {
         if (i < 0 || i > 2) return;
         profiles[i] = UiProfile{};
         auto& p = profiles[i];
-        // Supplied GojiWare-UI defaults: lightweight indicators, real configs.
-        for (auto* a : {&p.visuals.players, &p.visuals.ai}) {
-            a->shell_icons = false;
-            a->shell_names = false;
-            a->backpack = false;
-            a->shield = false;
-            a->skeleton = false;
-            a->box_thickness = 1.5f;
-            a->skeleton_thickness = 1.5f;
-            a->label_size = 14.f;
-        }
-        p.visuals.ai.corner = false;
-        p.visuals.ai.shield = true;
         p.settings.box_thickness = 1.5f;
         p.settings.filled = true;
         p.settings.corner_boxes = true;
@@ -368,6 +391,28 @@ struct Runtime {
         p.settings.skeletons = true; // draw the 14-joint skeleton feed on the fuser display
         p.settings.stale_ms = 1500;  // tolerate an occasional slow DMA read without hiding the ESP
         p.settings.font_px = 14.f;
+        // Visuals > Players / AI start in sync with the Snapshot tab: both categories are drawn
+        // with the same defaults until the user changes a category tab (real live filters).
+        for (auto* a : {&p.visuals.players, &p.visuals.ai}) {
+            a->enabled = true;
+            a->box = p.settings.boxes;
+            a->corner = p.settings.corner_boxes;
+            a->fill = p.settings.filled;
+            a->name = p.settings.labels;
+            a->distance = false;
+            a->health = p.settings.health_bars;
+            a->skeleton = p.settings.skeletons;
+            a->shell_icons = false;
+            a->shell_names = false;
+            a->backpack = false;
+            a->shield = false;
+            a->custom_color = false;
+            a->color = p.settings.box_color;
+            a->box_thickness = 1.5f;
+            a->skeleton_thickness = 1.5f;
+            a->label_size = 14.f;
+        }
+        p.visuals.ai.corner = false;
         p.aim.aim.enabled = false;
         p.aim.aim.acquire_deg = 16;
         p.aim.aim.release_deg = 18;
@@ -382,17 +427,18 @@ struct Runtime {
             for (auto* a : {&p.visuals.players, &p.visuals.ai}) {
                 a->health = false;
                 a->distance = false;
+                a->skeleton = false;
                 a->box_thickness = 1.f;
             }
             p.settings.health_bars = false;
+            p.settings.skeletons = false;
             p.settings.box_thickness = 1.f;
         } else if (i == 2) {
             for (auto* a : {&p.visuals.players, &p.visuals.ai}) {
-                a->shield = true;
                 a->box_thickness = 2.f;
                 a->fill = true;
-                a->shell_icons = true;
                 a->skeleton = true;
+                a->distance = true;
             }
             p.settings.filled = true;
             p.settings.skeletons = true;
@@ -562,20 +608,7 @@ struct Runtime {
         }
         if (!abc_dry.connected()) abc_dry.connect("");
 #ifdef GOJI_HAVE_MAKCU
-        if (!abc_makcu_tried) {
-            abc_makcu_tried = true;
-            if (abc_makcu.connected()) abc_use_makcu = true;
-            else if (makcu_port[0]) makcu_connect(makcu_port);
-            else try {
-                if (abc_makcu.connect("") && abc_makcu.connected()) {
-                    abc_use_makcu = true;
-                    makcu_status = "connected " + abc_makcu.port();
-                } else {
-                    abc_use_makcu = false;
-                    if (makcu_status == "disconnected") makcu_status = "auto-detect failed - enter COM port";
-                }
-            } catch (...) { abc_use_makcu = false; }
-        }
+        makcu_auto_connect();
         abc_use_makcu = abc_makcu.connected();
         baseline::Mouse &out = abc_use_makcu ? static_cast<baseline::Mouse &>(abc_makcu)
                                              : static_cast<baseline::Mouse &>(abc_dry);
@@ -616,10 +649,22 @@ struct Runtime {
                 // Fewer than 256 real reports so far: pass the raw controller counts through.
             }
         }
-        const int ix = static_cast<int>(std::lround(sx)), iy = static_cast<int>(std::lround(sy));
+        const int ix = std::clamp(static_cast<int>(std::lround(sx)), -32767, 32767);
+        const int iy = std::clamp(static_cast<int>(std::lround(sy)), -32767, 32767);
         if (ix == 0 && iy == 0) return;
-        if (!out.move(ix, iy)) notice = "move failed: " + out.error();
-        else { abc_last_dx = ix; abc_last_dy = iy; ++abc_sent; }
+        if (!out.move(ix, iy)) {
+            notice = "move failed: " + out.error();
+#ifdef GOJI_HAVE_MAKCU
+            if (abc_use_makcu) ++makcu_move_fail;
+#endif
+        } else {
+            abc_last_dx = ix;
+            abc_last_dy = iy;
+            ++abc_sent;
+#ifdef GOJI_HAVE_MAKCU
+            if (abc_use_makcu) ++makcu_moves;
+#endif
+        }
     }
 
     // Advance the live controller on the snapshot skeleton at 1 ms logical ticks (max 50/frame).
@@ -665,15 +710,25 @@ struct Runtime {
     // runs (it feeds the reticle preview); the live controller runs when live aim is enabled.
     // The selected controller's per-tick raw reports are observed for ABCurves history and
     // dispatched to the MAKCU mouse wrapper (when connected) or the dry-run transport.
-    void tick_aim(double frame_ms, int profile_idx, bool focused, bool allow_input) {
+    void tick_aim(double frame_ms, int profile_idx, bool focused, bool allow_input,
+                  const std::array<bool, 256>& down, const std::array<bool, 256>& pressed) {
         if (profile_idx < 0 || profile_idx > 2) return;
         auto& cfg = profiles[profile_idx].aim;
         auto before = aim::encode(cfg);
-        constexpr ImGuiKey keys[] = {ImGuiKey_Space, ImGuiKey_LeftShift, ImGuiKey_LeftAlt, ImGuiKey_V};
-        bool allow = focused && allow_input;
+        // Activation key = captured Windows VK code, read from the global key poll
+        // (GetAsyncKeyState). Live aim therefore works while the game - not GojiWare - is the
+        // focused window; the fixture lab stays local to this window.
+        const bool capturing = key_capture.target != nullptr;
+        bool allow = allow_input && !capturing && (focused || cfg.live_aim);
         if (!allow) aim_latched = false;
-        if (allow && cfg.activation == 1 && ImGui::IsKeyPressed(keys[cfg.key], false)) aim_latched = !aim_latched;
-        bool active = allow && (cfg.activation == 2 || (cfg.activation == 1 ? aim_latched : ImGui::IsKeyDown(keys[cfg.key])));
+        const int key = std::clamp(cfg.key, 0, 255);
+        if (allow && cfg.activation == 1 && pressed[key]) aim_latched = !aim_latched;
+        bool active = allow && (cfg.activation == 2 || (cfg.activation == 1 ? aim_latched : down[key]));
+#ifdef GOJI_HAVE_MAKCU
+        // Live aim: bring the MAKCU output online as soon as the aimbot is enabled so the Aim
+        // page shows the real connection state (never a silent dry-run).
+        if (cfg.live_aim && cfg.aim.enabled && !capturing) makcu_auto_connect();
+#endif
         aim_sim.camera.horizontal_fov = ads ? cfg.ads_fov : cfg.hip_fov;
         aim_sim.camera.width = 389;
         aim_sim.camera.height = 205;
@@ -691,7 +746,19 @@ struct Runtime {
         }
         const auto &intents = cfg.live_aim ? live : synthetic;
         for (const auto &[dx, dy] : intents) abc_observe(dx, dy);
-        for (const auto &[dx, dy] : intents) aim_dispatch(cfg, dx, dy);
+        if (cfg.abc_enabled) {
+            // ABCurves shapes each 1 ms controller report individually.
+            for (const auto &[dx, dy] : intents) aim_dispatch(cfg, dx, dy);
+        } else {
+            // Raw output: sum the 1 ms controller ticks of this frame into ONE mouse move, so the
+            // MAKCU serial link gets one short command per frame instead of up to 50.
+            int sx = 0, sy = 0;
+            for (const auto &[dx, dy] : intents) {
+                sx += dx;
+                sy += dy;
+            }
+            aim_dispatch(cfg, std::clamp(sx, -32767, 32767), std::clamp(sy, -32767, 32767));
+        }
     }
 
     baseline::Json report_document(const UiProfile&) const {
@@ -712,16 +779,25 @@ struct Runtime {
     }
 };
 
-// Presentation-only ESP painter shared by the Snapshot tab and the overlay.
+// Presentation-only ESP painter shared by the Visuals previews and the overlay/fuser.
 // Coordinates come exclusively from the completed snapshot already in memory.
+// `cfg` carries the global snapshot settings (stale window, label color, default box color);
+// `vis` (Visuals > Players / AI) holds the per-category style and the category filter:
+//   * vis.players.enabled / vis.ai.enabled hide a whole category;
+//   * per category: box / corner / fill / box_thickness / custom color / name / distance /
+//     health bar / skeleton / skeleton_thickness / label size.
+// The Snapshot tab (cfg.boxes / skeleton / labels ...) acts as the master enable gate.
 inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::ui::Settings& cfg,
-                          bool enabled, ImVec2 origin, ImVec2 size, float scale = 1.f) {
+                          const baseline::visuals::Settings* vis, bool enabled, ImVec2 origin, ImVec2 size,
+                          float scale = 1.f) {
     if (!enabled || !s || !s->world_ready) return;
     if (std::chrono::duration<double, std::milli>(Clock::now() - s->captured).count() > cfg.stale_ms) return;
     draw->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
     auto color = [](const std::array<float, 4>& c) {
         return ImGui::ColorConvertFloat4ToU32(ImVec4(c[0], c[1], c[2], c[3]));
     };
+    Vec3 eye{};
+    const bool have_eye = skeleton::camera_eye_from_vp(s->view_projection, eye);
     // Looser projection for drawing: joints just outside the viewport still connect (the draw
     // list clips lines to the rectangle) instead of dropping the bone; points behind the near
     // plane or wildly off screen are rejected.
@@ -739,46 +815,77 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
     std::size_t index = 0;
     for (const auto& e : s->entities) {
         const bool stagger = (index++ & 1) != 0;
-        const bool skeleton = e.bones.size() == bone_parents.size();
+        const baseline::visuals::ActorStyle* a =
+            vis ? (e.kind == EntityKind::AI ? &vis->ai : &vis->players) : nullptr;
+        if (a && !a->enabled) continue; // category filter
+        const bool show_box = cfg.boxes && (!a || a->box);
+        const bool show_fill = a ? a->fill : cfg.filled;
+        const bool show_corner = a ? a->corner : cfg.corner_boxes;
+        const float box_w = (a ? a->box_thickness : cfg.box_thickness) * scale;
+        const ImU32 box_col = (a && a->custom_color) ? color(a->color) : color(cfg.box_color);
+        const bool show_skeleton = cfg.skeletons && (!a || a->skeleton);
+        const float skel_w = (a ? a->skeleton_thickness : cfg.box_thickness) * scale;
+        const bool show_health = cfg.health_bars && (!a || a->health);
+        const bool show_name = a ? a->name : cfg.labels;
+        const bool show_dist = a && a->distance;
+        const bool show_label = cfg.labels && (show_name || show_dist);
+        const float font_px = a ? a->label_size : cfg.font_px;
+        const bool skeleton_entity = e.bones.size() == bone_parents.size();
         std::array<std::optional<Point>, 14> pts{};
-        if (skeleton)
+        if (skeleton_entity)
             for (std::size_t i = 0; i < e.bones.size(); ++i) pts[i] = loose(e.bones[i]);
-        if (cfg.skeletons && skeleton)
+        if (show_skeleton && skeleton_entity)
             for (std::size_t i = 1; i < bone_parents.size(); ++i) {
                 const auto& pa = pts[i];
                 const auto& pb = pts[bone_parents[i]];
                 if (pa && pb)
                     draw->AddLine(ImVec2(origin.x + static_cast<float>(pa->x), origin.y + static_cast<float>(pa->y)),
                                   ImVec2(origin.x + static_cast<float>(pb->x), origin.y + static_cast<float>(pb->y)),
-                                  color(cfg.text_color), cfg.box_thickness * scale);
+                                  color(cfg.text_color), skel_w);
             }
         // Box from head/feet. For the skeleton feed these are the rig root and root + 1.66 m
-        // (fixed standing height), so the box does not wobble with the animated limb joints.
+        // (fixed standing height; 2.27 m for collapsed / 2.2 m rigs), so the box does not wobble
+        // with the animated limb joints.
         auto head = project(e.head, s->view_projection, size.x, size.y);
         auto feet = project(e.feet, s->view_projection, size.x, size.y);
         if (!head || !feet) continue;
         const float height = static_cast<float>(std::abs(head->y - feet->y));
         if (height < 2 * scale) continue;
-        const ImVec2 a(origin.x + static_cast<float>(feet->x) - height * .25f,
-                       origin.y + static_cast<float>(std::min(head->y, feet->y)));
-        const ImVec2 b(a.x + height * .5f, a.y + height);
-        if (cfg.filled)
-            draw->AddRectFilled(a, b, (color(cfg.box_color) & 0x00ffffffu) | 0x25000000u);
-        if (cfg.boxes) {
-            if (cfg.corner_boxes) baseline::ui::goji::corners(draw, a, b, color(cfg.box_color), cfg.box_thickness * scale);
-            else draw->AddRect(a, b, color(cfg.box_color), 0, 0, cfg.box_thickness * scale);
+        const ImVec2 a0(origin.x + static_cast<float>(feet->x) - height * .25f,
+                        origin.y + static_cast<float>(std::min(head->y, feet->y)));
+        const ImVec2 b0(a0.x + height * .5f, a0.y + height);
+        if (show_box && show_fill)
+            draw->AddRectFilled(a0, b0, (box_col & 0x00ffffffu) | 0x25000000u);
+        if (show_box) {
+            if (show_corner) baseline::ui::goji::corners(draw, a0, b0, box_col, box_w);
+            else draw->AddRect(a0, b0, box_col, 0, 0, box_w);
         }
-        if (cfg.health_bars) {
-            draw->AddRectFilled(ImVec2(a.x - 7 * scale, a.y), ImVec2(a.x - 3 * scale, b.y), IM_COL32(32, 44, 56, 255));
-            draw->AddRectFilled(ImVec2(a.x - 7 * scale, b.y - height * std::clamp(e.health / 100.f, 0.f, 1.f)),
-                                ImVec2(a.x - 3 * scale, b.y), color(cfg.box_color));
+        if (show_health) {
+            draw->AddRectFilled(ImVec2(a0.x - 7 * scale, a0.y), ImVec2(a0.x - 3 * scale, b0.y), IM_COL32(32, 44, 56, 255));
+            draw->AddRectFilled(ImVec2(a0.x - 7 * scale, b0.y - height * std::clamp(e.health / 100.f, 0.f, 1.f)),
+                                ImVec2(a0.x - 3 * scale, b0.y), box_col);
         }
-        if (cfg.labels) {
-            auto label = e.label + " | " + std::to_string(static_cast<int>(std::clamp(e.health, 0.f, 1000000.f))) + " HP";
-            const float fs = cfg.font_px * scale;
+        if (show_label) {
+            std::string label;
+            if (show_name) {
+                label = e.label;
+                label += " | " + std::to_string(static_cast<int>(std::clamp(e.health, 0.f, 1000000.f))) + " HP";
+            }
+            if (show_dist) {
+                double dist = 0;
+                if (have_eye) {
+                    const double dx = e.feet.x - eye.x, dy = e.feet.y - eye.y, dz = e.feet.z - eye.z;
+                    dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+                }
+                char buf[32];
+                std::snprintf(buf, sizeof(buf), "%.0f m", dist);
+                if (!label.empty()) label += " | ";
+                label += buf;
+            }
+            const float fs = font_px * scale;
             const float width = static_cast<float>(label.size()) * fs * 0.56f;
-            const float lx = std::clamp((a.x + b.x) * .5f - width * .5f, origin.x + 2.f, origin.x + size.x - width - 2.f);
-            draw->AddText(nullptr, fs, ImVec2(lx, a.y - (cfg.font_px + 4) * scale - (stagger ? fs * 1.15f : 0.f)),
+            const float lx = std::clamp((a0.x + b0.x) * .5f - width * .5f, origin.x + 2.f, origin.x + size.x - width - 2.f);
+            draw->AddText(nullptr, fs, ImVec2(lx, a0.y - (font_px + 4) * scale - (stagger ? fs * 1.15f : 0.f)),
                           color(cfg.text_color), label.c_str());
         }
     }

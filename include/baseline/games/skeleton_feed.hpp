@@ -152,11 +152,20 @@ inline bool is_model_space(const Vec3 &wp) {
     return std::abs(wp.x) < 4.0 && std::abs(wp.y) < 4.0 && wp.z > -3.0 && wp.z < 1.0;
 }
 
+// Category evidence: the local player's own rig (snap9 + live) is the 81-bone humanoid, and the
+// standard player model is the 81-bone layout; the other rig kinds (85 / 88 / 96 / 103 bones,
+// different extra-bone layout) are the AI / non-player characters. Kept in one helper so the
+// rule can be flipped if in-game observation disagrees.
+inline bool is_player_rig(std::int64_t count) { return count == 81; }
+inline EntityKind rig_kind(std::int64_t count) { return is_player_rig(count) ? EntityKind::Player : EntityKind::AI; }
+
 inline Entity make_entity(const std::array<Vec3, 14> &j, const Vec3 &root, std::uint64_t id,
-                          double height = rig_height) {
+                          double height = rig_height, EntityKind kind = EntityKind::Player, std::int64_t rig_bones = 0) {
     Entity e;
     e.id = id;
-    e.label = "skeleton";
+    e.kind = kind;
+    e.rig_bones = static_cast<std::uint16_t>(rig_bones);
+    e.label = kind == EntityKind::AI ? "ai" : "player";
     e.health = 100;
     e.bones.reserve(14);
     for (std::size_t i = 0; i < 14; ++i)
@@ -322,7 +331,10 @@ inline void finish_sweep(FeedState &st, std::vector<std::size_t> carry) {
 }
 
 inline std::string feed_status(const FeedState &st, bool cam) {
+    std::size_t ai = 0;
+    for (const auto &f : st.published) if (f.entity.kind == EntityKind::AI) ++ai;
     return std::string("skelfeed cam=") + (cam ? "1" : "0") + " ents=" + std::to_string(st.published.size()) +
+           " players=" + std::to_string(st.published.size() - ai) + " ai=" + std::to_string(ai) +
            " tracked=" + std::to_string(st.tracked.size()) + " local=" + std::to_string(st.local_skipped) +
            " model=" + std::to_string(st.model_skipped) + " torn=" + std::to_string(st.pose_rejected) +
            " sweep=" + std::to_string(st.sweep) + " next=" + std::to_string(st.queue_pos) + "/" +
@@ -461,6 +473,8 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 Vec3 pos{};
                 std::size_t ci = 0;
                 double height = rig_height;
+                EntityKind kind = EntityKind::Player;
+                std::int64_t rig_bones = 0;
             };
             std::vector<Good> good;
             for (std::size_t k = 0; k < cands.size() && k < brs.size(); ++k) {
@@ -476,7 +490,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 }
                 const auto joints = compose_14_joints(c.sb.data(), 0x50, br.data.data(), br.data.size());
                 if (!joints) continue;
-                good.push_back({*joints, c.world_pos, c.ci, entity_height(br.data.data(), c.count)});
+                good.push_back({*joints, c.world_pos, c.ci, entity_height(br.data.data(), c.count), rig_kind(c.count), c.count});
             }
             struct Pair {
                 double d2;
@@ -490,6 +504,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             for (std::size_t g = 0; g < good.size(); ++g)
                 for (std::size_t t = 0; t < st.tracked.size(); ++t) {
                     if (claimed[t]) continue;
+                    if (st.tracked[t].entity.kind != good[g].kind) continue; // a track keeps its category
                     const double d2 = sq_dist(good[g].pos, st.tracked[t].pos);
                     if (d2 <= r2) pairs.push_back({d2, g, t});
                 }
@@ -498,7 +513,8 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 if (used[p.g] || claimed[p.t]) continue;
                 used[p.g] = claimed[p.t] = 1;
                 Found &f = st.tracked[p.t];
-                f.entity = make_entity(good[p.g].joints, good[p.g].pos, f.entity.id, good[p.g].height); // keep id for the aim lock
+                f.entity = make_entity(good[p.g].joints, good[p.g].pos, f.entity.id, good[p.g].height, good[p.g].kind,
+                                       good[p.g].rig_bones); // keep id for the aim lock
                 f.pos = good[p.g].pos;
                 f.last_seen = st.tick;
                 ++dbg_hits;
@@ -510,7 +526,8 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 if (refreshed_copy_near(st.tracked, good[g].pos, st.tick)) continue;
                 // Unique id per new track (0x534B4500 + slot) so the aim controller can lock it.
                 const std::uint64_t id = 0x534B4500ULL + (st.next_id++ & 0xFFFFFFULL);
-                st.tracked.push_back({make_entity(good[g].joints, good[g].pos, id, good[g].height), good[g].pos, st.tick});
+                st.tracked.push_back({make_entity(good[g].joints, good[g].pos, id, good[g].height, good[g].kind, good[g].rig_bones),
+                                      good[g].pos, st.tick});
                 ++dbg_hits;
                 ++st.found[good[g].ci];
             }

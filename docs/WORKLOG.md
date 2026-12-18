@@ -519,3 +519,17 @@ No writes to the target, no input, no validated entity offsets yet.
   humanoid_pose_ok collapsed branch; entity_height 2.27 for zmax > 1.9.
 - skeleton_scan test extended (85/96/103 tables, collapsed feed, torn 96 rig).
   CTest 18/18; exe in GojiWare-LATEST.
+
+## 2026-12-18 - Players/AI categories, MAKCU live aim batching, custom key capture
+
+- Entity::kind/rig_bones + feed rule (81-bone humanoid = Player, 85/88/96/103 = AI),
+  labels player/ai, status players=/ai=; tracker matches same category only.
+- draw_entities takes visuals::Settings: per-category box/corner/fill/thickness/color/name/
+  distance/health/skeleton/label size + enabled filter; Players/AI tabs are live filters
+  with a live snapshot preview; Snapshot tab changes propagate to both categories.
+- tick_aim: raw path batches the frame's 1 ms ticks into one move (was up to 50
+  serial writes/frame); MAKCU auto-connect on enable; Output card connect/test/moves;
+  activation key from global key poll (works with game focused).
+- Key codes are VK codes with click-to-capture (Runtime::poll_key_capture, key_bind
+  widget); legacy lab keys 0..3 mapped; settings hotkeys distinct + valid range.
+- CTest 18/18; exe in GojiWare-LATEST.

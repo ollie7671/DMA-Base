@@ -10,7 +10,7 @@ class AimPanel {
     std::filesystem::path root_;
     char name_[49]="default";
     std::string notice_;
-    bool latched_=false,ads_=false;
+    bool latched_=false,ads_=false,key_down_prev_=false;
 public:
     explicit AimPanel(std::filesystem::path root):root_(std::move(root)/"aim-presets"){
         std::filesystem::create_directories(root_);
@@ -25,7 +25,8 @@ public:
         goji::toggle("Enable virtual controller",c.enabled);
         int bone=static_cast<int>(c.bone);if(ImGui::Combo("Selected bone",&bone,"Head\0Chest\0Pelvis\0Neck\0Right shoulder\0Left shoulder\0Closest one\0"))c.bone=static_cast<aim::Bone>(bone);
         int priority=static_cast<int>(c.priority);if(ImGui::Combo("Priority",&priority,"Closest to reticle\0Shortest distance\0"))c.priority=static_cast<aim::Priority>(priority);
-        ImGui::Combo("Activation",&cfg_.activation,"Hold\0Toggle\0Always (lab)\0");ImGui::Combo("Local key",&cfg_.key,"Space\0Left Shift\0Left Alt\0V\0");
+        ImGui::Combo("Activation",&cfg_.activation,"Hold\0Toggle\0Always (lab)\0");
+        ImGui::Text("Local key: %s",aim::vk_name(cfg_.key));
         goji::toggle("Snaplines",cfg_.snaplines);goji::toggle("FOV circle",cfg_.fov_circle);
         goji::toggle("Keep target lock",c.lock_target);goji::toggle("Visibility (fixture flag)",c.require_visible);goji::toggle("Skip friendly",c.skip_friendly);
         goji::slider("Acquisition cone",c.acquire_deg,.1,45,"%.1f deg");c.release_deg=std::max(c.release_deg,c.acquire_deg);c.deadzone_deg=std::min(c.deadzone_deg,c.acquire_deg);
@@ -56,11 +57,14 @@ public:
         ImGui::Checkbox("Occlude target 1",&sim_.occluded);ImGui::SameLine();ImGui::Checkbox("Missing selected bone",&sim_.missing_bone);
         ImGui::Checkbox("Stale scene",&sim_.stale);ImGui::SameLine();if(ImGui::Button("Reset camera")){sim_.reset();latched_=false;}
         if(before!=aim::encode(cfg_))suspend();
-        constexpr ImGuiKey keys[]={ImGuiKey_Space,ImGuiKey_LeftShift,ImGuiKey_LeftAlt,ImGuiKey_V};
         bool allow=focused&&!ImGui::GetIO().WantTextInput;
+        bool key_down=false, key_pressed=false;
+#ifdef _WIN32
+        {const bool d=(GetAsyncKeyState(cfg_.key)&0x8000)!=0;key_pressed=d&&!key_down_prev_;key_down=d;key_down_prev_=d;}
+#endif
         if(!allow)latched_=false;
-        if(allow&&cfg_.activation==1&&ImGui::IsKeyPressed(keys[cfg_.key],false))latched_=!latched_;
-        bool active=allow&&(cfg_.activation==2||(cfg_.activation==1?latched_:ImGui::IsKeyDown(keys[cfg_.key])));
+        if(allow&&cfg_.activation==1&&key_pressed)latched_=!latched_;
+        bool active=allow&&(cfg_.activation==2||(cfg_.activation==1?latched_:key_down));
         ImVec2 size=ImGui::GetContentRegionAvail();size.y=std::max(240.f,size.y-140);size.x=std::max(1.f,size.x);
         sim_.camera.width=size.x;sim_.camera.height=size.y;sim_.camera.horizontal_fov=ads_?cfg_.ads_fov:cfg_.hip_fov;
         sim_.advance(frame_ms,c,active,allow,ads_);

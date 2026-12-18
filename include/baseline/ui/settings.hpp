@@ -30,7 +30,9 @@ struct Settings {
     int width=1920, height=1080; // fuser display resolution
     std::string monitor_device;
 };
-inline bool valid_key(int key) { return (key>=0x70 && key<=0x7b)||key==0x2d||key==0x24||key==0x23||key==0x13; }
+// Hotkeys are Windows virtual-key codes captured by the UI (letters, digits, F1-F24, Space, arrows,
+// Insert/Home/End/PgUp/PgDn, numpad, punctuation ...). Mouse buttons (VK 1..6) are not accepted here.
+inline bool valid_key(int key) { return key>=0x08 && key<=0xFE; }
 inline void validate(const Settings& s) {
     if(s.fps_limit<30||s.fps_limit>240||s.stale_ms<50||s.stale_ms>5000||!std::isfinite(s.font_px)||s.font_px<10||s.font_px>40)
         throw std::invalid_argument("Settings outside supported range");
