@@ -128,7 +128,15 @@ void UI::connection() {
     else if (snap) std::snprintf(count, sizeof(count), "%zu shown", snap->entities.size());
     else std::snprintf(count, sizeof(count), "Waiting");
     row(*this, 122, 556, 445, "Entities shown", count);
+#ifdef GOJI_HAVE_MAKCU
+    row(*this, 122, 601, 300, "MAKCU", rt.makcu_status.c_str(), rt.makcu_status == "connected" ? accent : muted);
+    if (tool("makcu_connect_btn", Icon::Plug, 540, 601, "Connect / disconnect MAKCU"))
+        (rt.makcu_status == "connected") ? rt.makcu_disconnect() : rt.makcu_connect("");
+    if (tool("makcu_test_btn", Icon::Aim, 505, 601, "Test move (nudge mouse 5 px and back)"))
+        rt.makcu_test_move();
+#else
     row(*this, 122, 601, 445, "Device", rt.demo || rt.preview ? "Loopback demo" : "Offline", muted);
+#endif
 
     card(605, 151, 429, 489, "Session preview", Icon::Scan);
     tag(*this, 1014, 178, rt.mode_label().c_str());

@@ -327,6 +327,26 @@ struct Runtime {
 #ifdef GOJI_HAVE_MAKCU
     baseline::MakcuMouse abc_makcu;
     bool abc_makcu_tried = false, abc_use_makcu = false;
+    std::string makcu_status = "disconnected";
+    bool makcu_connect(const std::string &port) {
+        try {
+            const bool ok = abc_makcu.connect(port);
+            makcu_status = ok ? "connected" : ("error: " + abc_makcu.error());
+            return ok;
+        } catch (const std::exception &e) {
+            makcu_status = e.what();
+            return false;
+        }
+    }
+    void makcu_disconnect() { abc_makcu.disconnect(); makcu_status = "disconnected"; }
+    void makcu_test_move() {
+        if (abc_makcu.connected()) {
+            abc_makcu.move(5, 0);
+            abc_makcu.move(-5, 0);
+            makcu_status = "test move sent";
+        } else
+            makcu_status = "not connected";
+    }
 #endif
     bool abc_ready = false;
     unsigned long long abc_seed = 0;
