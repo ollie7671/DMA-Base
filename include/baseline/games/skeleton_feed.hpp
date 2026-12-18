@@ -2,6 +2,7 @@
 #include "baseline/core/memory.hpp"
 #include "baseline/core/snapshot.hpp"
 #include "baseline/games/skeleton_scan.hpp"
+#include "baseline/games/player_array.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -210,6 +211,9 @@ struct FeedState {
     int pose_rejected = 0;          // bone arrays rejected as torn / implausible poses
     std::vector<Found> tracked;     // skeletons seen recently (what the snapshot shows)
     std::vector<Found> published;   // tracked entries still within expire_ticks (= snapshot entities)
+    player_array::State arr;        // fast player array (exact actor positions, 32 slots, 1 read/tick)
+    std::vector<std::uint8_t> arr_used; // per-tick: array players already represented by a tracked rig
+    double feed_ms = 0;                 // duration of the last feed_step (timing breakdown in the debug file)
     FeedState();
     std::size_t hot_chunks() const {
         return static_cast<std::size_t>(std::count_if(score.begin(), score.end(), [](int v) { return v > 0; }));
@@ -314,6 +318,17 @@ inline int refreshed_copy_near(const std::vector<Found> &tracked, const Vec3 &p,
         if (tracked[i].last_seen == tick && sq_dist(tracked[i].pos, p) <= r2) return static_cast<int>(i);
     return -1;
 }
+// Synthetic 14-joint mannequin (bone_parents order) for a player-array actor whose skeleton rig
+// has not been read yet: gives the box + aim bones; replaced by the real bones once a rig matches.
+inline std::array<Vec3, 14> synthetic_joints(const Vec3 &root, double height = rig_height) {
+    const double s = height / 1.66;
+    auto p = [&](double x, double z) { return Vec3{root.x + x * s, root.y, root.z + z * s}; };
+    return {p(0, 0.97),  p(0, 1.17),  p(0, 1.44),  p(0, 1.66),   // pelvis, chest, neck, head
+            p(-0.17, 1.42), p(-0.30, 1.18), p(-0.30, 0.95),       // left shoulder, elbow, hand
+            p(0.17, 1.42),  p(0.30, 1.18),  p(0.30, 0.95),        // right shoulder, elbow, hand
+            p(-0.10, 0.48), p(-0.10, 0.03), p(0.10, 0.48), p(0.10, 0.03)}; // knees, feet
+}
+
 // Published entity for a matched pose: joints and box anchored to the smoothed root (disp) instead
 // of the raw copy root, so switching between copies does not make the box jump.
 inline Entity smoothed_entity(const std::array<Vec3, 14> &j, const Vec3 &raw, const Vec3 &disp, std::uint64_t id,
@@ -350,17 +365,22 @@ inline void finish_sweep(FeedState &st, std::vector<std::size_t> carry) {
 }
 
 inline std::string feed_status(const FeedState &st, bool cam) {
-    std::size_t ai = 0;
+    std::size_t ai = 0, array_n = 0, keys_ok = 0;
     for (const auto &f : st.published) if (f.entity.kind == EntityKind::AI) ++ai;
+    for (const auto &p : st.arr.players) if (!p.local) ++array_n;
+    for (const auto &kv : st.arr.keys) if (kv.second) ++keys_ok;
     return std::string("skelfeed cam=") + (cam ? "1" : "0") + " ents=" + std::to_string(st.published.size()) +
            " players=" + std::to_string(st.published.size() - ai) + " ai=" + std::to_string(ai) +
+           " arr=" + std::to_string(array_n) + " keys=" + std::to_string(keys_ok) + "/" + std::to_string(st.arr.keys.size()) +
            " tracked=" + std::to_string(st.tracked.size()) + " local=" + std::to_string(st.local_skipped) +
            " model=" + std::to_string(st.model_skipped) + " torn=" + std::to_string(st.pose_rejected) +
            " sweep=" + std::to_string(st.sweep) + " next=" + std::to_string(st.queue_pos) + "/" +
            std::to_string(st.queue.size()) + " hot=" + std::to_string(st.hot_chunks()) +
            " calls=" + std::to_string(dbg_calls) + " ok=" + std::to_string(dbg_reads_ok) +
            " fail=" + std::to_string(dbg_reads_fail) + " hits=" + std::to_string(dbg_hits) +
-           " camfail=" + std::to_string(dbg_cam_fail);
+           " camfail=" + std::to_string(dbg_cam_fail) +
+           " feedms=" + std::to_string(static_cast<int>(st.feed_ms)) +
+           " arrms=" + std::to_string(static_cast<int>(st.arr.last_ms));
 }
 
 // One acquisition tick: verify the camera chain at the start of a cycle (skip scanning outside a
@@ -371,6 +391,12 @@ inline std::string feed_status(const FeedState &st, bool cam) {
 // player's rig. Candidates are read (struct + bone array) the instant they match.
 inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address base, std::string &status,
                       int chunks_per_tick = 8) {
+    const auto feed_start = std::chrono::steady_clock::now();
+    struct FeedTimer {
+        FeedState &s;
+        std::chrono::steady_clock::time_point t;
+        ~FeedTimer() { s.feed_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); }
+    } feed_timer{st, feed_start};
     ++dbg_calls;
     ++st.tick;
     // Hot chunks are always read in the tick they are queued, plus at least two cold chunks.
@@ -397,6 +423,10 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
         ++st.ticks_since_cam;
     }
     if (st.cam_ok) {
+        // Player-array fast path: exact actor positions for all 32 slots from one read (positions
+        // are encrypted, decrypted with the cached per-RVA stub key); independent of the bone sweep.
+        player_array::read_slots(backend, base, st.arr);
+        st.arr_used.assign(st.arr.players.size(), 0);
         // Phase 1: read the chunk slice and collect candidate rigs. Bone-array reads are deferred.
         struct Candidate {
             std::array<std::uint8_t, 0x50> sb{}; // struct bytes at pos - 0x40
@@ -594,6 +624,40 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 used[g] = 1;
             }
         }
+        // Merge: a tracked rig refreshed this tick that matches a player-array slot takes the
+        // array position exactly (fresh every tick, no pose-buffer smoothing/lag) and its joints
+        // are shifted so the skeleton stays glued to the box. The slot is marked as represented.
+        for (auto &f : st.tracked) {
+            if (f.last_seen != st.tick) continue;
+            int best = -1;
+            double best_d2 = 1.5 * 1.5;
+            for (std::size_t i = 0; i < st.arr.players.size(); ++i) {
+                const auto &p = st.arr.players[i];
+                if (p.local) continue;
+                const double d2 = sq_dist(f.pos, Vec3{p.pos[0], p.pos[1], p.pos[2]});
+                if (d2 < best_d2) {
+                    best_d2 = d2;
+                    best = static_cast<int>(i);
+                }
+            }
+            if (best < 0) continue;
+            const auto &p = st.arr.players[static_cast<std::size_t>(best)];
+            const Vec3 ap{p.pos[0], p.pos[1], p.pos[2]};
+            const double ox = ap.x - f.pos.x, oy = ap.y - f.pos.y, oz = ap.z - f.pos.z;
+            for (auto &b : f.entity.bones) {
+                b.x += ox;
+                b.y += oy;
+                b.z += oz;
+            }
+            const double height = f.entity.head.z - f.entity.feet.z;
+            f.entity.feet = baseline::Vec3{ap.x, ap.y, ap.z};
+            f.entity.head = baseline::Vec3{ap.x, ap.y, ap.z + height};
+            f.entity.kind = EntityKind::Player;
+            f.entity.label = "player";
+            f.pos = ap;
+            f.disp = ap;
+            st.arr_used[static_cast<std::size_t>(best)] = 1;
+        }
         // Close the cycle as soon as every hot chunk has been visited. Cold chunks are read with
         // whatever budget is left and carried over to the next queue otherwise.
         if (st.queue_pos >= st.hot_end) {
@@ -611,8 +675,27 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                      st.tracked.end());
     publish_tracked(st);
     snap.entities.clear();
-    snap.entities.reserve(st.published.size());
+    snap.entities.reserve(st.published.size() + st.arr.players.size());
     for (const auto &f : st.published) snap.entities.push_back(f.entity);
+    // Player-array actors whose skeleton rig is not read yet: exact box + synthetic joints.
+    if (st.cam_ok)
+        for (std::size_t i = 0; i < st.arr.players.size(); ++i) {
+            const auto &p = st.arr.players[i];
+            if (p.local || (i < st.arr_used.size() && st.arr_used[i])) continue;
+            const Vec3 root{p.pos[0], p.pos[1], p.pos[2]};
+            // A published tracked rig (even one not refreshed this tick, inside the expire window)
+            // already covers this actor at/near the array position: no duplicate box.
+            bool covered = false;
+            for (const auto &f : st.published)
+                if (sq_dist(f.pos, root) < track_copy_radius * track_copy_radius) {
+                    covered = true;
+                    break;
+                }
+            if (covered) continue;
+            snap.entities.push_back(make_entity(synthetic_joints(root, rig_height), root,
+                                                0x504C0000ULL + static_cast<std::uint64_t>(p.index & 0xFFFF),
+                                                rig_height, EntityKind::Player, 0));
+        }
     status = feed_status(st, st.cam_ok);
 }
 } // namespace baseline::skeleton

@@ -7,6 +7,9 @@
 
 #define CHECK(x) do { if(!(x)) throw std::runtime_error(std::string("Check failed: ")+ #x); } while(false)
 using namespace baseline;
+#ifdef near
+#undef near // windef.h relic (empty macro) would erase the helper below
+#endif
 
 namespace {
 class MapDriver final : public ScatterDriver {
@@ -445,7 +448,118 @@ int main() {
             CHECK(near(e88.bones[11].z, double(wp88b[2]) + 0.03)); // left foot joint = bone 29 (base table)
             (void)b85;
         }
-        std::cout << "PASS: skeleton instance parse (f32 world pos), quat world transform, per-rig-kind 14-joint tables (81/88/103 base, 85 +2, 96 +4), collapsed 2.2 m rigs, hot-chunk feed cycle, retry, dedupe/rig filters, camera skip\n";
+        // --- player array fast path: slot + 0x100 is XOR-encrypted with the slot key (cached per
+        // key RVA), the plain slot is the local player, origin slots are empty. The read produces
+        // the local slot flagged local and the decrypted player; the feed publishes the array
+        // player as a Player entity (synthetic joints) even without any skeleton rig.
+        {
+            auto ad = std::make_unique<MapDriver>();
+            auto *am = ad.get();
+            put_camera(*am, base);
+            const Address list = 0x1BAD9000000ULL;
+            std::vector<std::uint8_t> arr(player_array::stride * player_array::slots, 0);
+            auto slotp = [&](std::uint32_t i) { return arr.data() + std::size_t(i) * player_array::stride; };
+            // slot 3: plain local position
+            const float lp[4] = {-151.5f, -41.25f, 7.25f, 1.0f};
+            std::memcpy(slotp(3) + player_array::off_plain, lp, 16);
+            // slot 5: encrypted (10, 20, 30) with key 0x1122334455667788, key rva 0x20000
+            const std::uint64_t key = 0x1122334455667788ULL;
+            const float ep[4] = {10.f, 20.f, 30.f, 1.f};
+            std::uint64_t q[2];
+            std::memcpy(q, ep, 16);
+            q[0] ^= key;
+            q[1] ^= key;
+            std::memcpy(slotp(5) + player_array::off_enc, q, 16);
+            const std::uint32_t krva = 0x20000;
+            std::memcpy(slotp(5) + player_array::off_key_rva, &krva, 4);
+            // slot 7: encrypted origin (0,0,0) -> stale, skipped
+            std::memcpy(slotp(7) + player_array::off_key_rva, &krva, 4);
+            // slot 7 encrypted origin: 0 ^ key
+            q[0] = key;
+            q[1] = key;
+            std::memcpy(slotp(7) + player_array::off_enc, q, 16);
+            am->blocks[list] = arr;
+            auto put_at = [&](Address addr, const void *src, std::size_t n) {
+                const Address page = addr & ~0xFFFULL;
+                if (!am->blocks.count(page)) am->blocks[page] = std::vector<std::uint8_t>(0x1000, 0);
+                std::memcpy(am->blocks[page].data() + (addr - page), src, n);
+            };
+            const std::uint64_t list_value = list;
+            put_at(base + player_array::rva_player_list, &list_value, 8);
+            const float lpos[4] = {-125.4f, -24.4f, 0.0017f, 1.0f};
+            put_at(base + player_array::rva_local_pos, lpos, 16);
+            player_array::State ps;
+            ps.keys[krva] = key; // cached key (the stub evaluator is exercised live)
+            Backend ab(std::move(ad));
+            player_array::read_slots(ab, base, ps);
+            CHECK(ps.players.size() == 2);
+            CHECK(ps.players[0].local && near(ps.players[0].pos[0], -151.5, 1e-3));
+            CHECK(!ps.players[1].local && ps.players[1].index == 5);
+            CHECK(near(ps.players[1].pos[0], 10.0, 1e-4) && near(ps.players[1].pos[1], 20.0, 1e-4) && near(ps.players[1].pos[2], 30.0, 1e-4));
+            (void)am;
+        }
+        // --- player array + feed: a tracked rig matching an array player takes the exact array
+        // position (box anchored there, joints shifted); without a rig the array player is still
+        // published as a Player entity with synthetic 14-joint bones (aim/ESP before bones load).
+        {
+            auto fd = std::make_unique<MapDriver>();
+            auto *fm = fd.get();
+            put_camera(*fm, base);
+            const Address list = 0x1BAD9008000ULL;
+            std::vector<std::uint8_t> arr(player_array::stride * player_array::slots, 0);
+            auto slotp = [&](std::uint32_t i) { return arr.data() + std::size_t(i) * player_array::stride; };
+            const float lp[4] = {-151.5f, -41.25f, 7.25f, 1.0f};
+            std::memcpy(slotp(3) + player_array::off_plain, lp, 16); // local slot -> excluded
+            const std::uint64_t key = 0x1122334455667788ULL;
+            const float ep[4] = {12.f, 13.f, 0.f, 1.f}; // array player in slot 5
+            std::uint64_t q[2];
+            std::memcpy(q, ep, 16);
+            q[0] ^= key;
+            q[1] ^= key;
+            std::memcpy(slotp(5) + player_array::off_enc, q, 16);
+            const std::uint32_t krva = 0x20000;
+            std::memcpy(slotp(5) + player_array::off_key_rva, &krva, 4);
+            fm->blocks[list] = arr;
+            auto put_at = [&](Address addr, const void *src, std::size_t n) {
+                const Address page = addr & ~0xFFFULL;
+                if (!fm->blocks.count(page)) fm->blocks[page] = std::vector<std::uint8_t>(0x1000, 0);
+                std::memcpy(fm->blocks[page].data() + (addr - page), src, n);
+            };
+            const std::uint64_t lv = list;
+            put_at(base + player_array::rva_player_list, &lv, 8);
+            const float lpos[4] = {-125.4f, -24.4f, 0.0017f, 1.0f};
+            put_at(base + player_array::rva_local_pos, lpos, 16);
+            Backend fbk(std::move(fd));
+            skeleton::FeedState fs;
+            fs.arr.keys[krva] = key;
+            Snapshot fsnap;
+            std::string fstatus;
+            skeleton::feed_step(fsnap, fbk, fs, base, fstatus, 8); // no rig yet -> synthetic array entity
+            if (fsnap.entities.size() != 1) std::cerr << "arr-only entities=" << fsnap.entities.size() << " " << fstatus << "\n";
+            CHECK(fsnap.entities.size() == 1);
+            CHECK(fsnap.entities[0].id == 0x504C0005ULL && fsnap.entities[0].kind == EntityKind::Player &&
+                  fsnap.entities[0].bones.size() == 14 && fsnap.entities[0].label == "player");
+            CHECK(near(fsnap.entities[0].feet.x, 12.0, 1e-3) && near(fsnap.entities[0].head.z, 1.66, 1e-3));
+            CHECK(fstatus.find("arr=1") != std::string::npos);
+            // a skeleton rig 0.5 m away (pose-buffer offset): merged -> array position wins for box + joints
+            fs.skip[0] = 0; // the first tick missed chunk 0 (not mapped yet) and parked it: un-park for the test
+            fs.cold_cursor = 0;
+            skeleton::build_queue(fs, {});
+            put_instance(*fm, skeleton::actor_range_start, 0x2000, 81, {12.5f, 13.0f, 0.0f}, {0, 0, 0, 1});
+            skeleton::feed_step(fsnap, fbk, fs, base, fstatus, 8);
+            if (fs.tracked.size() != 1 || fsnap.entities.size() != 1)
+                std::cerr << "merge: tracked=" << fs.tracked.size() << " entities=" << fsnap.entities.size() << " " << fstatus << "\n";
+            CHECK(fs.tracked.size() == 1 && fsnap.entities.size() == 1);
+            CHECK(fsnap.entities[0].bones.size() == 14 && near(fsnap.entities[0].feet.x, 12.0, 1e-3));
+            CHECK(near(fsnap.entities[0].bones[0].x, 12.0 + 6 * 0.001, 1e-3)); // pelvis joint (bone 6) shifted with the root
+            CHECK(fsnap.entities[0].head.z - fsnap.entities[0].feet.z > 1.5);
+            const auto merged_id = fsnap.entities[0].id;
+            // rig chunk gone: the tracked entity (expire window) still covers the array player, no duplicate
+            fm->blocks.erase(skeleton::actor_range_start);
+            skeleton::feed_step(fsnap, fbk, fs, base, fstatus, 8);
+            CHECK(fsnap.entities.size() == 1 && fsnap.entities[0].id == merged_id);
+        }
+        std::cout << "PASS: skeleton instance parse (f32 world pos), quat world transform, per-rig-kind 14-joint tables (81/88/103 base, 85 +2, 96 +4), collapsed 2.2 m rigs, hot-chunk feed cycle, retry, dedupe/rig filters, camera skip, player array decrypt, feed merge\n";
         return 0;
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
