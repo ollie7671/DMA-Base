@@ -201,3 +201,10 @@ no application build/test rerun was needed for this documentation-only change.
 - [x] ABCurves 256-report history from real controller reports; model copied next to exe.
 - [x] MAKCU COM port field + detected ports hint + status/test-move error text.
 - [ ] User live verification: skeleton on fuser display, MAKCU connect/test move, live aim on bones, ABCurves engagement.
+
+## 2026-12-18 multi-skeleton sweep + camera retry
+
+- [x] Feed publishes every 1.66 m humanoid rig (81/96/103 bones) from the 71 MiB actor heap window, deduped, sliced 8 chunks/tick.
+- [x] Camera point read retried with projection signature check; adapter sample retried; camfail counter in status.
+- [ ] Live check: fuser display shows skeletons/boxes on other players; goji-debug.txt ents/sweep/next/camfail.
+- [ ] Map the 85/88-bone (~2.2 m) rigs to the 14 joints (currently skipped).
