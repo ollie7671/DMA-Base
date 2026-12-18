@@ -523,6 +523,27 @@ int main() {
             CHECK(near((*j)[0].z, 0.5 + 0.97, 1e-4) && near((*j)[11].z, 0.5 + 0.03, 1e-4));
             std::vector<std::uint8_t> zeros(0x200, 0);
             CHECK(tiger::detect(zeros.data(), zeros.size(), v) == -1);
+            // D2-style component with BONES (+0x180) being a pointer instead of inline records
+            {
+                std::vector<std::uint8_t> comp2(0x200, 0);
+                const std::uint64_t bptr = 0x1BADB800000ULL;
+                std::memcpy(comp2.data() + 0xB0, rq, 16);
+                std::memcpy(comp2.data() + 0xC0, rp, 16);
+                std::memcpy(comp2.data() + 0x140, &cnt, 4);
+                std::memcpy(comp2.data() + 0x180, &bptr, 8);
+                tiger::RigView v2;
+                CHECK(tiger::detect(comp2.data(), comp2.size(), v2) == 2 && v2.layout == 2 && v2.count == 81 && v2.bone_ptr == bptr);
+                // joints from the pointed-to bone records (same 0x20 record shape, root quat/pos from the component)
+                std::vector<std::uint8_t> bl(81 * 0x20, 0);
+                for (int i = 0; i < 81; ++i) {
+                    std::memcpy(bl.data() + i * 0x20, rq, 16);
+                    const float p4[4] = {i * 0.001f, i * 0.002f, bone_z(i, 81), 1.f};
+                    std::memcpy(bl.data() + i * 0x20 + 16, p4, 16);
+                }
+                const auto j2 = tiger::joints_14(v2, bl.data(), bl.size());
+                CHECK(j2.has_value());
+                CHECK(near((*j2)[3].z, 0.5 + 1.66, 1e-4) && near((*j2)[0].z, 0.5 + 0.97, 1e-4));
+            }
             auto ld = std::make_unique<MapDriver>();
             put_camera(*ld, base);
             const Address b0 = put_instance(*ld, skeleton::actor_range_start, 0x1000, 81, {-100.f, -20.f, 0.f}, {0, 0, 0, 1});

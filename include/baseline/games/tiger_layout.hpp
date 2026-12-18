@@ -84,9 +84,35 @@ inline bool parse_inline(const std::uint8_t *b, std::size_t len, RigView &v) {
     return true;
 }
 
-// 1 = inline component, 0 = instance block, -1 = not a skeleton block.
+// layout 2 = D2-style component whose BONES field (+0x180) is a pointer to count x 32-byte records
+// instead of inline records (the published listings do not say which interpretation is used).
+inline bool parse_inline_pointer(const std::uint8_t *b, std::size_t len, RigView &v) {
+    if (len < inline_bones_off + 8) return false;
+    std::uint32_t count = 0;
+    std::memcpy(&count, b + inline_count_off, 4);
+    if (count < 10 || count > 300) return false;
+    float q[4];
+    std::memcpy(q, b + inline_quat_off, 16);
+    if (!unit_quat4(q)) return false;
+    float p[3];
+    std::memcpy(p, b + inline_pos_off, 12);
+    if (!plausible_root(p)) return false;
+    std::uint64_t ptr = 0;
+    std::memcpy(&ptr, b + inline_bones_off, 8);
+    if (!ptrish(ptr)) return false;
+    v.layout = 2;
+    v.count = count;
+    v.bone_ptr = ptr;
+    for (int i = 0; i < 4; ++i) v.quat[std::size_t(i)] = q[i];
+    for (int i = 0; i < 3; ++i) v.pos[std::size_t(i)] = p[i];
+    return true;
+}
+
+// 1 = inline component, 2 = D2-style component with bone-array pointer, 0 = instance/pose block,
+// -1 = not a skeleton block.
 inline int detect(const std::uint8_t *b, std::size_t len, RigView &v) {
     if (parse_inline(b, len, v)) return 1;
+    if (parse_inline_pointer(b, len, v)) return 2;
     if (parse_instance(b, len, v)) return 0;
     return -1;
 }

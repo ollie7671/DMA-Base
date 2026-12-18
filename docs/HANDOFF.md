@@ -1,7 +1,20 @@
 > **Next session: read `docs/NEXT-SESSION.md` first** — consolidated live-verified
 > facts, file map, what is still mock in the UI, and the open work list.
 
-## Latest checkpoint — 2026-12-18 Tiger / Destiny-2 style skeleton component probe
+## Latest checkpoint — 2026-12-18 tiger_layout: third skeleton layout (D2 component with bone pointer)
+
+- Astra answered a layout-history question: the published D2 skeleton constants (+0xB0 quat,
+  +0xC0 pos, +0x140 count, +0x180 bones, stride 0x20) do not say whether the bone array is
+  inline or pointed at by the +0x180 field; our 0x50 block (count +0x18, ptr +0x28, quat +0x30,
+  pos +0x40; field order count -> pointer -> quat -> pos) is a separate pointer-backed pose
+  descriptor, not a shifted copy of the D2 inline component.
+- `tiger_layout.hpp` `detect` now recognises three shapes: 1 = inline component, 2 = D2-style
+  component whose +0x180 field is a pointer to count x 32-byte records (layout 2, bone_ptr set),
+  0 = instance / pose descriptor block. `read_components` already reads layout 2's bone pointer
+  body. skeleton_scan test covers layout 2 joints. CTest 18/18; exe copied.
+- `skelptr=` in the status shows the layout number of whatever the probe finds (0/1/2).
+
+## Checkpoint — 2026-12-18 Tiger / Destiny-2 style skeleton component probe
 
 Research: unknowncheats "Destiny 2 Reversal, Structs and Offsets" (June/July 2026) shows the
 Destiny 2 (same Tiger engine) architecture: `PLAYERS` -> `+0x08` container array -> 32 slots
