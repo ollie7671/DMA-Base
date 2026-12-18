@@ -585,3 +585,9 @@ No writes to the target, no input, no validated entity offsets yet.
   component every tick (batched) and uses its bones for the array player entity. Chunk sweep
   also recognises the inline layout. Tests added. CTest 18/18; exe in GojiWare-LATEST.
 - Live check pending (needs a loaded world): look at skelptr=/hpc= in goji-debug.txt.
+
+## 2026-12-18 - tiger_layout layout 2 (D2 component with bone pointer)
+
+- Astra: BONES=+0x180 may be inline or a pointer; our 0x50 block is a separate pose descriptor.
+- tiger_layout detect: 1 inline, 2 D2 component with pointer at +0x180, 0 instance/pose block.
+- skeleton_scan test for layout 2 joints. CTest 18/18; exe in GojiWare-LATEST.
