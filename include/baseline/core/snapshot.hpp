@@ -13,7 +13,10 @@ struct Matrix { std::array<float,16> m{}; }; // row-major, clip = M * [x,y,z,1]
 inline constexpr std::array<int,14> bone_parents{-1,0,1,2,2,4,5,2,7,8,0,10,0,12};
 inline constexpr std::array<const char*,14> bone_names{"pelvis","chest","neck","head","left_shoulder","left_elbow","left_hand","right_shoulder","right_elbow","right_hand","left_knee","left_foot","right_knee","right_foot"};
 inline bool finite(Vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
-struct Entity { std::uint64_t id{}; Vec3 feet, head; std::string label; float health{}; std::vector<Vec3> bones; };
+// Entity category: set by the adapter from live evidence (Marathon skeleton feed: rig bone count).
+enum class EntityKind : std::uint8_t { Player = 0, AI = 1 };
+inline const char* entity_kind_name(EntityKind k){return k==EntityKind::AI?"AI":"Player";}
+struct Entity { std::uint64_t id{}; Vec3 feet, head; std::string label; float health{}; std::vector<Vec3> bones; EntityKind kind=EntityKind::Player; std::uint16_t rig_bones{}; };
 struct Snapshot {
     bool process_connected{}, world_ready{};
     std::uint64_t generation{}, sequence{};

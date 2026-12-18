@@ -170,4 +170,22 @@ void UI::color_swatch(const char *id, std::array<float, 4> &v, bool &vCustom, fl
         vCustom = false;
     ImGui::PopID();
 }
+bool UI::key_bind(const char *id, int &key, float x, float cy, float w, const int *conflict1, const int *conflict2,
+                  bool lab) {
+    text(x, cy, id);
+    const float bw = 184, bx = x + w - bw;
+    const bool capturing = state.runtime && state.runtime->key_capture.target == &key;
+    if (hit(id, bx, cy - 16, bw, 32)) {
+        if (!state.runtime) return false;
+        if (capturing) state.runtime->key_capture = {};
+        else state.runtime->begin_key_capture(key, lab, conflict1, conflict2);
+    }
+    const bool over = ImGui::IsItemHovered();
+    fill(bx, cy - 16, bw, 32, capturing ? alpha(accent, 26) : (over ? edge : well), 7);
+    border(bx, cy - 16, bw, 32, capturing ? accent : line, 7);
+    const std::string label = capturing ? std::string("Press a key... (Esc cancels)") : goji_app::key_name(key);
+    text(bx + 13, cy, label.c_str(), capturing ? accent : white, capturing ? 12.f : 14.f, bold);
+    tip("Click, then press any key to bind it (stored as a Windows VK code)");
+    return capturing;
+}
 } // namespace goji

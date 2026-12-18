@@ -1,11 +1,39 @@
 #pragma once
 #include "baseline/aim/controller.hpp"
 #include "baseline/diagnostics/files.hpp"
+#include <cstdio>
 namespace baseline::aim {
 using Json=nlohmann::json;
+// Key codes are Windows virtual-key codes (VK_*): the activation key can be any real key (or mouse
+// button) captured in the UI. Older presets stored 0..3 (Space/Left Shift/Left Alt/V); those are
+// mapped to their VK codes on decode.
+inline constexpr int vk_space=0x20, vk_lshift=0xA0, vk_lalt=0xA4, vk_v=0x56;
+inline bool valid_keycode(int vk){return vk>=1&&vk<=254;}
+inline int legacy_key_to_vk(int k){switch(k){case 0:return vk_space;case 1:return vk_lshift;case 2:return vk_lalt;case 3:return vk_v;}return k;}
+inline const char* vk_name(int vk){
+    static thread_local char buf[16];
+    if(vk>='A'&&vk<='Z'){buf[0]=char(vk);buf[1]=0;return buf;}
+    if(vk>='0'&&vk<='9'){buf[0]=char(vk);buf[1]=0;return buf;}
+    if(vk>=0x70&&vk<=0x87){std::snprintf(buf,sizeof buf,"F%d",vk-0x70+1);return buf;}
+    if(vk>=0x60&&vk<=0x69){std::snprintf(buf,sizeof buf,"Num %d",vk-0x60);return buf;}
+    switch(vk){
+    case 0x01:return "Mouse 1";case 0x02:return "Mouse 2";case 0x04:return "Mouse 3";case 0x05:return "Mouse 4";case 0x06:return "Mouse 5";
+    case 0x08:return "Backspace";case 0x09:return "Tab";case 0x0D:return "Enter";case 0x10:return "Shift";case 0x11:return "Ctrl";
+    case 0x12:return "Alt";case 0x13:return "Pause";case 0x14:return "CapsLock";case 0x1B:return "Escape";case vk_space:return "Space";
+    case 0x21:return "Page Up";case 0x22:return "Page Down";case 0x23:return "End";case 0x24:return "Home";case 0x25:return "Left";
+    case 0x26:return "Up";case 0x27:return "Right";case 0x28:return "Down";case 0x2C:return "Print Screen";case 0x2D:return "Insert";
+    case 0x2E:return "Delete";case 0x5B:return "Left Win";case 0x5C:return "Right Win";case 0x5D:return "Menu";case 0x90:return "NumLock";
+    case 0x91:return "ScrollLock";case 0xBA:return "Semicolon";case 0xBB:return "Equals";case 0xBC:return "Comma";case 0xBD:return "Minus";
+    case 0xBE:return "Period";case 0xBF:return "Slash";case 0xC0:return "Tilde";case 0xDB:return "Left Bracket";case 0xDC:return "Backslash";
+    case 0xDD:return "Right Bracket";case 0xDE:return "Quote";case 0xA0:return "Left Shift";case 0xA1:return "Right Shift";case 0xA2:return "Left Ctrl";
+    case 0xA3:return "Right Ctrl";case 0xA4:return "Left Alt";case 0xA5:return "Right Alt";case 0x2A:return "Print Screen";case 0x6A:return "Num *";
+    case 0x6B:return "Num +";case 0x6D:return "Num -";case 0x6E:return "Num .";case 0x6F:return "Num /";
+    default:std::snprintf(buf,sizeof buf,"VK 0x%02X",vk);return buf;
+    }
+}
 struct LabConfig {
     Config aim;
-    int activation=0,key=0; // hold/toggle/always; Space/Shift/Alt/V
+    int activation=0,key=vk_space; // hold/toggle/always; Windows VK code of the activation key
     double hip_fov=90,ads_fov=55;
     bool snaplines=true,fov_circle=true;
     // Aim at the live snapshot's 14-joint skeleton entity instead of the synthetic fixture scene.
@@ -17,7 +45,7 @@ struct LabConfig {
     double abc_strength=1.0;   // overall movement scale 0.05..3
     double abc_jitter=0.0;     // micro variation 0..1
 };
-inline void validate(const LabConfig& c){validate(c.aim);if(c.activation<0||c.activation>2||c.key<0||c.key>3||!std::isfinite(c.hip_fov)||c.hip_fov<30||c.hip_fov>140||!std::isfinite(c.ads_fov)||c.ads_fov<10||c.ads_fov>140)throw std::invalid_argument("Invalid lab setting");if(!std::isfinite(c.abc_curve)||c.abc_curve<0||c.abc_curve>1||!std::isfinite(c.abc_smoothing)||c.abc_smoothing<0||c.abc_smoothing>1||!std::isfinite(c.abc_strength)||c.abc_strength<0.05||c.abc_strength>3||!std::isfinite(c.abc_jitter)||c.abc_jitter<0||c.abc_jitter>1)throw std::invalid_argument("Invalid ABCurves setting");}
+inline void validate(const LabConfig& c){validate(c.aim);if(c.activation<0||c.activation>2||!valid_keycode(c.key)||!std::isfinite(c.hip_fov)||c.hip_fov<30||c.hip_fov>140||!std::isfinite(c.ads_fov)||c.ads_fov<10||c.ads_fov>140)throw std::invalid_argument("Invalid lab setting");if(!std::isfinite(c.abc_curve)||c.abc_curve<0||c.abc_curve>1||!std::isfinite(c.abc_smoothing)||c.abc_smoothing<0||c.abc_smoothing>1||!std::isfinite(c.abc_strength)||c.abc_strength<0.05||c.abc_strength>3||!std::isfinite(c.abc_jitter)||c.abc_jitter<0||c.abc_jitter>1)throw std::invalid_argument("Invalid ABCurves setting");}
 inline Json encode(const LabConfig& l){
     validate(l);const auto& c=l.aim;
     return {{"format","gojiware-virtual-aim"},{"version",1},{"activation",l.activation},{"key",l.key},{"hip_fov",l.hip_fov},{"ads_fov",l.ads_fov},
@@ -33,7 +61,7 @@ inline LabConfig decode(const Json& j){
     diagnostics::schema(j,"gojiware-virtual-aim");LabConfig l;auto& c=l.aim;
     auto integer=[&](const char* name){const auto& v=j.at(name);if(!v.is_number_integer()||v.get<double>()<0||v.get<double>()>64000)throw std::invalid_argument("Invalid integer setting");return v.get<int>();};
     auto number=[&](const char* name){const auto& v=j.at(name);if(!v.is_number())throw std::invalid_argument("Expected numeric setting");return v.get<double>();};
-    l.activation=integer("activation");l.key=integer("key");l.hip_fov=number("hip_fov");l.ads_fov=number("ads_fov");
+    l.activation=integer("activation");l.key=legacy_key_to_vk(integer("key"));l.hip_fov=number("hip_fov");l.ads_fov=number("ads_fov");
     l.snaplines=j.value("snaplines",true);l.fov_circle=j.value("fov_circle",true);
     c.half_life_y_ms=j.contains("half_life_y_ms")?number("half_life_y_ms"):number("half_life_ms");c.max_speed_y_deg_s=j.contains("max_speed_y_deg_s")?number("max_speed_y_deg_s"):number("max_speed_deg_s");
     c.enabled=j.at("enabled").get<bool>();c.lock_target=j.at("lock").get<bool>();c.require_visible=j.at("visible").get<bool>();c.skip_friendly=j.at("skip_friendly").get<bool>();c.invert_y=j.at("invert_y").get<bool>();

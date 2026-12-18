@@ -26,18 +26,6 @@ std::vector<std::string> json_presets(const std::filesystem::path &dir) {
     std::sort(out.begin(), out.end());
     return out;
 }
-constexpr int hotkeys[] = {VK_INSERT, VK_HOME, VK_END, VK_PAUSE, VK_F1, VK_F2,  VK_F3,  VK_F4,
-                           VK_F5,     VK_F6,   VK_F7,  VK_F8,   VK_F9, VK_F10, VK_F11, VK_F12};
-void key_combo(const char *label, int &key, int other1, int other2) {
-    if (ImGui::BeginCombo(label, goji_app::key_name(key).c_str())) {
-        for (int k : hotkeys) {
-            ImGui::BeginDisabled(k == other1 || k == other2);
-            if (ImGui::Selectable(goji_app::key_name(k).c_str(), key == k)) key = k;
-            ImGui::EndDisabled();
-        }
-        ImGui::EndCombo();
-    }
-}
 } // namespace
 
 float page_scroll_max(int page) {
@@ -94,7 +82,7 @@ void UI::lab() {
     combo("Priority", priority, {"Closest to center", "Nearest"}, x, 280, w);
     c.priority = static_cast<baseline::aim::Priority>(priority);
     combo("Activation", lab.activation, {"Hold", "Toggle", "Always"}, x, 329, w);
-    combo("Local key", lab.key, {"Space", "Left Shift", "Left Alt", "V"}, x, 378, w);
+    key_bind("Local key", lab.key, x, 378, w, nullptr, nullptr, true);
     card(102, 451, 485, 189, "Filters", Icon::Sliders);
     toggle("Keep target lock", c.lock_target, x, 527, w);
     toggle("Visible only", c.require_visible, x, 570, w);
@@ -274,7 +262,7 @@ void UI::aim() {
     toggle("Aim at live skeleton", lab.live_aim, lx, 278, lw);
     tip("Off: synthetic fixture scene (Virtual aim lab). On: the snapshot's 14-joint skeleton entity.");
     combo("Activation", lab.activation, {"Hold", "Toggle", "Always"}, lx, 326, lw);
-    combo("Local key", lab.key, {"Space", "Left Shift", "Left Alt", "V"}, lx, 374, lw);
+    key_bind("Local key", lab.key, lx, 374, lw, nullptr, nullptr, true);
     int bone = std::clamp(static_cast<int>(c.bone), 0, 6);
     combo("Target bone", bone,
           {"Head", "Chest", "Pelvis", "Neck", "Right shoulder", "Left shoulder", "Closest"}, lx, 422, lw);
@@ -352,22 +340,29 @@ void UI::aim() {
 
     card(605, 1023, 429, 230, "Output", Icon::Plug);
 #ifdef GOJI_HAVE_MAKCU
-    text(rx, 1100, "MAKCU", label, 15);
-    right(rx + rw, 1100, rt.makcu_status.c_str(), rt.makcu_status.rfind("connected", 0) == 0 ? accent : muted, 13, bold);
-    if (button("Test move (+10,+10)", rx, 1150, 190)) rt.makcu_test_move();
-    text(rx + 205, 1150, rt.abc_makcu.connected() ? "Device output active" : "Dry-run only (no device)",
-         rt.abc_makcu.connected() ? accent : muted, 12, bold);
+    {
+        const bool conn = rt.abc_makcu.connected();
+        text(rx, 1092, "MAKCU", label, 15);
+        right(rx + rw, 1092, rt.makcu_status.c_str(), conn ? accent : muted, 13, bold);
+        if (button(conn ? "Disconnect" : "Connect MAKCU", rx, 1138, 165))
+            conn ? rt.makcu_disconnect() : rt.makcu_connect(rt.makcu_port);
+        if (button("Test move (+10,+10)", rx + 175, 1138, 205)) rt.makcu_test_move();
+        char buf[160];
+        if (conn)
+            std::snprintf(buf, sizeof(buf), "MAKCU output active | %llu moves | %llu failed",
+                          rt.makcu_moves, rt.makcu_move_fail);
+        else
+            std::snprintf(buf, sizeof(buf), "Not connected: dry-run only. Connect MAKCU or set COM port on Connection.");
+        text(rx, 1178, buf, conn ? accent : rose, 12, bold);
+        std::snprintf(buf, sizeof(buf), "last %+d,%+d | sent %llu | dry events %zu", rt.abc_last_dx, rt.abc_last_dy,
+                      static_cast<unsigned long long>(rt.abc_sent), rt.abc_dry.events.size());
+        text(rx, 1204, buf, muted, 12);
+        text(rx, 1228, rt.notice.c_str(), muted, 12);
+    }
 #else
     text(rx, 1100, "Output", label, 15);
     right(rx + rw, 1100, "Dry-run only", muted, 13, bold);
 #endif
-    {
-        char buf[128];
-        std::snprintf(buf, sizeof(buf), "last %+d,%+d | shaped %llu | dry events %zu", rt.abc_last_dx, rt.abc_last_dy,
-                      static_cast<unsigned long long>(rt.abc_sent), rt.abc_dry.events.size());
-        text(rx, 1196, buf, muted, 12);
-        text(rx, 1222, rt.notice.c_str(), muted, 12);
-    }
 }
 void UI::settings() {
     auto &p = state.cfg();
@@ -485,13 +480,13 @@ void UI::settings() {
     if (tool("hotkeys", Icon::Sliders, 1001, 482, "Configure hotkeys"))
         ImGui::OpenPopup("Hotkeys");
     if (ImGui::BeginPopup("Hotkeys")) {
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(accent), "LOCAL HOTKEYS");
-        ImGui::TextDisabled("Applied while GojiWare is focused.");
-        ImGui::PushItemWidth(150 * s);
-        key_combo("Toggle menu", p.settings.menu_key, p.settings.fullscreen_key, p.settings.esp_key);
-        key_combo("Fullscreen", p.settings.fullscreen_key, p.settings.menu_key, p.settings.esp_key);
-        key_combo("Entities", p.settings.esp_key, p.settings.menu_key, p.settings.fullscreen_key);
-        ImGui::PopItemWidth();
+        ImGui::SetNextWindowSize(ImVec2(390 * s, 250 * s), ImGuiCond_Appearing);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(accent), "HOTKEYS - CUSTOM KEY CAPTURE");
+        ImGui::TextDisabled("Click a key box, press any key to bind it (Esc cancels).");
+        key_bind("Toggle menu##hk", p.settings.menu_key, 0, 78, 360, &p.settings.fullscreen_key, &p.settings.esp_key);
+        key_bind("Fullscreen##hk", p.settings.fullscreen_key, 0, 118, 360, &p.settings.menu_key, &p.settings.esp_key);
+        key_bind("Entities##hk", p.settings.esp_key, 0, 158, 360, &p.settings.menu_key, &p.settings.fullscreen_key);
+        if (!rt.notice.empty()) ImGui::TextWrapped("%s", rt.notice.c_str());
         ImGui::EndPopup();
     }
     const char *actions[] = {"Toggle menu", "Fullscreen", "Entities"};
@@ -501,8 +496,8 @@ void UI::settings() {
     for (int i = 0; i < 3; ++i) {
         const int y = 534 + i * 40;
         text(rightX, y, actions[i], label, 15);
-        fill(949, y - 13, 64, 26, well, 6);
-        center(981, y, keys[i].c_str(), white, 14, bold);
+        fill(929, y - 13, 98, 26, well, 6);
+        center(978, y, keys[i].c_str(), white, 13, bold);
     }
 }
 

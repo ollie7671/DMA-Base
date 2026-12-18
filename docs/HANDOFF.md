@@ -1,7 +1,34 @@
 > **Next session: read `docs/NEXT-SESSION.md` first** — consolidated live-verified
 > facts, file map, what is still mock in the UI, and the open work list.
 
-## Latest checkpoint — 2026-12-18 per-rig-kind joint tables + collapsed rigs accepted
+## Latest checkpoint — 2026-12-18 Players/AI categories + MAKCU live aim + custom key capture
+
+- Snapshot `Entity` now carries `EntityKind kind` (Player / AI) and `rig_bones`. Feed rule
+  (`skeleton_feed.hpp` `is_player_rig` / `rig_kind`): the 81-bone humanoid (the local player's
+  own rig is 81 bones) = Player, the other rig kinds (85 / 85 / 96 / 103 - different extra-bone
+  layout) = AI. Labels are `player` / `ai`; status adds `players= ai=`; the tracker only matches
+  a candidate to a track of the same category. Rule lives in one helper - flip it if in-game
+  observation disagrees.
+- `draw_entities(..., const visuals::Settings* vis, ...)` now uses the Visuals > Players / AI
+  category style per entity: enabled (category filter), box / corner / fill / thickness / custom
+  color / name / distance (metres from camera eye recovered from VP) / health bar / skeleton /
+  skeleton thickness / label size. Visuals > Players & AI tabs edit those styles and their right
+  card is a live snapshot preview filtered to that category (no more artboard); the Snapshot tab
+  stays the master look (changes there are copied into both categories); overlay + previews call
+  the same painter. Removed the show-only shell icon / shell name / backpack / shield controls.
+- MAKCU live aim: `tick_aim` sums the 1 ms controller ticks of a frame into ONE move (was up to
+  50 serial moves/frame); MAKCU auto-connects as soon as live aim + aimbot are enabled (status on
+  the Aim page Output card: connected / moves / failed, Connect / Disconnect / Test move buttons;
+  rose warning when dry-run). Activation key is read from the global key poll, so live aim works
+  while the game (not GojiWare) is focused; counts are clamped to the SDK range. Move counters
+  `makcu_moves` / `makcu_move_fail`.
+- Custom key capture: `LabConfig.key` and Settings hotkeys are Windows VK codes captured by
+  clicking the key box and pressing any key (Esc cancels; settings hotkeys stay distinct;
+  legacy 0..3 lab keys decode to Space / LShift / LAlt / V); full VK name table in
+  `presets.hpp` (`vk_name`); `Runtime::poll_key_capture` feeds from `Keys::poll`.
+- CTest 18/18, GojiWare.exe copied to GojiWare-LATEST. Live aim verification pending (user).
+
+## Checkpoint — 2026-12-18 per-rig-kind joint tables + collapsed rigs accepted
 
 User: not every skeleton loads and some are mixed up. Snap9 + live probes
 (`rigs_snap9.pkl` 81/85/88/96/103 rigs, `rigs_live.pkl` 81/88/103):
