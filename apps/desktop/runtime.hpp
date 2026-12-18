@@ -11,6 +11,7 @@
 #include "baseline/visuals/settings.hpp"
 #include "baseline/aim/presets.hpp"
 #include "baseline/aim/simulation.hpp"
+#include "baseline/motion/abcurves_motion.hpp"
 #include "baseline/core/report.hpp"
 #include "baseline/games/fixture.hpp"
 #include "baseline/games/adapter.hpp"
@@ -191,6 +192,12 @@ struct Runtime {
     char aim_name[49] = "default";
 
     baseline::aim::Simulation aim_sim;
+    std::shared_ptr<const baseline::AbcurvesModel> abc_model;
+    std::unique_ptr<baseline::AbcurvesMotion> abc_motion;
+    baseline::DryRunMouse abc_dry;
+    bool abc_ready = false;
+    unsigned long long abc_seed = 0;
+    int abc_last_dx = 0, abc_last_dy = 0;
     bool aim_latched = false, ads = false;
     float relay_x = 0, relay_y = 0;
 
@@ -385,6 +392,50 @@ struct Runtime {
         aim_sim.camera.horizontal_fov = ads ? cfg.ads_fov : cfg.hip_fov;
         if (before != aim::encode(cfg)) suspend_aim();
         aim_sim.advance(frame_ms, cfg.aim, active, allow, ads);
+        if (cfg.abc_enabled) {
+            if (!abc_ready) {
+                try {
+                    for (const auto &cand : {root / "vendor/abcurves/models/renderer_global_h80.bin",
+                                             root / "assets/abcurves/renderer_global_h80.bin",
+                                             root / "models/renderer_global_h80.bin"}) {
+                        if (std::filesystem::exists(cand)) {
+                            abc_model = baseline::AbcurvesModel::load(cand.string());
+                            break;
+                        }
+                    }
+                    if (abc_model) {
+                        abc_motion = std::make_unique<baseline::AbcurvesMotion>(abc_model);
+                        std::vector<baseline::MouseReport> hist(256, baseline::MouseReport{0, 0});
+                        abc_motion->prepare(hist);
+                        abc_ready = true;
+                    }
+                } catch (const std::exception &e) {
+                    notice = e.what();
+                    abc_ready = false;
+                }
+            }
+            if (abc_ready && abc_motion) {
+                const double ix = aim_sim.output.dx, iy = aim_sim.output.dy;
+                if (ix != 0 || iy != 0) {
+                    try {
+                        if (!abc_motion->active())
+                            abc_motion->begin(++abc_seed);
+                        const double ang = cfg.abc_curve * 0.5;
+                        const double k = cfg.abc_strength * (1.0 - 0.5 * cfg.abc_smoothing);
+                        const double sx = (ix * std::cos(ang) - iy * std::sin(ang)) * k;
+                        const double sy = (ix * std::sin(ang) + iy * std::cos(ang)) * k;
+                        const auto rep = abc_motion->step_and_send(abc_dry, baseline::MotionIntent{sx, sy});
+                        abc_last_dx = rep.dx;
+                        abc_last_dy = rep.dy;
+                    } catch (const std::exception &e) {
+                        notice = e.what();
+                        abc_motion->stop();
+                    }
+                } else if (abc_motion->active()) {
+                    abc_motion->stop();
+                }
+            }
+        }
     }
 
     baseline::Json report_document(const UiProfile&) const {
