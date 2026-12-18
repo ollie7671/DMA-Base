@@ -370,6 +370,37 @@ int main() {
             CHECK(rs.tracked.size() == 2 && rsnap.entities.size() == 2 && rs.tracked[1].entity.id != id0);
         }
 
+        // --- pose-buffer copies: the published root is smoothed toward a newly matched copy
+        // (0.6) and a track keeps the copy of the chunk it was last read from (no hopping).
+        {
+            auto copy_driver = std::make_unique<MapDriver>();
+            auto *cm = copy_driver.get();
+            put_camera(*cm, base);
+            const Address c0 = skeleton::actor_range_start;
+            const Address c1 = skeleton::actor_range_start + skeleton::chunk_bytes;
+            put_instance(*cm, c0, 0x800, 81, {-140.0f, -30.0f, 0.0f}, {0, 0, 0, 1}); // copy A (0.7 m from B)
+            put_instance(*cm, c1, 0x800, 81, {-139.3f, -30.0f, 0.0f}, {0, 0, 0, 1}); // copy B
+            Backend cback(std::move(copy_driver));
+            skeleton::FeedState cs;
+            Snapshot csnap;
+            std::string cstatus;
+            skeleton::feed_step(csnap, cback, cs, base, cstatus, 8); // chunk 0 first -> copy A; chunk 1 copy is deduped
+            CHECK(cs.tracked.size() == 1 && csnap.entities.size() == 1);
+            CHECK(cs.tracked[0].chunk == 0 && near(cs.tracked[0].pos.x, -140.0, 1e-3) && near(cs.tracked[0].disp.x, -140.0, 1e-3));
+            cm->blocks.erase(c0); // copy A gone: the track moves to copy B; the published root moves 60% of the way
+            skeleton::feed_step(csnap, cback, cs, base, cstatus, 8);
+            CHECK(cs.tracked.size() == 1 && cs.tracked[0].chunk == 1 && near(cs.tracked[0].pos.x, -139.3, 1e-3));
+            CHECK(near(cs.tracked[0].disp.x, -140.0 + 0.6 * 0.7, 1e-3));
+            CHECK(csnap.entities.size() == 1 && near(csnap.entities[0].feet.x, -139.58, 1e-3) &&
+                  near(csnap.entities[0].head.x, -139.58, 1e-3));
+            // copy A is back next to copy B (B nudged 0.05 m): the track stays on B's chunk, one track only.
+            put_instance(*cm, c0, 0x800, 81, {-140.0f, -30.0f, 0.0f}, {0, 0, 0, 1});
+            put_instance(*cm, c1, 0x800, 81, {-139.25f, -30.0f, 0.0f}, {0, 0, 0, 1});
+            skeleton::feed_step(csnap, cback, cs, base, cstatus, 8);
+            CHECK(cs.tracked.size() == 1 && cs.tracked[0].chunk == 1 && near(cs.tracked[0].pos.x, -139.25, 1e-3));
+            CHECK(near(cs.tracked[0].disp.x, -139.58 + 0.6 * (-139.25 + 139.58), 1e-3));
+        }
+
         // --- camera failure: ticks are not scanned, camfail counts, tracked entities persist while
         // within expire_ticks and are dropped afterwards.
         map->blocks.erase(0x400000);

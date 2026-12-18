@@ -533,3 +533,12 @@ No writes to the target, no input, no validated entity offsets yet.
 - Key codes are VK codes with click-to-capture (Runtime::poll_key_capture, key_bind
   widget); legacy lab keys 0..3 mapped; settings hotkeys distinct + valid range.
 - CTest 18/18; exe in GojiWare-LATEST.
+
+## 2026-12-18 - jitter: pose continuity, smoothed root, one cold attempt per tick
+
+- Tracker: Found::chunk + Found::disp; published entity anchored to the smoothed root
+  (track_pos_smoothing 0.6) instead of the raw copy root; track prefers the copy
+  from its previous chunk when both copies arrive.
+- feed_step: cold_attempts_per_tick = 1 (after discovery); hot retries inserted
+  after the hot prefix.
+- skeleton_scan: copy A/B smoothing + continuity case. CTest 18/18.
