@@ -118,6 +118,16 @@ public:
                         if (fixture) seed_demo(*fixture, std::chrono::duration<double>(tick - start).count());
                         Snapshot snapshot;
                         if (adapter) snapshot = adapter->sample(backend, base);
+                        {
+                            // Skeleton feed: when the camera produces a live ground point, scan the
+                            // writable regions for the instance at (cam XY, z-1.5) and publish its
+                            // 81->14 joints into snapshot.entities.
+                            const bool camera_live = false;
+                            const double cam_x = 0, cam_y = 0, cam_z = 0;
+                            const std::vector<std::pair<std::uint64_t, std::uint32_t>> skel_regions;
+                            if (adapter && camera_live)
+                                scan_publish_skeleton(snapshot, backend, skel_regions, cam_x, cam_y, cam_z - 1.5);
+                        }
                         else {
                             snapshot.process_connected = true;
                             snapshot.generation = generation;
