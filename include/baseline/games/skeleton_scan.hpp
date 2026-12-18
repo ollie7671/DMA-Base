@@ -1,0 +1,87 @@
+#pragma once
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <optional>
+#include <vector>
+
+namespace baseline::skeleton {
+
+// Marathon 249798 skeleton-instance layout (snap9 + live-validated):
+//   struct @ pos_addr - 0x40:
+//     +0x18  int64 count N (e.g. 81)
+//     +0x28  uint64 ptr -> N x 32-byte records [unit quat (4f)][pos x,y,z,1.0]
+//     +0x30  world quat (x,y,z,w)
+//     +0x40  world pos (x,y,z,1.0)  == camera XY, z-1.5 for the local player
+//   world bone = world_pos + qrot(world_quat, local_pos)
+
+struct Vec3 { double x{}, y{}, z{}; };
+
+struct InstanceView {
+    std::uint64_t bone_array{};
+    std::int64_t count{};
+    std::array<float, 4> world_quat{};
+    Vec3 world_pos{};
+};
+
+inline bool unit_quat(const float *q) {
+    const double n = double(q[0]) * q[0] + double(q[1]) * q[1] + double(q[2]) * q[2] + double(q[3]) * q[3];
+    return n > 0.95 && n < 1.05;
+}
+
+// buf = the 0x50 bytes read from (pos_addr - 0x40) where pos_addr is the address
+// of the w=1.0 position float4 found by the instance scan.
+inline std::optional<InstanceView> parse_instance(const std::uint8_t *buf, std::size_t len) {
+    if (len < 0x50) return std::nullopt;
+    InstanceView v{};
+    std::memcpy(&v.count, buf + 0x18, 8);
+    if (v.count < 10 || v.count > 300) return std::nullopt;
+    std::memcpy(&v.bone_array, buf + 0x28, 8);
+    std::memcpy(v.world_quat.data(), buf + 0x30, 16);
+    if (!unit_quat(v.world_quat.data())) return std::nullopt;
+    std::memcpy(&v.world_pos, buf + 0x40, 12);
+    return v;
+}
+
+inline Vec3 qrot(const std::array<float, 4> &q, const Vec3 &v) {
+    const double x = q[0], y = q[1], z = q[2], w = q[3];
+    const double tx = 2.0 * (y * v.z - z * v.y);
+    const double ty = 2.0 * (z * v.x - x * v.z);
+    const double tz = 2.0 * (x * v.y - y * v.x);
+    return {v.x + w * tx + (y * tz - z * ty),
+            v.y + w * ty + (z * tx - x * tz),
+            v.z + w * tz + (x * ty - y * tx)};
+}
+
+// bones = count x 32-byte [quat(4f), pos(4f)] records. Returns world positions.
+inline std::vector<Vec3> world_bones(const InstanceView &inst, const std::uint8_t *bones, std::size_t len) {
+    std::vector<Vec3> out;
+    if (inst.count <= 0 || len < std::size_t(inst.count) * 32) return out;
+    out.reserve(std::size_t(inst.count));
+    for (std::int64_t i = 0; i < inst.count; ++i) {
+        float p[4];
+        std::memcpy(p, bones + std::size_t(i) * 32 + 16, 16);
+        out.push_back({inst.world_pos.x + qrot(inst.world_quat, {p[0], p[1], p[2]}).x,
+                       inst.world_pos.y + qrot(inst.world_quat, {p[0], p[1], p[2]}).y,
+                       inst.world_pos.z + qrot(inst.world_quat, {p[0], p[1], p[2]}).z});
+    }
+    return out;
+}
+
+// GojiWare 14-joint contract (order matches baseline::bone_parents / bone_names).
+// Indices derived from the snap9 local rig height/lateral heuristic (docs/marathon-joints-14.txt).
+inline constexpr std::array<int, 14> joint_bone_index =
+    {6, 12, 17, 1, 18, 21, 2, 14, 20, 74, 8, 29, 7, 28}; // pelvis, chest, neck, head, l_sh, l_el, l_hand, r_sh, r_el, r_hand, l_knee, l_foot, r_knee, r_foot
+
+inline std::array<Vec3, 14> to_14_joints(const std::vector<Vec3> &world) {
+    std::array<Vec3, 14> out{};
+    for (std::size_t j = 0; j < 14; ++j) {
+        const int idx = joint_bone_index[j];
+        if (idx >= 0 && std::size_t(idx) < world.size()) out[j] = world[std::size_t(idx)];
+    }
+    return out;
+}
+
+} // namespace baseline::skeleton
