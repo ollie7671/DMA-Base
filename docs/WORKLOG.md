@@ -476,3 +476,14 @@ No writes to the target, no input, no validated entity offsets yet.
   every tick and the rig at the camera ground point skipped (is_local_rig).
 - Status: tracked=, local=. Test: tracker keep/expiry/local skip. 18/18 tests,
   exe copied to GojiWare-LATEST; live confirm pending.
+
+## 2026-12-18 - video frame analysis: torn bone arrays / model-space copies
+
+- OpenCV analysis of 2026-12-18 01-11-17.mp4 (251 f, 60 fps): left ESP box
+  alternates upright (x137-201) vs tilted/shifted (x174-239) in 3-15 frame
+  blocks; other boxes shift ~7 px too.
+- Live probes: bone arrays read mid-update give zeroed/swapped joints (pelvis/
+  head/knees 0, pelvis 1.5); model-space local copies at the origin were tracked.
+- Feed: humanoid_pose_ok rejects torn poses (torn=), is_model_space skips origin
+  copies (model=); test extended. Live: ents=2 tracked=2 local/model skipped,
+  tick 24-37 ms. 18/18 tests; exe copied to GojiWare-LATEST.
