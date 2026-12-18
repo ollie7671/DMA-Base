@@ -440,3 +440,16 @@ No writes to the target, no input, no validated entity offsets yet.
   6 cold chunks round-robin; 4 chunks/tick; failed hot chunk retried twice in
   the same sweep; status hot= / tick_ms= added; test extended.
 - Build OK, CTest 18/18, exe copied to GojiWare-LATEST; live timing pending.
+
+## 2026-12-18 - hot-chunk feed cycle (live: stable 4 entities, tick 23-50 ms)
+
+- Live NOCACHE probe: working 1 MiB reads ~6 ms; uncommitted chunks 0, 61-67, 70
+  time out 0.18-0.48 s -> the cold rotation stalled ticks; slow failed hot reads
+  parked the chunk -> ents 0 for seconds.
+- skeleton_feed: publish when the hot prefix is read (per tick), 3 cold chunks
+  per queue, budget max(8, hot_end+2), slow-fail park only for cold chunks /
+  repeated hot failures, unread hot chunks keep score, camera check every 4
+  ticks, adapter sample retries 14x6 ms, debug prints world_ready/sample_ms/
+  tick_ms.
+- Live self-test: ents=4 steady over 35 s, sweep==calls, tick_ms 23-50 (one
+  214 ms spike), fail ~2/s. CTest 18/18, exe copied to GojiWare-LATEST.

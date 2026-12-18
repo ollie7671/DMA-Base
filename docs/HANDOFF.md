@@ -1,4 +1,31 @@
-## Latest checkpoint — 2026-12-18 adaptive skeleton sweep (fixes blinking / slow acquisition)
+## Latest checkpoint — 2026-12-18 hot-chunk feed cycle: stable ~20-30 ticks/s live
+
+User: ESP still choppy after the adaptive sweep. Live NOCACHE probe: working 1 MiB
+chunk reads are ~6 ms, but the uncommitted chunks (0, 61..67, 70) time out for
+0.18-0.48 s each. Debug before: `ents=3 sweep=310 next=4/8 hot=2 calls=660 ...`
+(the cold rotation kept hitting the timing-out chunks -> ticks stalled; a slow
+failed read on a hot chunk also parked it -> ents dropped to 0 for a couple of s).
+Changes in `skeleton_feed.hpp`:
+- Cycle = hot prefix + 2-3 cold chunks; publish as soon as every hot chunk of
+  the cycle has been read (normally one tick -> entities refresh every tick).
+  `cold_chunks_per_queue` 3, budget `max(chunks_per_tick=8, hot_end+2)`.
+- Slow failed read (> 40 ms) on a cold chunk parks it for 48 cycles
+  (`skip`); hot chunks are never parked on the first failure: they keep their
+  score (unread hot chunks do not decay) and are retried later in the cycle
+  (max 2, cheap misses only) or next cycle; only 3+ consecutive slow / 6+ fast
+  failures park them.
+- Camera chain checked every 4 ticks (or after a miss) instead of every tick.
+- Adapter sample retried 14 x 6 ms on a transient root miss (was 6 x 8 ms);
+  the adapter error stays in the status (`| adapter: ...`) and the debug file
+  prints `world_ready`, `entities`, `sample_ms`, status `tick_ms=`.
+- `skeleton_scan` test updated to the cycle model (publish on hot completion,
+  carry-over cold chunks, failed hot chunk keeps score, skip/camera checks).
+Live run (PID 21520, game up, 35 s, same exe as GojiWare-LATEST): ents=4 steady,
+`hot` 1..3, `sweep == calls` (one publish per tick), tick_ms 23-50 (one 214 ms
+spike from a slow failed cold read), fail ~2/s. CTest 18/18. `GojiWare.exe`
+copied to `GojiWare-LATEST`.
+
+## Checkpoint — 2026-12-18 adaptive skeleton sweep (fixes blinking / slow acquisition)
 
 Bones drew live (screenshot: two player rigs + boxes), but sporadically, and the
 acquisition graph looked frozen. Live debug: `ents=5 sweep=66 ... calls=600
