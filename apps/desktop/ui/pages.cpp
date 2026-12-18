@@ -40,6 +40,13 @@ void key_combo(const char *label, int &key, int other1, int other2) {
 }
 } // namespace
 
+float page_scroll_max(int page) {
+    // Bottom logical y of the content on each page (content region ends at 666).
+    constexpr float bottom[] = {640, 640, 1258, 640, 640, 640, 640, 640, 640};
+    const float b = bottom[std::clamp(page, 0, page_count - 1)];
+    return b > 666 ? b - 666 + 14 : 0.f;
+}
+
 void UI::content() {
     switch (state.page) {
     case 0:
@@ -49,21 +56,24 @@ void UI::content() {
         lab();
         break;
     case 2:
-        connection();
+        aim();
         break;
     case 3:
-        settings();
+        connection();
         break;
     case 4:
-        performance();
+        settings();
         break;
     case 5:
-        diagnostics();
+        performance();
         break;
     case 6:
-        misc();
+        diagnostics();
         break;
     case 7:
+        misc();
+        break;
+    case 8:
         fuser();
         break;
     }
@@ -98,7 +108,7 @@ void UI::lab() {
         ImGui::SetNextWindowSize(ImVec2(360 * s, 520 * s), ImGuiCond_Appearing);
         ImGui::PushItemWidth(200 * s);
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(accent), "VIRTUAL AIM LAB");
-        ImGui::TextDisabled("Synthetic bones only. No game data or system mouse output.");
+        ImGui::TextDisabled("Fixture preview here. The Aim page aims at live skeleton bones and the MAKCU output.");
         if (ImGui::CollapsingHeader("Selection and cones", ImGuiTreeNodeFlags_DefaultOpen)) {
             dslider("Acquisition cone (deg)", c.acquire_deg, .1f, 45, "%.1f");
             c.release_deg = std::max(c.release_deg, c.acquire_deg);
@@ -117,6 +127,7 @@ void UI::lab() {
             dslider("Stale threshold (ms)", c.stale_ms, 1, 1000, "%.0f");
         }
         if (ImGui::CollapsingHeader("ABCurves movement", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::Checkbox("Aim at live skeleton (Aim page)", &lab.live_aim);
             ImGui::Checkbox("ABCurves shaping", &lab.abc_enabled);
             dslider("Curve (arc)", lab.abc_curve, 0, 1, "%.2f");
             dslider("Smoothing", lab.abc_smoothing, 0, 1, "%.2f");
@@ -176,10 +187,7 @@ void UI::lab() {
         ImGui::EndPopup();
     }
 
-    // Live fixture simulation drawn inside the reticle preview.
-    rt.aim_sim.camera.width = 389;
-    rt.aim_sim.camera.height = 205;
-    rt.tick_aim(host.frame_ms, state.profile, host.window_focused, !ImGui::GetIO().WantTextInput);
+    // Live fixture simulation drawn inside the reticle preview (advanced once per frame in main).
     const auto &sim = rt.aim_sim;
     fill(625, 222, 389, 205, rgb(10, 13, 19), 9);
     for (int j = -7; j <= 7; ++j)
@@ -242,6 +250,125 @@ void UI::lab() {
     if (smooth != static_cast<float>(c.strength) * 100.f) c.strength = smooth / 100.0;
 }
 
+// Main-menu aimbot page: every aim controller option in one scrollable place.
+// The controller itself is shared with the Virtual aim lab; "Aim at live skeleton"
+// switches the output from the fixture scene to the snapshot's 14-joint entity.
+void UI::aim() {
+    auto &p = state.cfg();
+    auto &rt = *state.runtime;
+    auto &lab = p.aim;
+    auto &c = lab.aim;
+    constexpr float lx = 123, lw = 443, rx = 626, rw = 387;
+    auto dslider_at = [&](const char *label, double &value, float lo, float hi, float step, const char *fmt,
+                          float x, float cy, float w) {
+        float f = static_cast<float>(value);
+        slider(label, f, lo, hi, step, fmt, x, cy, w);
+        value = std::clamp<double>(f, lo, hi);
+    };
+    auto islider_at = [&](const char *label, int &value, int lo, int hi, float x, float cy, float w) {
+        slider_num(label, value, lo, hi, 1, "%.0f", x, cy, w);
+    };
+
+    card(102, 151, 485, 322, "Aim control", Icon::Aim);
+    toggle("Enable aimbot", c.enabled, lx, 232, lw);
+    toggle("Aim at live skeleton", lab.live_aim, lx, 278, lw);
+    tip("Off: synthetic fixture scene (Virtual aim lab). On: the snapshot's 14-joint skeleton entity.");
+    combo("Activation", lab.activation, {"Hold", "Toggle", "Always"}, lx, 326, lw);
+    combo("Local key", lab.key, {"Space", "Left Shift", "Left Alt", "V"}, lx, 374, lw);
+    int bone = std::clamp(static_cast<int>(c.bone), 0, 6);
+    combo("Target bone", bone,
+          {"Head", "Chest", "Pelvis", "Neck", "Right shoulder", "Left shoulder", "Closest"}, lx, 422, lw);
+    c.bone = static_cast<baseline::aim::Bone>(bone);
+
+    card(102, 487, 485, 336, "Cones & filters", Icon::Sliders);
+    dslider_at("Cone (deg)", c.acquire_deg, 1, 45, 0.1f, "%.1f", lx, 568, lw);
+    c.release_deg = std::max(c.release_deg, c.acquire_deg);
+    dslider_at("Release cone (deg)", c.release_deg, static_cast<float>(c.acquire_deg), 60, 0.5f, "%.1f", lx, 612, lw);
+    dslider_at("Max distance", c.max_distance, 1, 200, 1.f, "%.0f", lx, 656, lw);
+    toggle("Keep target lock", c.lock_target, lx, 700, lw);
+    toggle("Visible only", c.require_visible, lx, 736, lw);
+    toggle("Skip friendly", c.skip_friendly, lx, 772, lw);
+    toggle("Invert vertical", c.invert_y, lx, 808, lw);
+
+    card(102, 837, 485, 407, "Response", Icon::Pulse);
+    dslider_at("Half-life X (ms)", c.half_life_ms, 0, 500, 1.f, "%.0f", lx, 918, lw);
+    dslider_at("Half-life Y (ms)", c.half_life_y_ms, 0, 500, 1.f, "%.0f", lx, 962, lw);
+    dslider_at("Strength", c.strength, 0, 1, 0.01f, "%.2f", lx, 1006, lw);
+    dslider_at("Speed X (deg/s)", c.max_speed_deg_s, 1, 720, 1.f, "%.0f", lx, 1050, lw);
+    dslider_at("Speed Y (deg/s)", c.max_speed_y_deg_s, 1, 720, 1.f, "%.0f", lx, 1094, lw);
+    dslider_at("Accel limit (deg/s2)", c.max_accel_deg_s2, 1, 10000, 10.f, "%.0f", lx, 1138, lw);
+    islider_at("Counts / tick", c.max_counts, 1, 512, lx, 1182, lw);
+    dslider_at("Stale threshold (ms)", c.stale_ms, 1, 1000, 1.f, "%.0f", lx, 1226, lw);
+
+    card(605, 151, 429, 260, "Live scene & status", Icon::Scan);
+    auto live_status = [&]() -> std::pair<const char *, Color> {
+        if (!lab.live_aim) return {"Live aim off (fixture scene)", muted};
+        if (!rt.snapshot) return {"No snapshot yet", muted};
+        if (!rt.snapshot->world_ready) return {"World not ready (camera not read)", muted};
+        if (!rt.live_scene_ok) return {"No 14-joint skeleton entity", rose};
+        if (!c.enabled) return {"Controller disabled", muted};
+        return {baseline::aim::status_name(rt.live_output.status),
+                rt.live_output.status == baseline::aim::Status::Tracking ? accent : white};
+    };
+    {
+        const auto st = live_status();
+        text(rx, 232, "Live state", label, 15);
+        right(rx + rw, 232, st.first, st.second, 14, bold);
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "%d entities | %.1f deg FOV",
+                      rt.snapshot ? static_cast<int>(rt.snapshot->entities.size()) : 0, rt.live_fov_deg);
+        text(rx, 270, "Snapshot", label, 15);
+        right(rx + rw, 270, buf, white, 13, bold);
+        std::snprintf(buf, sizeof(buf), "%+d,%+d | %d ms ticks", rt.live_frame_dx, rt.live_frame_dy, rt.live_frame_ticks);
+        text(rx, 308, "Live tick report", label, 15);
+        right(rx + rw, 308, lab.live_aim && rt.live_scene_ok && c.enabled ? buf : "-", white, 13, bold);
+        std::snprintf(buf, sizeof(buf), "target %llu | %s", static_cast<unsigned long long>(rt.live_output.target),
+                      baseline::aim::bone_name(rt.live_output.bone));
+        text(rx, 346, "Target", label, 15);
+        right(rx + rw, 346, lab.live_aim && rt.live_scene_ok && c.enabled ? buf : "-", white, 13, bold);
+        std::snprintf(buf, sizeof(buf), "%.2f deg | %llu live ticks", rt.live_output.error.angle, rt.live_ticks);
+        text(rx, 384, "Angular error", label, 15);
+        right(rx + rw, 384, lab.live_aim && rt.live_scene_ok && c.enabled ? buf : "-", white, 13, bold);
+    }
+
+    card(605, 425, 429, 300, "Calibration", Icon::Sliders);
+    islider_at("DPI", c.dpi, 100, 6400, rx, 506, rw);
+    dslider_at("Hip cm / 360", c.hip_cm360, 1, 150, 0.5f, "%.1f", rx, 550, rw);
+    dslider_at("ADS cm / 360", c.ads_cm360, 1, 150, 0.5f, "%.1f", rx, 594, rw);
+    dslider_at("Vertical ratio", c.vertical_ratio, 0.1f, 3, 0.01f, "%.2f", rx, 638, rw);
+    dslider_at("Hip camera FOV", lab.hip_fov, 30, 140, 1.f, "%.0f", rx, 682, rw);
+
+    card(605, 739, 429, 270, "ABCurves movement", Icon::Pulse);
+    toggle("ABCurves shaping", lab.abc_enabled, rx, 820, rw);
+    dslider_at("Curve (arc)", lab.abc_curve, 0, 1, 0.01f, "%.2f", rx, 862, rw);
+    dslider_at("Smoothing", lab.abc_smoothing, 0, 1, 0.01f, "%.2f", rx, 904, rw);
+    dslider_at("Strength", lab.abc_strength, 0.05f, 3, 0.01f, "%.2f", rx, 946, rw);
+    dslider_at("Jitter", lab.abc_jitter, 0, 1, 0.01f, "%.2f", rx, 988, rw);
+    {
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "real reports seen: %d / 256 window", rt.abc_history_ready());
+        text(rx, 1022, buf, rt.abc_hist_prepared ? accent : muted, 12, bold);
+    }
+
+    card(605, 1023, 429, 230, "Output", Icon::Plug);
+#ifdef GOJI_HAVE_MAKCU
+    text(rx, 1100, "MAKCU", label, 15);
+    right(rx + rw, 1100, rt.makcu_status.c_str(), rt.makcu_status.rfind("connected", 0) == 0 ? accent : muted, 13, bold);
+    if (button("Test move (+10,+10)", rx, 1150, 190)) rt.makcu_test_move();
+    text(rx + 205, 1150, rt.abc_makcu.connected() ? "Device output active" : "Dry-run only (no device)",
+         rt.abc_makcu.connected() ? accent : muted, 12, bold);
+#else
+    text(rx, 1100, "Output", label, 15);
+    right(rx + rw, 1100, "Dry-run only", muted, 13, bold);
+#endif
+    {
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "last %+d,%+d | shaped %llu | dry events %zu", rt.abc_last_dx, rt.abc_last_dy,
+                      static_cast<unsigned long long>(rt.abc_sent), rt.abc_dry.events.size());
+        text(rx, 1196, buf, muted, 12);
+        text(rx, 1222, rt.notice.c_str(), muted, 12);
+    }
+}
 void UI::settings() {
     auto &p = state.cfg();
     auto &rt = *state.runtime;
@@ -414,9 +541,19 @@ void UI::fuser() {
     card(605, 151, 429, 286, "MAKCU input", Icon::Plug);
     rt.ensure_monitor(p);
     text(rightX, 232, "Device", muted, 15);
+#ifdef GOJI_HAVE_MAKCU
+    right(1030, 232, rt.makcu_status.c_str(), rt.abc_makcu.connected() ? accent : white, 13, bold);
+    {
+        const std::string detected = rt.makcu_detected();
+        const std::string port = rt.makcu_port[0] ? std::string(rt.makcu_port) : (detected.empty() ? "auto (none found)" : detected);
+        text(rightX, 276, "COM port", muted, 15);
+        right(1030, 276, port.c_str(), white, 13, bold);
+    }
+#else
     right(1030, 232, "MAKCU (makcu-cpp)", white, 15, bold);
     text(rightX, 276, "Buttons", muted, 15);
     right(1030, 276, "L R M side1 side2", white, 15, bold);
+#endif
     text(rightX, 320, "Display", muted, 15);
     right(1030, 320, std::string(1, '0' + static_cast<char>(monitor + 1)).c_str(), white, 15, bold);
     text(rightX, 364, "Fuser mode", muted, 15);

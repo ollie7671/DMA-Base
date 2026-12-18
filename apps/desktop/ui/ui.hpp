@@ -20,17 +20,21 @@ constexpr Color body = rgb(24, 25, 33), shell = rgb(16, 17, 23), panel = rgb(18,
 constexpr Color line = rgb(42, 44, 56), edge = rgb(49, 52, 67), label = rgb(203, 207, 220),
                 muted = rgb(147, 153, 174);
 inline Color alpha(Color c, int a) { return (c & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT); }
-inline const char *pages[] = {"Visuals",     "Virtual aim lab", "Connection", "Settings",
-                              "Performance", "Diagnostics",     "Misc",       "Fuser"};
+inline const char *pages[] = {"Visuals",     "Virtual aim lab", "Aim",      "Connection", "Settings",
+                              "Performance", "Diagnostics",     "Misc",     "Fuser"};
 inline const char *visualTabs[] = {"Players", "AI", "World", "Snapshot"};
 inline const char *profiles[] = {"Default profile", "Minimal", "Detailed"};
-inline constexpr Icon pageIcons[] = {Icon::Eye,   Icon::Aim,  Icon::Plug, Icon::Settings,
+inline constexpr Icon pageIcons[] = {Icon::Eye,   Icon::Scan, Icon::Aim,  Icon::Plug, Icon::Settings,
                                      Icon::Pulse, Icon::File, Icon::Grid, Icon::Monitor};
+constexpr int page_count = 9;
+// Vertical scroll range (logical px) of each page's content; 0 = fits without scrolling.
+float page_scroll_max(int page);
 
 struct State {
     goji_app::Runtime *runtime = nullptr;
     int page = 0, tab = 0, profile = 0;
     bool pink = false, expanded = false, showTips = true, reduceMotion = false;
+    float scroll = 0.f, scroll_target = 0.f;
     char search[100] = {};
     goji_app::UiProfile &cfg() { return runtime->profiles[profile]; }
     const goji_app::UiProfile &cfg() const { return runtime->profiles[profile]; }
@@ -40,7 +44,7 @@ struct State {
         if (i == profile) pink = cfg().settings.evolved;
     }
     explicit State(Host &h, goji_app::Runtime *rt)
-        : runtime(rt), page(std::clamp(h.startPage, 0, 7)), tab(std::clamp(h.startTab, 0, 3)) {
+        : runtime(rt), page(std::clamp(h.startPage, 0, page_count - 1)), tab(std::clamp(h.startTab, 0, 3)) {
         if (h.startPink) cfg().settings.evolved = true;
         pink = cfg().settings.evolved;
     }
@@ -52,13 +56,17 @@ struct UI {
     ImDrawList *d;
     ImVec2 origin;
     float s;
+    float scroll = 0.f;
     Color accent;
     explicit UI(Host &h, State &st)
         : host(h), state(st), d(ImGui::GetWindowDrawList()), origin(ImGui::GetWindowPos()), s(h.scale),
           accent(st.accent()) {}
-    ImVec2 pt(float x, float y) const { return {origin.x + x * s, origin.y + y * s}; }
+    // Logical y -> screen y, shifted up by the page scroll offset (0 for rail/header/title).
+    ImVec2 pt(float x, float y) const { return {origin.x + x * s, origin.y + (y - scroll) * s}; }
     ImVec2 sz(float w, float h) const { return {w * s, h * s}; }
-    ImVec2 snap(float x, float y) const { return {origin.x + std::round(x * s), origin.y + std::round(y * s)}; }
+    ImVec2 snap(float x, float y) const {
+        return {origin.x + std::round(x * s), origin.y + std::round((y - scroll) * s)};
+    }
     void fill(float x, float y, float w, float h, Color c, float r = 0) {
         d->AddRectFilled(snap(x, y), snap(x + w, y + h), c, r * s);
     }
@@ -120,6 +128,7 @@ struct UI {
     void visual();
     void preview(bool big);
     void lab();
+    void aim();
     void connection();
     void settings();
     void performance();

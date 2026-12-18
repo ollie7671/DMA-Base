@@ -121,19 +121,32 @@ void UI::connection() {
 
     const bool offline = !running && !replay, shown = rt.show_entities && !offline;
     card(102, 427, 485, 213, "Source details", Icon::Layers);
-    row(*this, 122, 511, 445, "Data", offline ? "None" : replay ? "Recorded sample" : rt.source_label());
+    row(*this, 122, 486, 445, "Data", offline ? "None" : replay ? "Recorded sample" : rt.source_label());
     char count[64];
     if (offline) std::snprintf(count, sizeof(count), "None");
     else if (!rt.show_entities) std::snprintf(count, sizeof(count), "Hidden");
     else if (snap) std::snprintf(count, sizeof(count), "%zu shown", snap->entities.size());
     else std::snprintf(count, sizeof(count), "Waiting");
-    row(*this, 122, 556, 445, "Entities shown", count);
+    row(*this, 122, 522, 445, "Entities shown", count);
 #ifdef GOJI_HAVE_MAKCU
-    row(*this, 122, 601, 300, "MAKCU", rt.makcu_status.c_str(), rt.makcu_status == "connected" ? accent : muted);
-    if (tool("makcu_connect_btn", Icon::Plug, 540, 601, "Connect / disconnect MAKCU"))
-        (rt.makcu_status == "connected") ? rt.makcu_disconnect() : rt.makcu_connect("");
-    if (tool("makcu_test_btn", Icon::Aim, 505, 601, "Test move (nudge mouse 5 px and back)"))
-        rt.makcu_test_move();
+    {
+        const bool connected = rt.abc_makcu.connected();
+        text(122, 558, "MAKCU", label, 15);
+        right(448, 558, rt.makcu_status.c_str(), connected ? accent : muted, 13, bold);
+        if (tool("makcu_connect_btn", Icon::Plug, 540, 558, "Connect / disconnect MAKCU"))
+            connected ? rt.makcu_disconnect() : rt.makcu_connect(rt.makcu_port);
+        if (tool("makcu_test_btn", Icon::Aim, 505, 558, "Test move: +10,+10"))
+            rt.makcu_test_move();
+        text(122, 598, "COM port", label, 15);
+        const std::string detected = rt.makcu_detected();
+        ImGui::SetCursorScreenPos(this->snap(198, 598 - 12));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, sz(6, 4));
+        ImGui::SetNextItemWidth(76 * s);
+        ImGui::InputTextWithHint("##makcu_port", "auto", rt.makcu_port, sizeof rt.makcu_port);
+        ImGui::PopStyleVar();
+        const std::string hint = detected.empty() ? "empty = auto-detect, none found" : "found: " + detected;
+        right(577, 598, hint.c_str(), detected.empty() ? muted : accent, 12, bold);
+    }
 #else
     row(*this, 122, 601, 445, "Device", rt.demo || rt.preview ? "Loopback demo" : "Offline", muted);
 #endif

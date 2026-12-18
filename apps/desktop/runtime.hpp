@@ -11,6 +11,7 @@
 #include "baseline/visuals/settings.hpp"
 #include "baseline/aim/presets.hpp"
 #include "baseline/aim/simulation.hpp"
+#include "baseline/aim/live_scene.hpp"
 #include "baseline/motion/abcurves_motion.hpp"
 #if __has_include(<makcu/makcu_c.h>)
 #include "baseline/devices/makcu.hpp"
@@ -19,7 +20,7 @@
 #include "baseline/core/report.hpp"
 #include "baseline/games/fixture.hpp"
 #include "baseline/games/adapter.hpp"
-#include "baseline/games/skeleton_scan.hpp"
+#include "baseline/games/skeleton_feed.hpp"
 #ifdef BASELINE_WITH_MEMPROCFS
 #include "baseline/platform/memprocfs.hpp"
 #endif
@@ -39,9 +40,6 @@ namespace goji_app {
 using Clock = std::chrono::steady_clock;
 using namespace baseline;
 namespace diag = baseline::diagnostics;
-inline void publish_skeleton_entity(baseline::Snapshot &snap, const std::array<baseline::skeleton::Vec3, 14> &j);
-inline int skel_dbg_reads_ok = 0, skel_dbg_reads_fail = 0, skel_dbg_hits = 0, skel_dbg_calls = 0;
-inline bool scan_publish_skeleton(baseline::Snapshot &snap, baseline::Backend &backend, const std::vector<std::pair<std::uint64_t, std::uint32_t>> &regions, double gx, double gy, double gz);
 
 /*
  * Presentation profile: all real settings and lab configurations for one of the
@@ -126,52 +124,10 @@ public:
                             // then scan writable memory for the skeleton instance at (cam XY, z-1.5) and publish the
                             // composed 81->14 joints into snapshot.entities.
                             static std::vector<std::pair<std::uint64_t, std::uint32_t>> skel_regions;
-                            if (skel_regions.empty()) {
-                                // live pte heap ranges that hold the skeleton instances (0x1BAD.. heap) + state/render pools
-                                skel_regions.emplace_back(0x1BAD1CA0000ULL, 0xB3A0000u);
-                                skel_regions.emplace_back(0x1BBDFB75000ULL, 0x32EA000u);
-                                skel_regions.emplace_back(0x1BB61F00000ULL, 0x6349C000u);
-                                skel_regions.emplace_back(0x1BD3AF40000ULL, 0x12000000u);
-                            }
-                            double cam_x = 0, cam_y = 0, cam_z = 0;
-                            bool camera_live = false;
-                            std::vector<baseline::Read> cr;
-                            cr.emplace_back(base + 0x36AE5358, 8);
-                            try { backend.read_many(cr, baseline::Phase::Diagnostics); } catch (...) {}
-                            if (cr[0].ok()) {
-                                const auto v = cr[0].value<std::uint64_t>();
-                                std::vector<baseline::Read> c2;
-                                c2.emplace_back(v + 0x10, 8);
-                                try { backend.read_many(c2, baseline::Phase::Diagnostics); } catch (...) {}
-                                if (c2[0].ok()) {
-                                    const auto a = c2[0].value<std::uint64_t>();
-                                    std::vector<baseline::Read> c3;
-                                    c3.emplace_back(a + 8, 8);
-                                    try { backend.read_many(c3, baseline::Phase::Diagnostics); } catch (...) {}
-                                    if (c3[0].ok()) {
-                                        const auto b = c3[0].value<std::uint64_t>();
-                                        std::vector<baseline::Read> c4;
-                                        c4.emplace_back(b + 0xBE0, 12);
-                                        try { backend.read_many(c4, baseline::Phase::Diagnostics); } catch (...) {}
-                                        if (c4[0].ok()) {
-                                            const auto &d = c4[0].data;
-                                            float f[3];
-                                            std::memcpy(f, d.data(), 12);
-                                            if (std::isfinite(f[0]) && std::isfinite(f[1]) && std::isfinite(f[2]) && std::abs(f[0]) < 2000 && std::abs(f[1]) < 2000 && std::abs(f[2]) < 2000) {
-                                                camera_live = true; cam_x = f[0]; cam_y = f[1]; cam_z = f[2];
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            bool skel_found = false;
-                            if (camera_live)
-                                skel_found = scan_publish_skeleton(snapshot, backend, skel_regions, cam_x, cam_y, cam_z - 1.5);
-                            snapshot.status = std::string("skelfeed cam=") + (camera_live ? "1" : "0") +
-                                " g=(" + std::to_string(cam_x) + "," + std::to_string(cam_y) + "," + std::to_string(cam_z - 1.5) + ")" +
-                                " found=" + (skel_found ? "1" : "0") + " ents=" + std::to_string(snapshot.entities.size()) +
-                                " calls=" + std::to_string(skel_dbg_calls) + " ok=" + std::to_string(skel_dbg_reads_ok) +
-                                " fail=" + std::to_string(skel_dbg_reads_fail) + " hits=" + std::to_string(skel_dbg_hits);
+                            if (skel_regions.empty()) skel_regions = baseline::skeleton::live_regions();
+                            baseline::skeleton::feed(snapshot, backend, skel_regions, base, snapshot.status);
+                            // The scan can take longer than the stale window; the frame is fresh as of publish.
+                            snapshot.captured = Clock::now();
                             {
                                 static int dbg_tick = 0;
                                 if ((++dbg_tick % 30) == 0) {
@@ -238,57 +194,6 @@ inline std::string key_name(int key) {
     return "Pause";
 }
 
-inline void publish_skeleton_entity(baseline::Snapshot &snap, const std::array<baseline::skeleton::Vec3, 14> &j) {
-    baseline::Entity e;
-    e.id = 0x534B454C;
-    e.label = "skeleton";
-    e.health = 100;
-    e.bones.reserve(14);
-    for (std::size_t i = 0; i < 14; ++i)
-        e.bones.push_back(baseline::Vec3{j[i].x, j[i].y, j[i].z});
-    e.feet = e.bones[11];
-    e.head = e.bones[3];
-    snap.entities.push_back(std::move(e));
-}
-
-// Scan the given address regions (e.g. writable pte ranges) for the skeleton
-// instance whose world position equals the camera ground point (cam XY, z-1.5);
-// compose 81 -> 14 joints and publish them as an entity with bones.
-inline bool scan_publish_skeleton(baseline::Snapshot &snap, baseline::Backend &backend,
-                                  const std::vector<std::pair<std::uint64_t, std::uint32_t>> &regions,
-                                  double gx, double gy, double gz) {
-    ++skel_dbg_calls;
-    for (const auto &rg : regions) {
-        for (std::uint64_t off = 0; off < rg.second; off += 0x100000) {
-            const auto len = static_cast<std::uint32_t>(std::min<std::uint64_t>(0x100000, rg.second - off));
-            std::vector<baseline::Read> r;
-            r.emplace_back(rg.first + off, len);
-            try { backend.read_many(r, baseline::Phase::Diagnostics); } catch (...) { ++skel_dbg_reads_fail; continue; }
-            if (!r[0].ok()) { ++skel_dbg_reads_fail; continue; }
-            ++skel_dbg_reads_ok;
-            const auto *b = r[0].data.data();
-            for (std::uint32_t p = 0x40; p + 16 <= len; p += 4) {
-                float f[4];
-                std::memcpy(f, b + p, 16);
-                if (f[3] != 1.0f || std::abs(f[0] - gx) > 0.3 || std::abs(f[1] - gy) > 0.3 || std::abs(f[2] - gz) > 0.3)
-                    continue;
-                const auto inst = baseline::skeleton::parse_instance(b + p - 0x40, 0x50);
-                if (!inst) continue;
-                std::vector<baseline::Read> br;
-                br.emplace_back(inst->bone_array, static_cast<std::uint32_t>(inst->count * 32));
-                try { backend.read_many(br, baseline::Phase::Details); } catch (...) { continue; }
-                if (!br[0].ok()) continue;
-                const auto joints = baseline::skeleton::compose_14_joints(b + p - 0x40, 0x50, br[0].data.data(), br[0].data.size());
-                if (!joints) continue;
-                publish_skeleton_entity(snap, *joints);
-                ++skel_dbg_hits;
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 struct Runtime {
     baseline::Profile game_profile;
     bool demo = true, inspection_only = false, preview = false;
@@ -321,6 +226,15 @@ struct Runtime {
     char aim_name[49] = "default";
 
     baseline::aim::Simulation aim_sim;
+    // Live aim: the same pure controller stepped on the snapshot's 14-joint skeleton entity.
+    baseline::aim::Controller live_ctrl;
+    baseline::aim::Output live_output;
+    double live_accum = 0, live_dropped_ms = 0;
+    int live_frame_dx = 0, live_frame_dy = 0, live_frame_ticks = 0;
+    unsigned long long live_ticks = 0;
+    double live_fov_deg = 0;
+    bool live_scene_ok = false;
+    std::uint64_t sim_reports_seen = 0;
     std::shared_ptr<const baseline::AbcurvesModel> abc_model;
     std::unique_ptr<baseline::AbcurvesMotion> abc_motion;
     baseline::DryRunMouse abc_dry;
@@ -328,28 +242,54 @@ struct Runtime {
     baseline::MakcuMouse abc_makcu;
     bool abc_makcu_tried = false, abc_use_makcu = false;
     std::string makcu_status = "disconnected";
+    char makcu_port[24] = ""; // optional manual port (e.g. COM5); empty = SDK auto-detect
+    // Ports the SDK recognises as MAKCU (CH343/CH340); empty when none is present.
+    static std::string makcu_detected() {
+        makcu_device_info_t found[8]{};
+        const int n = makcu_find_devices(found, 8);
+        std::string list;
+        for (int i = 0; i < n; ++i) {
+            if (!list.empty()) list += ", ";
+            list += found[i].port;
+        }
+        return list;
+    }
     bool makcu_connect(const std::string &port) {
         try {
             const bool ok = abc_makcu.connect(port);
-            makcu_status = ok ? "connected" : ("error: " + abc_makcu.error());
+            if (ok) {
+                abc_makcu_tried = true;
+                abc_use_makcu = true;
+                makcu_status = "connected " + abc_makcu.port();
+            } else {
+                makcu_status = "error: " + (abc_makcu.error().empty() ? std::string("no MAKCU port found - enter COM port") : abc_makcu.error());
+            }
             return ok;
         } catch (const std::exception &e) {
             makcu_status = e.what();
             return false;
         }
     }
-    void makcu_disconnect() { abc_makcu.disconnect(); makcu_status = "disconnected"; }
+    void makcu_disconnect() { abc_makcu.disconnect(); abc_use_makcu = false; makcu_status = "disconnected"; }
     void makcu_test_move() {
-        if (abc_makcu.connected()) {
-            abc_makcu.move(10, 10);
-            makcu_status = "test move sent (diag +10,+10)";
-        } else
+        if (!abc_makcu.connected()) {
             makcu_status = "not connected";
+            return;
+        }
+        if (abc_makcu.move(10, 10))
+            makcu_status = "move sent (+10,+10) on " + abc_makcu.port();
+        else
+            makcu_status = "move failed: " + abc_makcu.error();
     }
 #endif
     bool abc_ready = false;
     unsigned long long abc_seed = 0;
     int abc_last_dx = 0, abc_last_dy = 0;
+    // ABCurves analysis history: the last 256 chronological 1 ms raw controller reports.
+    // Prepared profiles are only built from a full window of real reports (never zeros).
+    std::array<baseline::MouseReport, 256> abc_hist{};
+    std::size_t abc_hist_pos = 0;
+    std::uint64_t abc_hist_total = 0, abc_hist_prepared = 0, abc_sent = 0;
     bool aim_latched = false, ads = false;
     float relay_x = 0, relay_y = 0;
 
@@ -396,7 +336,7 @@ struct Runtime {
         p.settings.corner_boxes = true;
         p.settings.health_bars = true;
         p.settings.labels = true;
-        p.settings.skeletons = false;
+        p.settings.skeletons = true; // draw the 14-joint skeleton feed on the fuser display
         p.settings.font_px = 14.f;
         p.aim.aim.enabled = false;
         p.aim.aim.acquire_deg = 16;
@@ -471,6 +411,13 @@ struct Runtime {
     void suspend_aim() {
         aim_latched = false;
         aim_sim.suspend();
+        live_ctrl.reset();
+        live_accum = 0;
+        live_frame_dx = live_frame_dy = live_frame_ticks = 0;
+        live_output = {};
+        live_output.status = baseline::aim::Status::Inactive;
+        sim_reports_seen = aim_sim.report_total;
+        if (abc_motion) abc_motion->stop();
     }
 
     std::string mode_label() const {
@@ -530,8 +477,164 @@ struct Runtime {
         snapshot = s;
     }
 
-    // Advance the synthetic virtual aim simulation (fixture targets, logical
-    // counts only). No system mouse or device output leaves this function.
+    // ABCurves analysis history ring: observe one raw controller report per 1 ms tick.
+    void abc_observe(int dx, int dy) {
+        abc_hist[abc_hist_pos] = {static_cast<std::int16_t>(std::clamp(dx, -32768, 32767)),
+                                  static_cast<std::int16_t>(std::clamp(dy, -32768, 32767))};
+        abc_hist_pos = (abc_hist_pos + 1) % abc_hist.size();
+        ++abc_hist_total;
+    }
+    std::vector<baseline::MouseReport> abc_history() const {
+        std::vector<baseline::MouseReport> out;
+        out.reserve(abc_hist.size());
+        for (std::size_t i = 0; i < abc_hist.size(); ++i)
+            out.push_back(abc_hist[(abc_hist_pos + i) % abc_hist.size()]);
+        return out;
+    }
+    int abc_history_ready() const {
+        return static_cast<int>(std::min<std::uint64_t>(256, abc_hist_total - std::min(abc_hist_total, abc_hist_prepared)));
+    }
+
+    void ensure_abc() {
+        if (abc_ready) return;
+        try {
+            std::error_code ec;
+            const auto cwd = std::filesystem::current_path(ec);
+            const auto candidates = {cwd / "models/renderer_global_h80.bin",
+                                     cwd / "vendor/abcurves/models/renderer_global_h80.bin",
+                                     root / "models/renderer_global_h80.bin",
+                                     root / "vendor/abcurves/models/renderer_global_h80.bin"};
+            for (const auto &cand : candidates) {
+                if (std::filesystem::exists(cand)) {
+                    abc_model = baseline::AbcurvesModel::load(cand.string());
+                    break;
+                }
+            }
+            if (!abc_model) {
+                notice = "ABCurves model not found: place renderer_global_h80.bin in models\\ next to GojiWare.exe";
+                return;
+            }
+            abc_motion = std::make_unique<baseline::AbcurvesMotion>(abc_model);
+            abc_ready = true;
+        } catch (const std::exception &e) {
+            notice = e.what();
+            abc_ready = false;
+        }
+    }
+
+    // Shape one raw controller tick report through ABCurves (when enabled and a full window of
+    // real 1 ms reports has been observed) and dispatch it to MAKCU (or the dry-run transport).
+    // Called from the render tick only; the MAKCU wrapper owns the serial device.
+    void aim_dispatch(const baseline::aim::LabConfig &cfg, int dx, int dy) {
+        if (dx == 0 && dy == 0) {
+            if (abc_motion && abc_motion->active()) abc_motion->stop();
+            return;
+        }
+        if (!abc_dry.connected()) abc_dry.connect("");
+#ifdef GOJI_HAVE_MAKCU
+        if (!abc_makcu_tried) {
+            abc_makcu_tried = true;
+            if (abc_makcu.connected()) abc_use_makcu = true;
+            else if (makcu_port[0]) makcu_connect(makcu_port);
+            else try {
+                if (abc_makcu.connect("") && abc_makcu.connected()) {
+                    abc_use_makcu = true;
+                    makcu_status = "connected " + abc_makcu.port();
+                } else {
+                    abc_use_makcu = false;
+                    if (makcu_status == "disconnected") makcu_status = "auto-detect failed - enter COM port";
+                }
+            } catch (...) { abc_use_makcu = false; }
+        }
+        abc_use_makcu = abc_makcu.connected();
+        baseline::Mouse &out = abc_use_makcu ? static_cast<baseline::Mouse &>(abc_makcu)
+                                             : static_cast<baseline::Mouse &>(abc_dry);
+#else
+        baseline::Mouse &out = abc_dry;
+#endif
+        double sx = dx, sy = dy;
+        if (cfg.abc_enabled) {
+            ensure_abc();
+            if (abc_ready && abc_motion) {
+                // Re-prepare only from a complete window of 256 new real reports while idle.
+                if (!abc_motion->active() && abc_hist_total - abc_hist_prepared >= abc_hist.size()) {
+                    try {
+                        abc_motion->prepare(abc_history());
+                        abc_hist_prepared = abc_hist_total;
+                    } catch (const std::exception &e) {
+                        notice = e.what();
+                    }
+                }
+                if (abc_hist_prepared > 0) {
+                    try {
+                        if (!abc_motion->active()) abc_motion->begin(++abc_seed);
+                        const double ang = cfg.abc_curve * 0.5;
+                        const double k = cfg.abc_strength * (1.0 - 0.5 * cfg.abc_smoothing);
+                        sx = (dx * std::cos(ang) - dy * std::sin(ang)) * k;
+                        sy = (dx * std::sin(ang) + dy * std::cos(ang)) * k;
+                        const auto rep = abc_motion->step_and_send(out, baseline::MotionIntent{sx, sy});
+                        abc_last_dx = rep.dx;
+                        abc_last_dy = rep.dy;
+                        ++abc_sent;
+                        return;
+                    } catch (const std::exception &e) {
+                        notice = e.what();
+                        abc_motion->stop();
+                        return;
+                    }
+                }
+                // Fewer than 256 real reports so far: pass the raw controller counts through.
+            }
+        }
+        const int ix = static_cast<int>(std::lround(sx)), iy = static_cast<int>(std::lround(sy));
+        if (ix == 0 && iy == 0) return;
+        if (!out.move(ix, iy)) notice = "move failed: " + out.error();
+        else { abc_last_dx = ix; abc_last_dy = iy; ++abc_sent; }
+    }
+
+    // Advance the live controller on the snapshot skeleton at 1 ms logical ticks (max 50/frame).
+    // scene_from_snapshot (include/baseline/aim/live_scene.hpp) converts the view-projection
+    // matrix and the 14-joint skeleton entity into the controller's camera frame (6 aim bones).
+    void tick_live_aim(const baseline::aim::LabConfig &cfg, double frame_ms, bool active, bool ads_on,
+                       std::vector<std::pair<int, int>> &intents) {
+        intents.clear();
+        live_frame_dx = live_frame_dy = live_frame_ticks = 0;
+        baseline::aim::Scene scene;
+        double hfov = 0;
+        live_scene_ok = snapshot && snapshot->world_ready && aim::scene_from_snapshot(*snapshot, scene, hfov);
+        live_fov_deg = hfov;
+        if (!live_scene_ok || !cfg.aim.enabled || !active) {
+            live_ctrl.reset();
+            live_accum = 0;
+            live_output = {};
+            live_output.status = !cfg.aim.enabled ? baseline::aim::Status::Disabled
+                               : !active           ? baseline::aim::Status::Inactive
+                                                   : baseline::aim::Status::NoTarget;
+            return;
+        }
+        if (!std::isfinite(frame_ms) || frame_ms < 0) {
+            live_ctrl.reset();
+            live_accum = 0;
+            return;
+        }
+        const double admitted = std::min(frame_ms, 50.0);
+        live_dropped_ms += frame_ms - admitted;
+        live_accum += admitted;
+        while (live_accum >= 1.0 && live_frame_ticks < 50) {
+            live_output = live_ctrl.step(scene, cfg.aim, 0.001, true, true, ads_on);
+            live_accum -= 1.0;
+            ++live_frame_ticks;
+            ++live_ticks;
+            live_frame_dx += live_output.dx;
+            live_frame_dy += live_output.dy;
+            intents.emplace_back(live_output.dx, live_output.dy);
+        }
+    }
+
+    // Advance the aim controllers for this render frame: the synthetic lab simulation always
+    // runs (it feeds the reticle preview); the live controller runs when live aim is enabled.
+    // The selected controller's per-tick raw reports are observed for ABCurves history and
+    // dispatched to the MAKCU mouse wrapper (when connected) or the dry-run transport.
     void tick_aim(double frame_ms, int profile_idx, bool focused, bool allow_input) {
         if (profile_idx < 0 || profile_idx > 2) return;
         auto& cfg = profiles[profile_idx].aim;
@@ -542,66 +645,23 @@ struct Runtime {
         if (allow && cfg.activation == 1 && ImGui::IsKeyPressed(keys[cfg.key], false)) aim_latched = !aim_latched;
         bool active = allow && (cfg.activation == 2 || (cfg.activation == 1 ? aim_latched : ImGui::IsKeyDown(keys[cfg.key])));
         aim_sim.camera.horizontal_fov = ads ? cfg.ads_fov : cfg.hip_fov;
+        aim_sim.camera.width = 389;
+        aim_sim.camera.height = 205;
         if (before != aim::encode(cfg)) suspend_aim();
         aim_sim.advance(frame_ms, cfg.aim, active, allow, ads);
-        if (cfg.abc_enabled) {
-            if (!abc_ready) {
-                try {
-                    for (const auto &cand : {root / "vendor/abcurves/models/renderer_global_h80.bin",
-                                             root / "assets/abcurves/renderer_global_h80.bin",
-                                             root / "models/renderer_global_h80.bin"}) {
-                        if (std::filesystem::exists(cand)) {
-                            abc_model = baseline::AbcurvesModel::load(cand.string());
-                            break;
-                        }
-                    }
-                    if (abc_model) {
-                        abc_motion = std::make_unique<baseline::AbcurvesMotion>(abc_model);
-                        std::vector<baseline::MouseReport> hist(256, baseline::MouseReport{0, 0});
-                        abc_motion->prepare(hist);
-                        abc_ready = true;
-                    }
-                } catch (const std::exception &e) {
-                    notice = e.what();
-                    abc_ready = false;
-                }
-            }
-            if (abc_ready && abc_motion) {
-                const double ix = aim_sim.output.dx, iy = aim_sim.output.dy;
-                if (ix != 0 || iy != 0) {
-                    try {
-                        if (!abc_motion->active())
-                            abc_motion->begin(++abc_seed);
-                        const double ang = cfg.abc_curve * 0.5;
-                        const double k = cfg.abc_strength * (1.0 - 0.5 * cfg.abc_smoothing);
-                        const double sx = (ix * std::cos(ang) - iy * std::sin(ang)) * k;
-                        const double sy = (ix * std::sin(ang) + iy * std::cos(ang)) * k;
-#ifdef GOJI_HAVE_MAKCU
-                        if (!abc_makcu_tried) {
-                            abc_makcu_tried = true;
-                            try {
-                                abc_use_makcu = abc_makcu.connect("") && abc_makcu.connected();
-                            } catch (...) {
-                                abc_use_makcu = false;
-                            }
-                        }
-                        baseline::Mouse &abc_out = abc_use_makcu ? static_cast<baseline::Mouse &>(abc_makcu)
-                                                                 : static_cast<baseline::Mouse &>(abc_dry);
-#else
-                        baseline::Mouse &abc_out = abc_dry;
-#endif
-                        const auto rep = abc_motion->step_and_send(abc_out, baseline::MotionIntent{sx, sy});
-                        abc_last_dx = rep.dx;
-                        abc_last_dy = rep.dy;
-                    } catch (const std::exception &e) {
-                        notice = e.what();
-                        abc_motion->stop();
-                    }
-                } else if (abc_motion->active()) {
-                    abc_motion->stop();
-                }
-            }
+        std::vector<std::pair<int, int>> synthetic, live;
+        aim_sim.drain_reports(sim_reports_seen, synthetic);
+        if (cfg.live_aim) tick_live_aim(cfg, frame_ms, active, ads, live);
+        else {
+            live_ctrl.reset();
+            live_accum = 0;
+            live_frame_dx = live_frame_dy = live_frame_ticks = 0;
+            live_output = {};
+            live_output.status = baseline::aim::Status::Disabled;
         }
+        const auto &intents = cfg.live_aim ? live : synthetic;
+        for (const auto &[dx, dy] : intents) abc_observe(dx, dy);
+        for (const auto &[dx, dy] : intents) aim_dispatch(cfg, dx, dy);
     }
 
     baseline::Json report_document(const UiProfile&) const {
