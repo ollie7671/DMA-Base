@@ -137,7 +137,7 @@ def run_live():
     from live_scan import connect
     from cam_util import get_cam, rd
     vmm, p = connect()
-    c = get_cam(p, tries=10)
+    c = get_cam(p, tries=120)
     if not c:
         print("camera None (not in loaded world)")
         return
@@ -154,23 +154,38 @@ def run_live():
         return r if r and len(r) == PAGE else None
 
     def read(a, n):
+        p0 = a & ~0xFFF
         out = b''
-        for x in range(a, a + n, PAGE):
-            buf = read_page(x & ~0xFFF)
+        for pg in range(p0, a + n, PAGE):
+            buf = read_page(pg)
             out += buf if buf else b'\0' * PAGE
-        return out[a - (a & ~0xFFF):a - (a & ~0xFFF) + n] if n <= PAGE else out[0:n]
+        st = a - p0
+        return out[st:st + n]
 
-    cands = list(scan_instances(read_page, regs))
-    print("live instances:", len(cands))
-    loc = [x for x in cands if abs(x[1] - gx) < 0.5 and abs(x[2] - gy) < 0.5 and abs(x[3] - gz) < 0.5]
-    print("at ground point:", [(hex(x[0]), x[4]) for x in loc])
-    if not loc:
-        return
-    inst = read_inst(p.memory.read, loc[0][0])
-    wb = world_bones(inst)
-    print("bones=%d wq=%s wp=%s bbox=%s..%s" % (inst[0], inst[2], inst[3], np.round(wb.min(0), 2), np.round(wb.max(0), 2)))
-    for row in ascii_plot(wb, view, proj):
-        print("   |" + ''.join(row))
+    # Instances are transient: parse + read the bone array the instant a
+    # near-ground candidate is seen, not after the whole scan.
+    n_cand = 0
+    done = False
+    for cnd in scan_instances(read_page, regs):
+        n_cand += 1
+        if abs(cnd[1] - gx) < 0.5 and abs(cnd[2] - gy) < 0.5 and abs(cnd[3] - gz) < 0.5:
+            try:
+                inst = read_inst(read, cnd[0])
+                wb = world_bones(inst)
+                if len(wb) == 0:
+                    continue
+            except Exception as e:
+                print("  near-ground candidate", hex(cnd[0]), "read failed:", e)
+                continue
+            print("near-ground instance", hex(cnd[0]), "count", inst[0])
+            print("bones=%d wq=%s wp=%s bbox=%s..%s" % (inst[0], tuple(round(x, 3) for x in inst[2]), tuple(round(x, 2) for x in inst[3]), np.round(wb.min(0), 2), np.round(wb.max(0), 2)))
+            for row in ascii_plot(wb, view, proj):
+                print("   |" + ''.join(row))
+            done = True
+            break
+    print("live instances seen:", n_cand, "matched:", done)
+    if not done:
+        print("no near-ground instance could be read live (transient)")
 
 
 if __name__ == '__main__':
