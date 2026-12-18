@@ -324,7 +324,7 @@ Options parse_options(Surface &s) {
                 const DWORD size = GetFullPathNameW(argv[i + 1], cap, path, nullptr);
                 if (!size || size >= cap) throw std::runtime_error("Invalid capture path");
                 s.output = path;
-                if (i + 2 < argc) s.ui.startPage = std::clamp(int(std::wcstol(argv[i + 2], nullptr, 10)), 0, 6);
+                if (i + 2 < argc) s.ui.startPage = std::clamp(int(std::wcstol(argv[i + 2], nullptr, 10)), 0, 8);
                 if (i + 3 < argc) s.ui.startPink = !std::wcscmp(argv[i + 3], L"pink");
                 if (i + 4 < argc) s.ui.startTab = std::clamp(int(std::wcstol(argv[i + 4], nullptr, 10)), 0, 3);
                 break;
@@ -552,6 +552,8 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
         ImGui_ImplWin32_NewFrame();
         io.DeltaTime = static_cast<float>(frame_ms / 1000.0);
         ImGui::NewFrame();
+        // Aim runs every frame (not only on the lab page) so the live aimbot and the fuser overlay keep ticking.
+        runtime.tick_aim(frame_ms, state.profile, runtime.window_focused, !io.WantTextInput);
 
         auto *bg = ImGui::GetBackgroundDrawList();
         const auto &settings = state.cfg().settings;

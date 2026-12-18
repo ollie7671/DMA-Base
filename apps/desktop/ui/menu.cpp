@@ -59,11 +59,11 @@ void UI::rail() {
                            pt(44, 51), pt(47, 43), pt(33, 43), pt(39, 36), pt(57, 36), pt(49, 57),
                            pt(28, 57), pt(17, 49), pt(20, 38)};
     d->AddConcavePolyFilled(mark, IM_ARRAYSIZE(mark), accent);
-    const int order[] = {0, 1, 2, 4, 5, 6, 7, 3};
-    const int ys[] = {112, 170, 228, 286, 344, 402, 460, 618};
-    fill(20, 269, 36, 1, line);
+    const int order[] = {0, 1, 2, 3, 5, 6, 7, 8, 4};
+    const int ys[] = {112, 170, 228, 286, 344, 402, 460, 518, 618};
+    fill(20, 257, 36, 1, line);
     fill(20, 576, 36, 1, line);
-    for (int j = 0; j < 8; ++j) {
+    for (int j = 0; j < page_count; ++j) {
         int i = order[j];
         float y = float(ys[j]);
         if (hit(pages[i], 14, y - 23, 47, 46)) {
@@ -166,7 +166,7 @@ void UI::searchBox() {
         {0, 0, "Shell icon, shell name and backpack"}, {0, 0, "Feature presets"},
         {0, 1, "AI"}, {0, 2, "World / Loot and rarity"}, {0, 2, "Loot type and distance"},
         {0, 2, "Radar and server list"}, {0, 2, "Radar range"}, {0, 3, "Snapshot"},
-        {0, 3, "Snapshot ESP controls"}, {0, 3, "Label color and font size"},
+        {0, 3, "Snapshot ESP controls"}, {0, 3, "Label color and font size"}, {0, 3, "Read skeleton"},
         {1, 0, "Virtual aim lab"}, {1, 0, "FOV circle and snaplines"}, {1, 0, "Activation and priority"},
         {1, 0, "Selection and local key"}, {1, 0, "Keep target lock"}, {1, 0, "Visible only"},
         {1, 0, "Skip friendly"}, {1, 0, "Acquisition field of view"}, {1, 0, "Smoothing"},
@@ -174,18 +174,25 @@ void UI::searchBox() {
         {1, 0, "Response / half-life / speed / acceleration"}, {1, 0, "Sensitivity calibration"},
         {1, 0, "DPI / cm360 / vertical ratio / invert"}, {1, 0, "Hip and ADS camera FOV"},
         {1, 0, "Aim presets"}, {1, 0, "Simulation options and report"},
-        {2, 0, "Connection / Source"}, {2, 0, "Connect and disconnect"}, {2, 0, "Show entities"},
-        {2, 0, "Show session details"}, {2, 0, "Hide stale data"},
-        {3, 0, "Settings / Profiles"}, {3, 0, "Reset profile"}, {3, 0, "Saved presets"},
-        {3, 0, "Local hotkeys"}, {3, 0, "Display and frame cap"}, {3, 0, "Interface font"},
-        {3, 0, "Theme / Atomic Blue / Evolved Pink"}, {3, 0, "Tooltips and reduce motion"},
-        {3, 0, "Hide menu / close application"},
-        {4, 0, "Performance / Timings"}, {4, 0, "Frame time graph"}, {4, 0, "Acquisition timing"},
-        {4, 0, "Acquisition totals"}, {4, 0, "Copy report"},
-        {5, 0, "Diagnostics / Replay"}, {5, 0, "Guided capture"}, {5, 0, "Camera alignment"},
-        {5, 0, "Memory inspection"}, {5, 0, "Recording and replay"},
-        {6, 0, "Misc / Input passthrough"}, {6, 0, "Pointer style and size"}, {6, 0, "Show trail"},
-        {6, 0, "Reset virtual pointer"}, {6, 0, "About GojiWare"}};
+        {2, 0, "Aim / Aimbot"}, {2, 0, "Enable aimbot"}, {2, 0, "Aim at live skeleton"},
+        {2, 0, "Activation and local key"}, {2, 0, "Target bone and priority"}, {2, 0, "Aim cones"},
+        {2, 0, "Dead zone"}, {2, 0, "Response / half-life / speed / acceleration"},
+        {2, 0, "Counts per tick and stale threshold"}, {2, 0, "Keep target lock"},
+        {2, 0, "Invert vertical"}, {2, 0, "Sensitivity calibration"}, {2, 0, "ABCurves shaping"},
+        {2, 0, "MAKCU output status"}, {2, 0, "Test move"},
+        {3, 0, "Connection / Source"}, {3, 0, "Connect and disconnect"}, {3, 0, "Show entities"},
+        {3, 0, "Show session details"}, {3, 0, "Hide stale data"}, {3, 0, "MAKCU COM port"},
+        {4, 0, "Settings / Profiles"}, {4, 0, "Reset profile"}, {4, 0, "Saved presets"},
+        {4, 0, "Local hotkeys"}, {4, 0, "Display and frame cap"}, {4, 0, "Interface font"},
+        {4, 0, "Theme / Atomic Blue / Evolved Pink"}, {4, 0, "Tooltips and reduce motion"},
+        {4, 0, "Hide menu / close application"},
+        {5, 0, "Performance / Timings"}, {5, 0, "Frame time graph"}, {5, 0, "Acquisition timing"},
+        {5, 0, "Acquisition totals"}, {5, 0, "Copy report"},
+        {6, 0, "Diagnostics / Replay"}, {6, 0, "Guided capture"}, {6, 0, "Camera alignment"},
+        {6, 0, "Memory inspection"}, {6, 0, "Recording and replay"},
+        {7, 0, "Misc / Input passthrough"}, {7, 0, "Pointer style and size"}, {7, 0, "Show trail"},
+        {7, 0, "Reset virtual pointer"}, {7, 0, "About GojiWare"},
+        {8, 0, "Fuser display"}, {8, 0, "Fuser MAKCU input"}, {8, 0, "Fuser resolution and frame cap"}};
     auto lower = [](std::string t) {
         for (char &c : t)
             c = char(std::tolower(static_cast<unsigned char>(c)));
@@ -247,9 +254,42 @@ void draw(Host &host, State &st) {
         ui.rail();
         ui.header();
         ui.title();
+        // Scrollable content region (below the page title, right of the icon rail).
+        static int last_page = -1;
+        if (st.page != last_page) {
+            st.scroll = st.scroll_target = 0.f;
+            last_page = st.page;
+        }
+        const float maxScroll = page_scroll_max(st.page);
+        st.scroll_target = std::clamp(st.scroll_target, 0.f, maxScroll);
+        const ImVec2 mouse = ImGui::GetIO().MousePos;
+        const float lx = (mouse.x - ui.origin.x) / host.scale, ly = (mouse.y - ui.origin.y) / host.scale;
+        if (lx >= 76 && lx < 1060 && ly >= 144 && ly < 666 && !st.expanded &&
+            !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
+            const float wheel = ImGui::GetIO().MouseWheel;
+            if (wheel != 0.f) st.scroll_target = std::clamp(st.scroll_target - wheel * 56.f, 0.f, maxScroll);
+        }
+        st.scroll += (st.scroll_target - st.scroll) * std::min(1.f, ImGui::GetIO().DeltaTime * 18.f);
+        if (std::abs(st.scroll_target - st.scroll) < 0.25f) st.scroll = st.scroll_target;
+        ui.scroll = st.scroll;
+        const ImVec2 clipMin(ui.origin.x + 76 * ui.s, ui.origin.y + 144 * ui.s);
+        const ImVec2 clipMax(ui.origin.x + 1060 * ui.s, ui.origin.y + 666 * ui.s);
+        ui.d->PushClipRect(clipMin, clipMax, true);
+        ImGui::PushClipRect(clipMin, clipMax, true);
         ImGui::PushID(st.page);
         ui.content();
         ImGui::PopID();
+        ImGui::PopClipRect();
+        ui.d->PopClipRect();
+        ui.scroll = 0;
+        if (maxScroll > 0.f) {
+            // Slim scroll indicator on the right edge of the content region.
+            const float trackTop = 152.f, trackH = 492.f;
+            const float thumbH = std::max(36.f, trackH * 492.f / (492.f + maxScroll));
+            const float thumbY = trackTop + (trackH - thumbH) * (st.scroll / maxScroll);
+            ui.fill(1051, trackTop, 4, trackH, line, 2);
+            ui.fill(1051, thumbY, 4, thumbH, alpha(st.accent(), 210), 2);
+        }
         ui.searchBox();
     } else {
         ui.preview(true);
