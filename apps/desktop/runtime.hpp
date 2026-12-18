@@ -737,39 +737,16 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
                                   ImVec2(origin.x + static_cast<float>(pb->x), origin.y + static_cast<float>(pb->y)),
                                   color(cfg.text_color), cfg.box_thickness * scale);
             }
-        // Box from the projected 14 joints when available: a stable skeleton bounding box that
-        // does not jump between joints; other entities fall back to head/feet.
-        bool have_box = false;
-        ImVec2 a(0, 0), b(0, 0);
-        if (skeleton) {
-            double minx = 1e9, miny = 1e9, maxx = -1e9, maxy = -1e9;
-            int inside = 0;
-            for (const auto& p : pts) {
-                if (!p) continue;
-                if (p->x < 0 || p->y < 0 || p->x > size.x || p->y > size.y) continue;
-                minx = std::min(minx, p->x); maxx = std::max(maxx, p->x);
-                miny = std::min(miny, p->y); maxy = std::max(maxy, p->y);
-                ++inside;
-            }
-            const float h = static_cast<float>(maxy - miny);
-            if (inside >= 3 && h >= 3 * scale) {
-                const float padx = h * 0.12f + 3 * scale;
-                a = ImVec2(origin.x + static_cast<float>(minx) - padx, origin.y + static_cast<float>(miny) - 2 * scale);
-                b = ImVec2(origin.x + static_cast<float>(maxx) + padx, origin.y + static_cast<float>(maxy) + 2 * scale);
-                have_box = true;
-            }
-        }
-        if (!have_box) {
-            auto head = project(e.head, s->view_projection, size.x, size.y);
-            auto feet = project(e.feet, s->view_projection, size.x, size.y);
-            if (!head || !feet) continue;
-            float height = static_cast<float>(std::abs(head->y - feet->y));
-            if (height < 2 * scale) continue;
-            a = ImVec2(origin.x + static_cast<float>(feet->x) - height * .25f,
+        // Box from head/feet. For the skeleton feed these are the rig root and root + 1.66 m
+        // (fixed standing height), so the box does not wobble with the animated limb joints.
+        auto head = project(e.head, s->view_projection, size.x, size.y);
+        auto feet = project(e.feet, s->view_projection, size.x, size.y);
+        if (!head || !feet) continue;
+        const float height = static_cast<float>(std::abs(head->y - feet->y));
+        if (height < 2 * scale) continue;
+        const ImVec2 a(origin.x + static_cast<float>(feet->x) - height * .25f,
                        origin.y + static_cast<float>(std::min(head->y, feet->y)));
-            b = ImVec2(a.x + height * .5f, a.y + height);
-        }
-        const float height = b.y - a.y;
+        const ImVec2 b(a.x + height * .5f, a.y + height);
         if (cfg.filled)
             draw->AddRectFilled(a, b, (color(cfg.box_color) & 0x00ffffffu) | 0x25000000u);
         if (cfg.boxes) {

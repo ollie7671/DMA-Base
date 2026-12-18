@@ -65,6 +65,22 @@ inline std::optional<baseline::Vec3> read_camera_point(Backend &backend, Address
 }
 
 inline constexpr std::uint64_t camera_root_rva = 0x36AE5358ULL;
+
+// Camera eye position recovered from Snapshot::view_projection (M = transpose(view * projection)):
+// row0 = p00 * (R, -eye.R), row1 = p11 * (U, -eye.U), row3 = (F, -eye.F); eye = (eye.R)R + (eye.U)U + (eye.F)F.
+// Lets the local-player filter use the adapter's fresh matrix without extra memory reads.
+inline bool camera_eye_from_vp(const baseline::Matrix &m, baseline::Vec3 &eye) {
+    const auto &v = m.m;
+    const double p00 = std::sqrt(double(v[0]) * v[0] + double(v[1]) * v[1] + double(v[2]) * v[2]);
+    const double p11 = std::sqrt(double(v[4]) * v[4] + double(v[5]) * v[5] + double(v[6]) * v[6]);
+    if (!(p00 > 0.05) || !(p11 > 0.05) || !std::isfinite(p00) || !std::isfinite(p11)) return false;
+    const double er = -double(v[3]) / p00, eu = -double(v[7]) / p11, ef = -double(v[15]);
+    eye = {er * v[0] / p00 + eu * v[4] / p11 + ef * v[12],
+           er * v[1] / p00 + eu * v[5] / p11 + ef * v[13],
+           er * v[2] / p00 + eu * v[6] / p11 + ef * v[14]};
+    return std::isfinite(eye.x) && std::isfinite(eye.y) && std::isfinite(eye.z) && std::abs(eye.x) < 5000 &&
+           std::abs(eye.y) < 5000 && std::abs(eye.z) < 5000;
+}
 // Live heap window that holds the skeleton instances: snap9 rigs sat in 0x1BAD38..-0x1BAD7E..,
 // live hits were 0x1BAD3F..-0x1BAD46.. and 0x1BAD3B..-0x1BAD64.. (a few 1 MiB chunks hold every
 // instance). Swept in 1 MiB chunks; the first sweep visits all 71 chunks, later sweeps visit the
@@ -101,13 +117,14 @@ inline bool humanoid_pose_ok(const std::uint8_t *bones, std::int64_t count) {
         return v;
     };
     auto in = [](float v, float lo, float hi) { return v >= lo && v <= hi; };
-    if (!in(z(6), 0.45f, 1.15f)) return false;  // pelvis
-    if (!in(z(12), 0.70f, 1.45f)) return false; // chest
-    if (!in(z(17), 0.90f, 1.60f)) return false; // neck
-    if (!in(z(1), 1.00f, 1.85f)) return false;  // head
+    if (!in(z(6), 0.40f, 1.15f)) return false;  // pelvis
+    if (!in(z(12), 0.65f, 1.45f)) return false; // chest
+    if (!in(z(17), 0.85f, 1.60f)) return false; // neck
+    if (!in(z(1), 0.95f, 1.85f)) return false;  // head
     if (count <= 88) {
-        if (!in(z(8), 0.10f, 0.90f) || !in(z(7), 0.10f, 0.90f)) return false;   // knees
-        if (!in(z(29), -0.2f, 0.35f) || !in(z(28), -0.2f, 0.35f)) return false; // feet
+        // Knees and feet swing while running, so these bounds are loose; they still reject the zeroed joints.
+        if (!in(z(8), 0.08f, 1.00f) || !in(z(7), 0.08f, 1.00f)) return false;   // knees
+        if (!in(z(29), -0.25f, 0.75f) || !in(z(28), -0.25f, 0.75f)) return false; // feet
     }
     return true;
 }
@@ -117,7 +134,12 @@ inline bool is_model_space(const Vec3 &wp) {
     return std::abs(wp.x) < 4.0 && std::abs(wp.y) < 4.0 && wp.z > -3.0 && wp.z < 1.0;
 }
 
-inline Entity make_entity(const std::array<Vec3, 14> &j, std::uint64_t id) {
+// The ESP box is anchored to the rig root and a fixed standing height (root z + 1.66) rather
+// than to animated joints: the hand joints wobble between the game's pose copies (r_hand local
+// z 0.48 vs 1.22 live) and made the box change size every few frames.
+inline constexpr double rig_height = 1.66;
+
+inline Entity make_entity(const std::array<Vec3, 14> &j, const Vec3 &root, std::uint64_t id) {
     Entity e;
     e.id = id;
     e.label = "skeleton";
@@ -125,8 +147,8 @@ inline Entity make_entity(const std::array<Vec3, 14> &j, std::uint64_t id) {
     e.bones.reserve(14);
     for (std::size_t i = 0; i < 14; ++i)
         e.bones.push_back(baseline::Vec3{j[i].x, j[i].y, j[i].z});
-    e.feet = e.bones[11];
-    e.head = e.bones[3];
+    e.feet = baseline::Vec3{root.x, root.y, root.z};
+    e.head = baseline::Vec3{root.x, root.y, root.z + rig_height};
     return e;
 }
 
@@ -170,7 +192,7 @@ struct FeedState {
 };
 
 // Cold chunks (no recent rigs) kept rotated per cycle in addition to the hot chunks.
-inline constexpr int cold_chunks_per_queue = 3;
+inline constexpr int cold_chunks_per_queue = 2;
 // The camera chain is read every tick: its position excludes the local player's own rig from the
 // ESP. (Kept as a constant so tests can tick the feed.)
 inline constexpr int camera_check_every_ticks = 1;
@@ -285,8 +307,14 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
     ++st.tick;
     // Hot chunks are always read in the tick they are queued, plus at least two cold chunks.
     const int budget = std::max(chunks_per_tick, static_cast<int>(st.hot_end) + 2);
-    // Camera-chain check (every tick): its position excludes the local player's rig from the ESP.
-    if (!st.cam_ok || st.ticks_since_cam + 1 >= camera_check_every_ticks) {
+    // Camera position for the local-player filter: derived from the fresh snapshot view-projection
+    // when the adapter delivered one (no extra reads); otherwise read from the camera chain.
+    baseline::Vec3 eye{};
+    if (snap.world_ready && camera_eye_from_vp(snap.view_projection, eye)) {
+        st.cam_ok = true;
+        st.cam = eye;
+        st.have_cam = true;
+    } else if (!st.cam_ok || st.ticks_since_cam + 1 >= camera_check_every_ticks) {
         st.ticks_since_cam = 0;
         const auto cam = read_camera_point(backend, base, camera_root_rva);
         st.cam_ok = cam.has_value();
@@ -301,6 +329,16 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
         ++st.ticks_since_cam;
     }
     if (st.cam_ok) {
+        // Phase 1: read the chunk slice and collect candidate rigs. Bone-array reads are deferred.
+        struct Candidate {
+            std::array<std::uint8_t, 0x50> sb{}; // struct bytes at pos - 0x40
+            std::size_t ci = 0;
+            std::uint64_t bone_array = 0;
+            std::int64_t count = 0;
+            Vec3 world_pos{};
+            int tracked = -1;
+        };
+        std::vector<Candidate> cands;
         int ok_reads = 0;
         while (st.queue_pos < st.queue.size() && ok_reads < budget) {
             const std::size_t ci = st.queue[st.queue_pos++];
@@ -329,8 +367,10 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                     // Cold chunk: an uncommitted chunk times out (up to ~0.5 s on the DMA). Park it with
                     // exponential backoff so timeouts become rare instead of stalling every few ticks.
                     if (slow) {
-                        st.strikes[ci] = std::min(st.strikes[ci] + 1, 5);
-                        st.skip[ci] = cold_skip_base_cycles << std::min(st.strikes[ci] - 1, 4);
+                        // Park a timing-out chunk for minutes after a few failures (100, 200, ... 12800
+                        // cycles) so the 0.2-0.5 s timeouts become a rare event instead of a periodic stall.
+                        st.strikes[ci] = std::min(st.strikes[ci] + 1, 8);
+                        st.skip[ci] = cold_skip_base_cycles << std::min(st.strikes[ci] - 1, 7);
                     } else {
                         st.skip[ci] = cold_skip_base_cycles;
                     }
@@ -363,33 +403,54 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                     continue;
                 }
                 const int tracked = find_tracked(st.tracked, inst->world_pos);
-                // Another copy of a rig already read this tick: skip the duplicate bone-array read.
-                if (tracked >= 0 && st.tracked[static_cast<std::size_t>(tracked)].last_seen == st.tick) continue;
-                const auto bone_bytes = static_cast<std::uint32_t>(inst->count * 32);
-                std::vector<Read> br;
-                br.emplace_back(inst->bone_array, bone_bytes);
-                try { backend.read_many(br, Phase::Details); } catch (...) { continue; }
-                if (!br[0].ok() || br[0].data.size() != bone_bytes) continue;
-                if (!humanoid_rig(br[0].data.data(), inst->count)) continue;
-                if (!humanoid_pose_ok(br[0].data.data(), inst->count)) {
+                bool already = false;
+                if (tracked >= 0 && st.tracked[static_cast<std::size_t>(tracked)].last_seen == st.tick) already = true;
+                for (const auto &c : cands)
+                    if (!already && c.tracked >= 0 && c.tracked == tracked) already = true;
+                if (already) continue; // another copy of a rig already queued this tick
+                Candidate c;
+                std::memcpy(c.sb.data(), b + p - 0x40, 0x50);
+                c.ci = ci;
+                c.bone_array = inst->bone_array;
+                c.count = inst->count;
+                c.world_pos = inst->world_pos;
+                c.tracked = tracked;
+                cands.push_back(c);
+            }
+        }
+        // Phase 2: one batched read for all bone arrays of this tick.
+        if (!cands.empty()) {
+            std::vector<Read> brs;
+            brs.reserve(cands.size());
+            for (const auto &c : cands) brs.emplace_back(c.bone_array, static_cast<std::uint32_t>(c.count * 32));
+            try { backend.read_many(brs, Phase::Details); } catch (...) { brs.clear(); }
+            for (std::size_t k = 0; k < cands.size() && k < brs.size(); ++k) {
+                const auto &c = cands[k];
+                const auto &br = brs[k];
+                const auto bone_bytes = static_cast<std::uint32_t>(c.count * 32);
+                if (!br.ok() || br.data.size() != bone_bytes) continue;
+                if (!humanoid_rig(br.data.data(), c.count)) continue;
+                if (!humanoid_pose_ok(br.data.data(), c.count)) {
                     // Torn read while the game was rewriting the array: keep the last good pose.
                     ++st.pose_rejected;
                     continue;
                 }
-                const auto joints = compose_14_joints(b + p - 0x40, 0x50, br[0].data.data(), br[0].data.size());
+                const auto joints = compose_14_joints(c.sb.data(), 0x50, br.data.data(), br.data.size());
                 if (!joints) continue;
+                const int tracked = find_tracked(st.tracked, c.world_pos);
+                if (tracked >= 0 && st.tracked[static_cast<std::size_t>(tracked)].last_seen == st.tick) continue;
                 ++dbg_hits;
-                ++st.found[ci];
+                ++st.found[c.ci];
                 if (tracked >= 0) {
                     // Same actor (position match): refresh its entity, keep its id for the aim lock.
                     Found &f = st.tracked[static_cast<std::size_t>(tracked)];
-                    f.entity = make_entity(*joints, f.entity.id);
-                    f.pos = inst->world_pos;
+                    f.entity = make_entity(*joints, c.world_pos, f.entity.id);
+                    f.pos = c.world_pos;
                     f.last_seen = st.tick;
                 } else {
                     // Unique id per new track (0x534B4500 + slot) so the aim controller can lock it.
                     const std::uint64_t id = 0x534B4500ULL + (st.next_id++ & 0xFFFFFFULL);
-                    st.tracked.push_back({make_entity(*joints, id), inst->world_pos, st.tick});
+                    st.tracked.push_back({make_entity(*joints, c.world_pos, id), c.world_pos, st.tick});
                 }
             }
         }
@@ -414,5 +475,4 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
     for (const auto &f : st.published) snap.entities.push_back(f.entity);
     status = feed_status(st, st.cam_ok);
 }
-
 } // namespace baseline::skeleton

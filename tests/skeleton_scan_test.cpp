@@ -180,8 +180,11 @@ int main() {
         {
             const auto &e = snap.entities[0];
             CHECK(e.id == 0x534B4500ULL && e.label == "skeleton" && e.bones.size() == 14);
-            CHECK(near(e.head.x, expected(1).x) && near(e.head.z, expected(1).z));
-            CHECK(near(e.feet.x, expected(29).x) && near(e.feet.y, expected(29).y));
+            // head/feet are the rig root and root + 1.66 m (stable box anchor), bones carry the joints.
+            CHECK(near(e.head.x, wp[0]) && near(e.head.y, wp[1]) && near(e.head.z, double(wp[2]) + 1.66));
+            CHECK(near(e.feet.x, wp[0]) && near(e.feet.y, wp[1]) && near(e.feet.z, wp[2]));
+            const auto j3 = expected(1);
+            CHECK(near(e.bones[3].x, j3.x) && near(e.bones[3].z, j3.z));
         }
         CHECK(skeleton::dbg_hits == 1);
         CHECK(st.hot_end == 1 && st.queue[0] == 0); // hot chunk first, unread cold chunks carried over
