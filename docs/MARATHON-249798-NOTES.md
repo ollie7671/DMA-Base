@@ -1423,6 +1423,16 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   valid camera; then: get_cam → ground point → match instance pos → compose
   81 bones → project through view@proj → confirm on crosshair.
 
+### LIVE-VALIDATED skeleton (2026-12-17, social space, read-only DMA)
+- `scripts/marathon-249798-skeleton.py live`: camera (-152.88,-61.72,13.72) ->
+  ground (-152.88,-61.72,12.22) -> near-ground instance 0x1BAD4350800 count 81
+  -> wq (0,0,0.748,0.663), wp (-152.88,-61.72,12.22), world bbox
+  [-153.27,-61.98,12.22]..[-152.60,-61.38,13.89] -> projected through view@proj
+  = centered humanoid on the crosshair. MATCHED LIVE.
+- Instances are transient (struct addresses change within the scan): must read
+  struct+bone array the instant a near-ground candidate is found (fixed in the
+  script: per-candidate immediate read).
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
