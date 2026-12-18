@@ -1,5 +1,6 @@
 > **Next session: read `docs/NEXT-SESSION.md` first** — consolidated live-verified
 > facts, file map, what is still mock in the UI, and the open work list.
+> **Complete 2026-12-18 session report: `docs/FINDINGS-2026-12-18.md`.**
 
 ## Latest checkpoint — 2026-12-18 tiger_layout: third skeleton layout (D2 component with bone pointer)
 

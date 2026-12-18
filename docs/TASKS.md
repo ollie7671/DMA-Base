@@ -230,3 +230,11 @@ no application build/test rerun was needed for this documentation-only change.
       cached per RVA) - exact positions every tick, rigs merged onto them, synthetic aim bones
       for array-only players - commit 62f9cf6. unicorn.dll sits in GojiWare-LATEST.
 - [ ] User live check: busy lobby `arr=` in goji-debug.txt > 0, boxes smooth, `tick_ms` lower.
+- [x] Aim activation on main-PC mouse (Mouse 1 default, VK 1..6 edges, capture accepts mouse
+      buttons) - commit 603b84b.
+- [x] Tiger / D2 architecture probe: `tiger_layout.hpp` (inline component / D2 component with
+      bone pointer / 0x50 pose descriptor), pointer-field probe (`skelptr=`), health-candidate
+      scan (`hpc=`), direct component bone reads - commits 4e675f0, cc0ff60.
+- [x] Full findings report `docs/FINDINGS-2026-12-18.md`.
+- [ ] In-world check of `skelptr=` / `hpc=`; if `skelptr=-` go the handle-pool route
+      (`0x3659B6B0`, index = handle & 0x1fff) or pointer-reference scan for the pose block.

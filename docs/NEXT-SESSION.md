@@ -1,5 +1,11 @@
 # Handoff for the next session (GojiWare / Marathon 249798)
 
+> **Full session report: `docs/FINDINGS-2026-12-18.md`** (verified memory map, key stubs and
+> keys, joint tables, pose descriptors, D2/Tiger architecture reference, every commit, debug
+> line reference, open items). The five 2026-12-18 open items are implemented; later commits in
+> the same session added the player-array fast path (62f9cf6), Mouse 1 aim activation (603b84b)
+> and the Tiger/D2-style skeleton-component probe + layouts (4e675f0, cc0ff60).
+>
 > **2026-12-18 night update** (commits 81721d0, 1116957, 08f343d, 1738323): the five open items
 > below are implemented; see the top four checkpoints in docs/HANDOFF.md for what changed.
 > Key deltas vs the text below:
