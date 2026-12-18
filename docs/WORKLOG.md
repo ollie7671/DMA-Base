@@ -429,3 +429,14 @@ No writes to the target, no input, no validated entity offsets yet.
   world_ready and the adapter error stays in status when the sample fails.
 - Build OK, CTest 18/18; exe + profile copied to GojiWare-LATEST. Live draw
   confirmation pending.
+
+## 2026-12-18 - adaptive skeleton sweep (bones drawn live, but blinking; slow acquisition)
+
+- Live: bones/boxes rendered but turned on/off; debug ents=5 sweep=66 calls=600
+  ok=4139 fail=595 hits=713. Full 71-chunk sweep every ~9 ticks; 12.5% chunk
+  reads fail (chunks 0, 61-67, 70 uncommitted in live probe), so actors dropped
+  for a sweep. Cached live probe: 1 MiB in ~6 ms, rigs live in 8 chunks.
+- skeleton_feed: hot-chunk score (3, decays 1/sweep) rescanned every sweep +
+  6 cold chunks round-robin; 4 chunks/tick; failed hot chunk retried twice in
+  the same sweep; status hot= / tick_ms= added; test extended.
+- Build OK, CTest 18/18, exe copied to GojiWare-LATEST; live timing pending.

@@ -1,4 +1,28 @@
-## Latest checkpoint — 2026-12-18 world_ready fix (profile array_count) + actor sweep works live
+## Latest checkpoint — 2026-12-18 adaptive skeleton sweep (fixes blinking / slow acquisition)
+
+Bones drew live (screenshot: two player rigs + boxes), but sporadically, and the
+acquisition graph looked frozen. Live debug: `ents=5 sweep=66 ... calls=600
+ok=4139 fail=595 hits=713 .. camfail=0`. Full-window sweep (71 chunks x 1 MiB,
+8 chunks/tick) took ~9 ticks (~2-3 s) and replaced the entity list with
+whatever survived: 12.5% of chunk reads fail (uncommitted chunks: 0, 61..67, 70
+in the live probe), so a failed chunk dropped its players for a whole sweep;
+a live cached probe reads 1 MiB in ~6 ms and the rigs currently sit in only 8
+chunks (3, 10, 17, 24, 25, 32, 39, 44).
+
+`skeleton_feed.hpp` now:
+- sweep 0 visits all 71 chunks; after that every sweep visits the chunks that
+  recently produced rigs (`score` 3, decays by 1 per empty sweep -> still hot
+  3 sweeps) plus `cold_chunks_per_sweep` (6) cold chunks round-robin, so a
+  relocated rig is still picked up within a couple of sweeps;
+- budget `chunks_per_tick` = 4 (successful reads); a failed hot-chunk read is
+  retried twice later in the same sweep instead of dropping its players;
+- status adds `hot=` and `next=` is `queue_pos/queue_size`; live status appends
+  `tick_ms=` (whole tick) for checking acquisition timing in goji-debug.txt.
+- `skeleton_scan` test extended (adaptive queue, hot/cold, retry, decay).
+Build OK, CTest 18/18; `GojiWare.exe` copied to `GojiWare-LATEST`. Live timing
+confirmation pending (user).
+
+## Checkpoint — 2026-12-18 world_ready fix (profile array_count) + actor sweep works live
 
 Live run with the new feed: `skelfeed cam=1 ents=35 sweep=76 next=48/71 calls=690
 ok=4759 fail=685 hits=2165 camfail=0` — the actor sweep publishes ~35 skeletons —
