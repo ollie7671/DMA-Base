@@ -663,7 +663,71 @@ int main() {
             skeleton::feed_step(fsnap, fbk, fs, base, fstatus, 8);
             CHECK(fsnap.entities.size() == 1 && fsnap.entities[0].id == merged_id);
         }
-        std::cout << "PASS: skeleton instance parse (f32 world pos), quat world transform, per-rig-kind 14-joint tables (81/88/103 base, 85 +2, 96 +4), collapsed 2.2 m rigs, hot-chunk feed cycle, retry, dedupe/rig filters, camera skip, player array decrypt, feed merge\n";
+        // --- the array-entry pointer may target a larger parent object that holds a pose
+        // descriptor at an inner offset (Tiger component with a nested pose descriptor): the
+        // probe scans the 0x1000 target window 8-byte aligned and records skelptr=<off>+<inner>.
+        {
+            auto pd = std::make_unique<MapDriver>();
+            auto *pm2 = pd.get();
+            put_camera(*pm2, base);
+            const Address list = 0x1BAD900C000ULL;
+            std::vector<std::uint8_t> arr(player_array::stride * player_array::slots, 0);
+            auto slotp = [&](std::uint32_t i) { return arr.data() + std::size_t(i) * player_array::stride; };
+            const float lp[4] = {-151.5f, -41.25f, 7.25f, 1.0f};
+            std::memcpy(slotp(3) + player_array::off_plain, lp, 16);
+            const std::uint64_t key = 0x1122334455667788ULL;
+            const float ep[4] = {20.f, 21.f, 0.f, 1.f}; // array player in slot 6
+            std::uint64_t q[2];
+            std::memcpy(q, ep, 16);
+            q[0] ^= key;
+            q[1] ^= key;
+            std::memcpy(slotp(6) + player_array::off_enc, q, 16);
+            const std::uint32_t krva = 0x20000;
+            std::memcpy(slotp(6) + player_array::off_key_rva, &krva, 4);
+            // parent block: pose descriptor (instance layout, count int64 +0x18, bone ptr +0x28,
+            // quat +0x30, pos +0x40) at inner offset 0x40; bone records in a separate block
+            const Address parent = 0x1BADC000000ULL, bones_blk = 0x1BADC010000ULL;
+            std::vector<std::uint8_t> pblk(0x1000, 0);
+            const std::size_t inner = 0x40;
+            const std::int64_t cnt64 = 81;
+            const float rq[4] = {0, 0, 0, 1};
+            std::memcpy(pblk.data() + inner + 0x18, &cnt64, 8);
+            std::memcpy(pblk.data() + inner + 0x28, &bones_blk, 8);
+            std::memcpy(pblk.data() + inner + 0x30, rq, 16);
+            std::memcpy(pblk.data() + inner + 0x40, ep, 16);
+            pm2->blocks[parent] = pblk;
+            std::vector<std::uint8_t> bblk(81 * 0x20, 0);
+            for (int i = 0; i < 81; ++i) {
+                std::memcpy(bblk.data() + i * 0x20, rq, 16);
+                const float p4[4] = {i * 0.001f, i * 0.002f, bone_z(i, 81), 1.f};
+                std::memcpy(bblk.data() + i * 0x20 + 16, p4, 16);
+            }
+            pm2->blocks[bones_blk] = bblk;
+            const std::uint64_t pp = parent;
+            std::memcpy(slotp(6) + 0x158, &pp, 8);
+            pm2->blocks[list] = arr;
+            auto put_at = [&](Address addr, const void *src, std::size_t n) {
+                const Address page = addr & ~0xFFFULL;
+                if (!pm2->blocks.count(page)) pm2->blocks[page] = std::vector<std::uint8_t>(0x1000, 0);
+                std::memcpy(pm2->blocks[page].data() + (addr - page), src, n);
+            };
+            const std::uint64_t lv = list;
+            put_at(base + player_array::rva_player_list, &lv, 8);
+            const float lpos[4] = {-125.4f, -24.4f, 0.0017f, 1.0f};
+            put_at(base + player_array::rva_local_pos, lpos, 16);
+            Backend pfbk(std::move(pd));
+            skeleton::FeedState pfs;
+            pfs.arr.keys[krva] = key;
+            Snapshot psnap;
+            std::string pstatus;
+            skeleton::feed_step(psnap, pfbk, pfs, base, pstatus, 8);
+            if (psnap.entities.size() != 1) std::cerr << "nested comp entities=" << psnap.entities.size() << " " << pstatus << "\n";
+            CHECK(pfs.probe.skel_ptr_off == 0x158 && pfs.probe.inner_off == 0x40 && pfs.probe.skel_layout == 0);
+            CHECK(pstatus.find("skelptr=0x158+0x40:0") != std::string::npos);
+            CHECK(psnap.entities.size() == 1 && psnap.entities[0].bones.size() == 14 && psnap.entities[0].rig_bones == 81);
+            CHECK(near(psnap.entities[0].bones[0].z, 0.97, 1e-3) && near(psnap.entities[0].feet.x, 20.0, 1e-3));
+        }
+        std::cout << "PASS: skeleton instance parse (f32 world pos), quat world transform, per-rig-kind 14-joint tables (81/88/103 base, 85 +2, 96 +4), collapsed 2.2 m rigs, hot-chunk feed cycle, retry, dedupe/rig filters, camera skip, player array decrypt, feed merge, component probe (inline, pointer, nested)\n";
         return 0;
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
