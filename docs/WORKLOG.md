@@ -542,3 +542,16 @@ No writes to the target, no input, no validated entity offsets yet.
 - feed_step: cold_attempts_per_tick = 1 (after discovery); hot retries inserted
   after the hot prefix.
 - skeleton_scan: copy A/B smoothing + continuity case. CTest 18/18.
+
+## 2026-12-18 - UI audit: all controls real (radar, diagnostics, misc, connection, jitter)
+
+- Visuals World: live snapshot radar (camera axes from VP, entities, FOV wedge, labels,
+  range rings, category counts); mock loot/server controls removed; radar_labels/radar_fov.
+- Diagnostics right card: real state per view + Open panel button + live snapshot; no artboard.
+- Misc: MAKCU mouse test (connect, test move, X/Y nudge) + aim output monitor (frame
+  counts, target, error, move counters, 60-frame |dx|+|dy| history).
+- Connection: Live snapshot card replaces the decorative session preview (age, sequence,
+  players/ai counts, feed counters, adapter status, sources).
+- ABCurves jitter applied as deterministic micro-noise on the shaped intent.
+- Menu search entries updated; UI captures reviewed; live self-run: ents=3 players=3 ai=0
+  torn=0 tick_ms=8 tick_max_ms=133. CTest 18/18; exe in GojiWare-LATEST.

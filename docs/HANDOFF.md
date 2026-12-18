@@ -1,7 +1,30 @@
 > **Next session: read `docs/NEXT-SESSION.md` first** — consolidated live-verified
 > facts, file map, what is still mock in the UI, and the open work list.
 
-## Latest checkpoint — 2026-12-18 jitter: same-chunk pose continuity, root smoothing, 1 cold attempt/tick
+## Latest checkpoint — 2026-12-18 UI audit: every control real (World radar, Diagnostics, Misc, Connection, Jitter)
+
+- Visuals > **World** is now a live radar of the snapshot entities (camera eye + right/forward
+  axes from the view-projection; Players accent, AI rose; range rings, FOV wedge, labels with
+  metres; category counts). Loot / rarity / loot type / server list / marker legend mock removed;
+  `radar_labels` / `radar_fov` added to `visuals::Settings` (defaults true, old presets decode).
+- Diagnostics right card: no more kaiju sample frames; shows real state of the selected view
+  (guided capture status/step, camera eye + FOV from the snapshot VP, last inspection result,
+  replay frame/recording state), an "Open ... panel" button, live snapshot state/entities.
+- Misc: "Input passthrough / virtual pointer" replaced by "MAKCU mouse test" (connect /
+  disconnect, test +10+10, X/Y -20/+20 nudges, COM port, move/fail counters -
+  `Runtime::makcu_nudge`) and "Aim output monitor" (source, controller status, this frame counts,
+  target/bone/error, MAKCU moves/sent, per-frame |dx|+|dy| bar history of the last 60 frames).
+- Connection right card "Session preview" replaced by "Live snapshot": state, entities (players /
+  AI), snapshot age + sequence, skeleton feed counters (cam/ents/players/ai/tracked/torn/next/hot),
+  status/adapter error, sources, acquisition state.
+- ABCurves "Jitter" slider now works: additive deterministic pseudo-noise (+-2.5 counts at
+  jitter = 1) on the shaped intent per 1 ms report in `aim_dispatch`.
+- Menu search entries updated to the new controls. UI captures checked (world/players/ai/diag/
+  misc/conn/aim) for overflow. Live self-run of the new exe (30 s, lobby with 3 players):
+  `cam=1 ents=3 players=3 ai=0 tracked=3 torn=0 hot=1 tick_ms=8 tick_max_ms=133`.
+  CTest 18/18; GojiWare.exe copied to GojiWare-LATEST.
+
+## Checkpoint — 2026-12-18 jitter: same-chunk pose continuity, root smoothing, 1 cold attempt/tick
 
 - `skeleton_feed.hpp` tracker: `Found` keeps the chunk the last accepted pose came from and a
   smoothed display root (`disp`). Published entity joints/box are shifted to `disp`, which moves
