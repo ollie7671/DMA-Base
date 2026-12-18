@@ -211,8 +211,17 @@ no application build/test rerun was needed for this documentation-only change.
 
 ## Next session queue (2026-12-18 night) - see docs/NEXT-SESSION.md
 
-- [ ] Skeleton coverage: derive correct 14-joint mappings per rig kind (81 / 96 / 103 / 2.2 m 85-88); stop dropping the 2.2 m rigs once mapped.
-- [ ] Separate Players vs AI in tracker/snapshot and make Visuals > Players / AI tabs real live ESP category filters (currently static artboards).
-- [ ] Less jitter: pose-buffer switching, tick cost, cold-chunk timeout spikes (tick_ms 14-33, occasional 100-800).
-- [ ] MAKCU live aim: verify "Enable aimbot + Aim at live skeleton" moves the main-PC mouse via MAKCU; tune defaults; custom keybinds (capture real keys) instead of fixed Space/Shift/Alt/V and the 16-key hotkey list.
-- [ ] UI audit: every control real or removed - World/loot/radar mock, Diagnostics sample frames, Misc virtual pointer preview, Unused "Jitter" slider, artboard toggles in Players/AI tabs.
+- [x] Skeleton coverage: per-rig-kind 14-joint tables (85-bone +2, 96-bone +4; 81/88/103 base) and
+      collapsed/2.2 m rigs accepted (2.27 m box height) - commit 81721d0. Live re-check pending.
+- [x] Players vs AI: Entity::kind / rig_bones (81-bone humanoid = Player, 85/88/96/103 = AI),
+      player/ai labels, players=/ai= status; Visuals > Players / AI are live per-category ESP
+      styles + filters with live snapshot previews - commit 1116957. Confirm the rule in-game.
+- [x] Less jitter: smoothed published root (0.6) + same-chunk pose continuity + one cold-chunk
+      attempt per tick (hot retries before the cold limit) - commit 08f343d. Live tick stats pending.
+- [x] MAKCU live aim: one batched move per frame, auto-connect on enable, Output card status /
+      move counters, global-key activation (works with the game focused), custom VK key capture
+      for aim key and hotkeys - commit 1116957. Live aim on a real target pending user check.
+- [x] UI audit: World = live snapshot radar, Diagnostics real state card, Misc = MAKCU mouse test
+      + aim output monitor, Connection = live snapshot card, ABCurves Jitter applied - commit
+      1738323.
+- [ ] User live verification of all five items (see HANDOFF latest checkpoint).
