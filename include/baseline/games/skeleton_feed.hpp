@@ -89,6 +89,33 @@ inline bool humanoid_rig(const std::uint8_t *bones, std::int64_t count) {
     }
     return zmin > -0.2f && zmin < 0.2f && zmax > 1.5f && zmax < 1.9f;
 }
+// The game rewrites the bone arrays every frame; a read taken mid-update (live probe) shows
+// zeroed or swapped joints (e.g. head z 0, pelvis z 1.5, knees at 0) which would collapse the
+// skeleton and make its box jump size. Accept only a plausible humanoid pose: pelvis, chest,
+// neck and head at their body heights (generous for crouch/animation); knees and feet also for
+// the 81-bone rig whose joint mapping was validated.
+inline bool humanoid_pose_ok(const std::uint8_t *bones, std::int64_t count) {
+    auto z = [&](int idx) {
+        float v = 0.f;
+        std::memcpy(&v, bones + std::size_t(idx) * 32 + 16 + 8, 4);
+        return v;
+    };
+    auto in = [](float v, float lo, float hi) { return v >= lo && v <= hi; };
+    if (!in(z(6), 0.45f, 1.15f)) return false;  // pelvis
+    if (!in(z(12), 0.70f, 1.45f)) return false; // chest
+    if (!in(z(17), 0.90f, 1.60f)) return false; // neck
+    if (!in(z(1), 1.00f, 1.85f)) return false;  // head
+    if (count <= 88) {
+        if (!in(z(8), 0.10f, 0.90f) || !in(z(7), 0.10f, 0.90f)) return false;   // knees
+        if (!in(z(29), -0.2f, 0.35f) || !in(z(28), -0.2f, 0.35f)) return false; // feet
+    }
+    return true;
+}
+// Model-space copies of the local rig sit at the world origin (root ~ (0, 0, -1.66)); they are
+// not actors in the world, so they are not drawn.
+inline bool is_model_space(const Vec3 &wp) {
+    return std::abs(wp.x) < 4.0 && std::abs(wp.y) < 4.0 && wp.z > -3.0 && wp.z < 1.0;
+}
 
 inline Entity make_entity(const std::array<Vec3, 14> &j, std::uint64_t id) {
     Entity e;
@@ -132,6 +159,8 @@ struct FeedState {
     std::uint64_t tick = 0, next_id = 0;
     int expire_ticks = 12;          // drop an entity not seen for this many ticks (~0.4 s)
     int local_skipped = 0;          // candidates skipped as the local player's own rig
+    int model_skipped = 0;          // candidates skipped as model-space copies at the origin
+    int pose_rejected = 0;          // bone arrays rejected as torn / implausible poses
     std::vector<Found> tracked;     // skeletons seen recently (what the snapshot shows)
     std::vector<Found> published;   // tracked entries still within expire_ticks (= snapshot entities)
     FeedState();
@@ -236,6 +265,7 @@ inline void finish_sweep(FeedState &st, std::vector<std::size_t> carry) {
 inline std::string feed_status(const FeedState &st, bool cam) {
     return std::string("skelfeed cam=") + (cam ? "1" : "0") + " ents=" + std::to_string(st.published.size()) +
            " tracked=" + std::to_string(st.tracked.size()) + " local=" + std::to_string(st.local_skipped) +
+           " model=" + std::to_string(st.model_skipped) + " torn=" + std::to_string(st.pose_rejected) +
            " sweep=" + std::to_string(st.sweep) + " next=" + std::to_string(st.queue_pos) + "/" +
            std::to_string(st.queue.size()) + " hot=" + std::to_string(st.hot_chunks()) +
            " calls=" + std::to_string(dbg_calls) + " ok=" + std::to_string(dbg_reads_ok) +
@@ -322,6 +352,11 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                     continue;
                 const auto inst = parse_instance(b + p - 0x40, 0x50);
                 if (!inst || !humanoid_count(inst->count)) continue;
+                if (is_model_space(inst->world_pos)) {
+                    // Model-space copy of the local rig at the world origin: not an actor in the world.
+                    ++st.model_skipped;
+                    continue;
+                }
                 if (st.have_cam && is_local_rig(inst->world_pos, st.cam)) {
                     // The local player's own rig (root at the camera ground point): not drawn as ESP.
                     ++st.local_skipped;
@@ -336,6 +371,11 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 try { backend.read_many(br, Phase::Details); } catch (...) { continue; }
                 if (!br[0].ok() || br[0].data.size() != bone_bytes) continue;
                 if (!humanoid_rig(br[0].data.data(), inst->count)) continue;
+                if (!humanoid_pose_ok(br[0].data.data(), inst->count)) {
+                    // Torn read while the game was rewriting the array: keep the last good pose.
+                    ++st.pose_rejected;
+                    continue;
+                }
                 const auto joints = compose_14_joints(b + p - 0x40, 0x50, br[0].data.data(), br[0].data.size());
                 if (!joints) continue;
                 ++dbg_hits;
