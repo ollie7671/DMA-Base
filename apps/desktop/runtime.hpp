@@ -40,6 +40,7 @@ using Clock = std::chrono::steady_clock;
 using namespace baseline;
 namespace diag = baseline::diagnostics;
 inline void publish_skeleton_entity(baseline::Snapshot &snap, const std::array<baseline::skeleton::Vec3, 14> &j);
+inline int skel_dbg_reads_ok = 0, skel_dbg_reads_fail = 0, skel_dbg_hits = 0, skel_dbg_calls = 0;
 inline bool scan_publish_skeleton(baseline::Snapshot &snap, baseline::Backend &backend, const std::vector<std::pair<std::uint64_t, std::uint32_t>> &regions, double gx, double gy, double gz);
 
 /*
@@ -163,8 +164,14 @@ public:
                                     }
                                 }
                             }
+                            bool skel_found = false;
                             if (camera_live)
-                                scan_publish_skeleton(snapshot, backend, skel_regions, cam_x, cam_y, cam_z - 1.5);
+                                skel_found = scan_publish_skeleton(snapshot, backend, skel_regions, cam_x, cam_y, cam_z - 1.5);
+                            snapshot.status = std::string("skelfeed cam=") + (camera_live ? "1" : "0") +
+                                " g=(" + std::to_string(cam_x) + "," + std::to_string(cam_y) + "," + std::to_string(cam_z - 1.5) + ")" +
+                                " found=" + (skel_found ? "1" : "0") + " ents=" + std::to_string(snapshot.entities.size()) +
+                                " calls=" + std::to_string(skel_dbg_calls) + " ok=" + std::to_string(skel_dbg_reads_ok) +
+                                " fail=" + std::to_string(skel_dbg_reads_fail) + " hits=" + std::to_string(skel_dbg_hits);
                         }
                         }
                         else {
@@ -233,13 +240,15 @@ inline void publish_skeleton_entity(baseline::Snapshot &snap, const std::array<b
 inline bool scan_publish_skeleton(baseline::Snapshot &snap, baseline::Backend &backend,
                                   const std::vector<std::pair<std::uint64_t, std::uint32_t>> &regions,
                                   double gx, double gy, double gz) {
+    ++skel_dbg_calls;
     for (const auto &rg : regions) {
         for (std::uint64_t off = 0; off < rg.second; off += 0x100000) {
             const auto len = static_cast<std::uint32_t>(std::min<std::uint64_t>(0x100000, rg.second - off));
             std::vector<baseline::Read> r;
             r.emplace_back(rg.first + off, len);
-            try { backend.read_many(r, baseline::Phase::Diagnostics); } catch (...) { continue; }
-            if (!r[0].ok()) continue;
+            try { backend.read_many(r, baseline::Phase::Diagnostics); } catch (...) { ++skel_dbg_reads_fail; continue; }
+            if (!r[0].ok()) { ++skel_dbg_reads_fail; continue; }
+            ++skel_dbg_reads_ok;
             const auto *b = r[0].data.data();
             for (std::uint32_t p = 0x40; p + 16 <= len; p += 4) {
                 float f[4];
@@ -255,6 +264,7 @@ inline bool scan_publish_skeleton(baseline::Snapshot &snap, baseline::Backend &b
                 const auto joints = baseline::skeleton::compose_14_joints(b + p - 0x40, 0x50, br[0].data.data(), br[0].data.size());
                 if (!joints) continue;
                 publish_skeleton_entity(snap, *joints);
+                ++skel_dbg_hits;
                 return true;
             }
         }
