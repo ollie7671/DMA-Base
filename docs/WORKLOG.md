@@ -464,3 +464,15 @@ No writes to the target, no input, no validated entity offsets yet.
 - draw_entities: 14-joint bbox box (stable), loose projection for edge bones,
   head/feet fallback. Debug tick_max_ms added.
 - Build OK, CTest 18/18, exe in GojiWare-LATEST; live confirm pending.
+
+## 2026-12-18 - entity tracker by position + local player excluded from ESP
+
+- Live probe: instances rotate through heap slots (chunk 14 on 9/12 ticks, 15
+  off 8/12, 22 always, 29 off 8/12). Previous per-cycle publish gave ents 0 for
+  seconds when the active copy rotated away (observed live 3 -> 0 -> 3 -> 0,
+  tick_max_ms 330-720, world_ready 0 once from a root miss).
+- Feed: tracked entities (pos, entity, last_seen) refreshed by any chunk, ids
+  stable (0x534B4500 + slot), dropped after 12 unseen ticks; camera point read
+  every tick and the rig at the camera ground point skipped (is_local_rig).
+- Status: tracked=, local=. Test: tracker keep/expiry/local skip. 18/18 tests,
+  exe copied to GojiWare-LATEST; live confirm pending.

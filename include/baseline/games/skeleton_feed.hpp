@@ -105,12 +105,18 @@ inline Entity make_entity(const std::array<Vec3, 14> &j, std::uint64_t id) {
 
 struct Found {
     Entity entity;
-    Vec3 pos{}; // world root position of the instance (dedupe key)
+    Vec3 pos{};                  // world root position of the instance (dedupe key)
+    std::uint64_t last_seen = 0; // tick at which the rig was last read
 };
 
+// The game's skeleton instances rotate through heap pool slots: a run of ticks can show a copy in
+// one chunk, then the next chunk, then none for a moment (live probe: chunk 14 on 9 ticks / off,
+// chunk 29 on 4 of 12 ticks). Entities are therefore tracked by position: a rig found in any
+// scanned chunk updates its entity and keeps it alive; an entity not seen for expire_ticks is
+// dropped. Hot chunks are only a scan-order hint.
 struct FeedState {
-    std::vector<int> score; // per chunk: 3 when the last sweep found rigs there, decays to 0 (cold)
-    std::vector<int> found; // per chunk: rigs accepted in the sweep in progress
+    std::vector<int> score; // per chunk: 3 when the last cycle found rigs there, decays to 0 (cold)
+    std::vector<int> found; // per chunk: rigs accepted in the cycle in progress
     std::vector<std::uint8_t> attempts; // failed reads of the chunk in the cycle in progress
     std::vector<std::uint8_t> read_ok;  // chunk was read successfully in the cycle in progress
     std::vector<int> skip;              // per chunk: cycles to skip after repeated/ cold failures
@@ -121,8 +127,13 @@ struct FeedState {
     std::size_t cold_cursor = 0;
     int sweep = 0, cam_fail_events = 0, ticks_since_cam = 0;
     bool cam_ok = false;
-    std::vector<Found> current;   // deduped skeletons collected since the last publish
-    std::vector<Found> published; // last published entity set (= snapshot entities)
+    bool have_cam = false;
+    baseline::Vec3 cam{}; // last camera position (the local player's rig root is at cam.x, cam.y, cam.z - 1.5)
+    std::uint64_t tick = 0, next_id = 0;
+    int expire_ticks = 12;          // drop an entity not seen for this many ticks (~0.4 s)
+    int local_skipped = 0;          // candidates skipped as the local player's own rig
+    std::vector<Found> tracked;     // skeletons seen recently (what the snapshot shows)
+    std::vector<Found> published;   // tracked entries still within expire_ticks (= snapshot entities)
     FeedState();
     std::size_t hot_chunks() const {
         return static_cast<std::size_t>(std::count_if(score.begin(), score.end(), [](int v) { return v > 0; }));
@@ -131,9 +142,11 @@ struct FeedState {
 
 // Cold chunks (no recent rigs) kept rotated per cycle in addition to the hot chunks.
 inline constexpr int cold_chunks_per_queue = 3;
-// The camera chain is verified every few ticks (it costs several small reads; the world does not
-// vanish between ticks).
-inline constexpr int camera_check_every_ticks = 4;
+// The camera chain is read every tick: its position excludes the local player's own rig from the
+// ESP. (Kept as a constant so tests can tick the feed.)
+inline constexpr int camera_check_every_ticks = 1;
+// Near tolerance (metres) for "same actor" when matching a candidate to a tracked entity.
+inline constexpr double track_tolerance = 0.35;
 // A chunk whose read failed is skipped for this many cycles: uncommitted chunks time out for up
 // to ~0.5 s per read on the DMA (live probe: chunks 0, 61..67, 70), which is what stalled ticks.
 // Cold chunks back off exponentially from this value (100..1600 cycles) while they keep timing
@@ -184,11 +197,26 @@ inline void build_queue(FeedState &st, std::vector<std::size_t> carry) {
     }
 }
 
-inline bool near_position(const std::vector<Found> &list, const Vec3 &p) {
-    for (const auto &f : list)
-        if (std::abs(f.pos.x - p.x) < 0.35 && std::abs(f.pos.y - p.y) < 0.35 && std::abs(f.pos.z - p.z) < 0.35)
-            return true;
-    return false;
+inline bool near_vec(const Vec3 &a, const Vec3 &b, double tol) {
+    return std::abs(a.x - b.x) < tol && std::abs(a.y - b.y) < tol && std::abs(a.z - b.z) < tol;
+}
+
+// Index of the tracked entity at this world position, or -1.
+inline int find_tracked(const std::vector<Found> &list, const Vec3 &p, double tol = track_tolerance) {
+    for (std::size_t i = 0; i < list.size(); ++i)
+        if (near_vec(list[i].pos, p, tol)) return static_cast<int>(i);
+    return -1;
+}
+
+// The local player's rig root sits at the camera ground point (cam.x, cam.y, cam.z - 1.5).
+inline bool is_local_rig(const Vec3 &wp, const baseline::Vec3 &cam) {
+    return std::abs(wp.x - cam.x) < 0.5 && std::abs(wp.y - cam.y) < 0.5 && std::abs(wp.z - (cam.z - 1.5)) < 0.6;
+}
+
+inline void publish_tracked(FeedState &st) {
+    st.published.clear();
+    for (const auto &f : st.tracked)
+        if (st.tick <= f.last_seen + static_cast<std::uint64_t>(st.expire_ticks)) st.published.push_back(f);
 }
 
 inline void finish_sweep(FeedState &st, std::vector<std::size_t> carry) {
@@ -199,11 +227,6 @@ inline void finish_sweep(FeedState &st, std::vector<std::size_t> carry) {
         if (st.found[i] > 0) st.score[i] = 3;
         else if (st.read_ok[i]) st.score[i] = std::max(0, st.score[i] - 1);
     }
-    st.published = std::move(st.current);
-    st.current.clear();
-    // Unique ids per slot so the live aim controller can lock a target (0x534B4500 + slot).
-    for (std::size_t i = 0; i < st.published.size(); ++i)
-        st.published[i].entity.id = 0x534B4500ULL + i;
     ++st.sweep;
     for (auto &s : st.skip)
         if (s > 0) --s;
@@ -212,6 +235,7 @@ inline void finish_sweep(FeedState &st, std::vector<std::size_t> carry) {
 
 inline std::string feed_status(const FeedState &st, bool cam) {
     return std::string("skelfeed cam=") + (cam ? "1" : "0") + " ents=" + std::to_string(st.published.size()) +
+           " tracked=" + std::to_string(st.tracked.size()) + " local=" + std::to_string(st.local_skipped) +
            " sweep=" + std::to_string(st.sweep) + " next=" + std::to_string(st.queue_pos) + "/" +
            std::to_string(st.queue.size()) + " hot=" + std::to_string(st.hot_chunks()) +
            " calls=" + std::to_string(dbg_calls) + " ok=" + std::to_string(dbg_reads_ok) +
@@ -228,13 +252,18 @@ inline std::string feed_status(const FeedState &st, bool cam) {
 inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address base, std::string &status,
                       int chunks_per_tick = 8) {
     ++dbg_calls;
+    ++st.tick;
     // Hot chunks are always read in the tick they are queued, plus at least two cold chunks.
     const int budget = std::max(chunks_per_tick, static_cast<int>(st.hot_end) + 2);
-    // Camera-chain check every few ticks (or right after a miss); the chain costs several small reads.
-    if (!st.cam_ok || st.ticks_since_cam >= camera_check_every_ticks) {
-        st.ticks_since_cam = 1;
-        st.cam_ok = read_camera_point(backend, base, camera_root_rva).has_value();
-        if (!st.cam_ok) {
+    // Camera-chain check (every tick): its position excludes the local player's rig from the ESP.
+    if (!st.cam_ok || st.ticks_since_cam + 1 >= camera_check_every_ticks) {
+        st.ticks_since_cam = 0;
+        const auto cam = read_camera_point(backend, base, camera_root_rva);
+        st.cam_ok = cam.has_value();
+        if (cam) {
+            st.cam = *cam;
+            st.have_cam = true;
+        } else {
             ++dbg_cam_fail;
             ++st.cam_fail_events;
         }
@@ -293,7 +322,14 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                     continue;
                 const auto inst = parse_instance(b + p - 0x40, 0x50);
                 if (!inst || !humanoid_count(inst->count)) continue;
-                if (near_position(st.current, inst->world_pos)) continue;
+                if (st.have_cam && is_local_rig(inst->world_pos, st.cam)) {
+                    // The local player's own rig (root at the camera ground point): not drawn as ESP.
+                    ++st.local_skipped;
+                    continue;
+                }
+                const int tracked = find_tracked(st.tracked, inst->world_pos);
+                // Another copy of a rig already read this tick: skip the duplicate bone-array read.
+                if (tracked >= 0 && st.tracked[static_cast<std::size_t>(tracked)].last_seen == st.tick) continue;
                 const auto bone_bytes = static_cast<std::uint32_t>(inst->count * 32);
                 std::vector<Read> br;
                 br.emplace_back(inst->bone_array, bone_bytes);
@@ -304,11 +340,21 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 if (!joints) continue;
                 ++dbg_hits;
                 ++st.found[ci];
-                st.current.push_back({make_entity(*joints, 0x534B4500ULL), inst->world_pos});
+                if (tracked >= 0) {
+                    // Same actor (position match): refresh its entity, keep its id for the aim lock.
+                    Found &f = st.tracked[static_cast<std::size_t>(tracked)];
+                    f.entity = make_entity(*joints, f.entity.id);
+                    f.pos = inst->world_pos;
+                    f.last_seen = st.tick;
+                } else {
+                    // Unique id per new track (0x534B4500 + slot) so the aim controller can lock it.
+                    const std::uint64_t id = 0x534B4500ULL + (st.next_id++ & 0xFFFFFFULL);
+                    st.tracked.push_back({make_entity(*joints, id), inst->world_pos, st.tick});
+                }
             }
         }
-        // Publish as soon as every hot chunk has been visited this cycle. Cold chunks are read
-        // with whatever budget is left and carried over to the next queue otherwise.
+        // Close the cycle as soon as every hot chunk has been visited. Cold chunks are read with
+        // whatever budget is left and carried over to the next queue otherwise.
         if (st.queue_pos >= st.hot_end) {
             const std::size_t cut = std::min(st.queue_pos, st.queue.size());
             std::vector<std::size_t> carry(st.queue.begin() + static_cast<std::ptrdiff_t>(cut),
@@ -316,6 +362,13 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             finish_sweep(st, std::move(carry));
         }
     }
+    // Drop tracks not seen for expire_ticks, then publish the rest every tick.
+    st.tracked.erase(std::remove_if(st.tracked.begin(), st.tracked.end(),
+                                    [&](const Found &f) {
+                                        return st.tick > f.last_seen + static_cast<std::uint64_t>(st.expire_ticks);
+                                    }),
+                     st.tracked.end());
+    publish_tracked(st);
     snap.entities.clear();
     snap.entities.reserve(st.published.size());
     for (const auto &f : st.published) snap.entities.push_back(f.entity);

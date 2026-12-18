@@ -1,4 +1,31 @@
-## Latest checkpoint — 2026-12-18 choppiness: timeout backoff, stale window, stable box
+## Latest checkpoint — 2026-12-18 entity tracker + local-player exclusion
+
+Live probe with the game running (PID 21520, python NOCACHE reads): the game's
+skeleton instances rotate through heap pool slots. In 12 ticks at 25 ms, chunk
+14 held rigs on 9 ticks then went empty, chunk 15 was empty for 8 ticks then
+held them, chunk 22 held a full copy on all 12, chunk 29 was empty on 8 of 12.
+The earlier feed published "what the hot chunks held this tick", so when the
+active copy rotated away ents fell to 0 for several seconds (live GojiWare run
+observed ents 3 -> 0 -> 3 -> 0 with tick_max_ms 330-720 from cold chunks
+timing out, world_ready 0 once with `adapter: Null/invalid root pointer`).
+Changes in `skeleton_feed.hpp`:
+- **Position tracker**: accepted rigs are stored in `tracked` (world root
+  position + entity + last_seen tick). A rig found in any scanned chunk
+  refreshes its entity and keeps its id (`0x534B4500 + slot`, stable for the
+  aim lock); a tracked entity not seen for `expire_ticks` (12 ticks) is dropped.
+  Every tick the snapshot gets all tracked entities still within the window, so
+  entities persist when a chunk is momentarily empty or unreadable.
+- **Local player excluded**: the camera point is read every tick again; a rig
+  whose root is at the camera ground point (cam XY, z-1.5, within 0.5/0.6 m) is
+  skipped (`local=` in the status, `is_local_rig`). The user's own skeleton is
+  no longer drawn or aimed at.
+- Status adds `tracked=` and `local=`. `skeleton_scan` test covers tracked id
+  stability across a missing chunk, expiry, is_local_rig and the local skip.
+CTest 18/18, exe copied to GojiWare-LATEST. Live confirmation pending (game was
+closed at commit time). unicorn.dll is not used by GojiWare (only vmm.dll /
+leechcore.dll); it belongs to the user's separate x8 Universal tool.
+
+## Checkpoint — 2026-12-18 choppiness: timeout backoff, stale window, stable box
 
 User debug after the cycle change: `ents=3 sweep=420 next=0/5 hot=2 calls=420
 ok=1917 fail=63 tick_ms=29 ... world_ready 1` — average tick healthy, 1 publish
