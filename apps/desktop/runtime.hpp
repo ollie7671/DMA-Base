@@ -39,6 +39,8 @@ namespace goji_app {
 using Clock = std::chrono::steady_clock;
 using namespace baseline;
 namespace diag = baseline::diagnostics;
+inline void publish_skeleton_entity(baseline::Snapshot &snap, const std::array<baseline::skeleton::Vec3, 14> &j);
+inline bool scan_publish_skeleton(baseline::Snapshot &snap, baseline::Backend &backend, const std::vector<std::pair<std::uint64_t, std::uint32_t>> &regions, double gx, double gy, double gz);
 
 /*
  * Presentation profile: all real settings and lab configurations for one of the
@@ -117,7 +119,7 @@ public:
                         auto tick = Clock::now();
                         if (fixture) seed_demo(*fixture, std::chrono::duration<double>(tick - start).count());
                         Snapshot snapshot;
-                        if (adapter) snapshot = adapter->sample(backend, base);
+                        if (adapter) { snapshot = adapter->sample(backend, base);
                         {
                             // Skeleton feed: when the camera produces a live ground point, scan the
                             // writable regions for the instance at (cam XY, z-1.5) and publish its
@@ -127,6 +129,7 @@ public:
                             const std::vector<std::pair<std::uint64_t, std::uint32_t>> skel_regions;
                             if (adapter && camera_live)
                                 scan_publish_skeleton(snapshot, backend, skel_regions, cam_x, cam_y, cam_z - 1.5);
+                        }
                         }
                         else {
                             snapshot.process_connected = true;
