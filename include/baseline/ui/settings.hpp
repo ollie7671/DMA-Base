@@ -23,7 +23,7 @@ struct Settings {
     bool filled=false,health_bars=true,corner_boxes=true,evolved=false,skeletons=true;
     bool box_color_custom=false,text_color_custom=false;
     float box_thickness=2.f;
-    int fps_limit=120, stale_ms=500;
+    int fps_limit=120, stale_ms=1500;
     float font_px=18.f;
     std::array<float,4> box_color{.15f,.77f,1.f,1.f},text_color{.9f,.95f,1.f,1.f};
     int menu_key=0x2d,fullscreen_key=0x7a,esp_key=0x77;
