@@ -1,3 +1,6 @@
+> **Next session: read `docs/NEXT-SESSION.md` first** — consolidated live-verified
+> facts, file map, what is still mock in the UI, and the open work list.
+
 ## Latest checkpoint — 2026-12-18 trails fixed: nearest-track matching
 
 User: boxes "all over the place", lag, and ESP trails behind running players.
