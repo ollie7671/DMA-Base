@@ -684,3 +684,27 @@ No writes to the target, no input, no validated entity offsets yet.
 - GojiWare live run (GojiWare-LATEST\GojiWare.exe --live, latest build 11:11:49): status
   "arr=10 keys=39/39 ... skelptr=- hpc=-" world_ready=1, 11 entities (1 rig tracker rig=81, 10 array rig=0).
   Array fast path works live (arr=10; the 7:47 debug had arr=0); skelptr-/hpc- confirm the python probe.
+
+## 2026-12-18 - static analysis (real Marathon.exe, VMProtect) - first results
+
+- Real Marathon.exe (904,995,408 bytes, path M:\SteamLibrary\steamapps\common\Marathon\Marathon.exe on
+  main PC, copied to DMA-Base\Marathon.exe) is VMProtect-packed (.vmp0, .text ~853 MB, base 0x140000000,
+  image size 0x3ACEF000 = dump size). File bytes != snap9 memory in ~45% of sampled .text pages (code is
+  unpacked at runtime), e.g. resolver rva 0x30F8B311 is packed in file, push rbx; sub rsp,0x30; ... in snap9.
+  - built memory-backed PE marathon_mem.exe (headers from exe, section data from snap9 image) for Ghidra.
+- Ghidra/REA on this binary is extremely slow: auto-analysis spends most time in CreateThunkFunctionCmd
+  (thunk candidates, ~6-10 s each); REA analyze hit 3600 s timeout; headless -analysisTimeoutPerFile 600/900
+  yields partial program (2612/2620 functions on mem PE; 233806 on packed file - wrong bytes).
+  Tried setting program option "Create Thunks Early"=false in a preScript - did not change the thunk phase.
+- Manual static xref scan (all 4 alignments, 853 MB .text): pool global 0x3659B6B0 = 16,731 RIP-rel sites
+  (16,698 exact); player-array ptr 0x34F047C8 = 1,450 (634 exact, all reads, no direct stores); stride
+  0x34F047D0 = 100; viewproj 0x3526EF50 = 22; localpos 0x369A9560 = 7. Pool-id immediates not present.
+- The 0x370 slot table is itself a handle pool: at 0x34F047C0..: [ptr 0x1bbe1611420][data ptr 0x1bbe160a600]
+  [stride 0x370 @ +0x10][count 0x20 @ +0x14][in-use 0x0d @ +0x18] (snap9 numbers). Code (rva 0x7F533E7):
+  nd eax,0x1fff; imul eax,[0x34F047D0]; mov ecx,eax; mov rax,[0x34F047C8]; movzx ebx,byte [rcx+rax+0x52];
+  and bl,1 -> slot flag byte at +0x52. (Ghidra decompile of that fragment: (h&0x1fff)*_DAT_174f047d0,
+  returns _DAT_174f047c8.)
+- Decompiled handle resolver (rva 0x30F8B311, from memory PE project): generic handle-chain iterator over the
+  descriptor-table pool: obj = base+idx*stride; header = obj - [obj+8]; skip if header byte & 2; calls
+  callback(ctx + count*0x30, handle, header, [ctx+0xc00], [ctx+0xc18]); next handle = [obj+0x18];
+  returns 1 when callback says ok and increments ctx+0xc04 count. Not skeleton-specific.
