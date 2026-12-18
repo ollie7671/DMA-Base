@@ -63,6 +63,9 @@ void UI::content() {
     case 6:
         misc();
         break;
+    case 7:
+        fuser();
+        break;
     }
 }
 
@@ -366,6 +369,57 @@ void UI::settings() {
         fill(949, y - 13, 64, 26, well, 6);
         center(981, y, keys[i].c_str(), white, 14, bold);
     }
+}
+
+void UI::fuser() {
+    auto &p = state.cfg();
+    auto &rt = *state.runtime;
+    card(102, 151, 485, 300, "Fuser display", Icon::Monitor);
+    if (tool("fuser_refresh", Icon::Reset, 550, 178, "Refresh displays"))
+        rt.refresh_monitors();
+    rt.ensure_monitor(p);
+    std::vector<std::string> monitorLabels;
+    for (const auto &m : rt.monitors)
+        monitorLabels.push_back(std::string(m.primary ? "Primary  " : "") + m.device);
+    if (monitorLabels.empty())
+        monitorLabels.push_back("Primary");
+    std::vector<const char *> monitorPtrs;
+    for (const auto &l : monitorLabels)
+        monitorPtrs.push_back(l.c_str());
+    int monitor = std::max(0, rt.monitor_index(p));
+    if (choose("fuser_monitor", monitor, monitorPtrs.data(), static_cast<int>(monitorPtrs.size()), x, 232, w))
+        rt.select_monitor(p, monitor);
+    static const int modes[][2] = {{1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}};
+    static const char *modeLabels[] = {"1280 x 720", "1600 x 900", "1920 x 1080", "2560 x 1440", "3440 x 1440", "3840 x 2160"};
+    int modeIdx = 2;
+    for (int i = 0; i < 6; ++i)
+        if (modes[i][0] == p.settings.width && modes[i][1] == p.settings.height)
+            modeIdx = i;
+    if (choose("fuser_res", modeIdx, modeLabels, 6, x, 276, w)) {
+        p.settings.width = modes[modeIdx][0];
+        p.settings.height = modes[modeIdx][1];
+    }
+    slider_num("Fuser frame cap", p.settings.fps_limit, 30, 240, 5, "%.0f fps", x, 320, w);
+    toggle("VSync", p.settings.vsync, x, 364, w);
+    toggle("Fullscreen", p.settings.fullscreen, x, 408, w);
+
+    card(605, 151, 429, 286, "MAKCU input", Icon::Plug);
+    rt.ensure_monitor(p);
+    text(rightX, 232, "Device", muted, 15);
+    right(1030, 232, "MAKCU (makcu-cpp)", white, 15, bold);
+    text(rightX, 276, "Buttons", muted, 15);
+    right(1030, 276, "L R M side1 side2", white, 15, bold);
+    text(rightX, 320, "Display", muted, 15);
+    right(1030, 320, std::string(1, '0' + static_cast<char>(monitor + 1)).c_str(), white, 15, bold);
+    text(rightX, 364, "Fuser mode", muted, 15);
+    right(1030, 364, p.settings.fullscreen ? "Fullscreen" : "Windowed", white, 15, bold);
+    text(rightX, 408, "VSync / cap", muted, 15);
+    right(1030, 408, p.settings.vsync ? "on" : "off", white, 15, bold);
+
+    card(605, 455, 429, 185, "Fuser notes", Icon::Grid);
+    text(625, 504, "Fuser shows the ESP on the selected monitor at the chosen", muted, 15);
+    text(625, 526, "resolution and frame cap. Input stays on the MAKCU device;", muted, 15);
+    text(625, 548, "F11 fullscreen and Insert menu remain on GojiWare focus.", muted, 15);
 }
 
 void UI::misc() {
