@@ -1338,6 +1338,18 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   (RIP ends in low image range) - needs more setup or the jump is a
   trampoline/VM handler. Not resolved yet.
 
+### snap9 follow-up scans: no world-space bone array in transform layouts
+- 3x4 runs near any of the populated entity positions (+-6 m): 0; near-local
+  hits checked against 3x4-row / 4x3-col / 4x4-last-row orthonormal matrix
+  layouts: 0 matches.
+- The near-local hit blocks are hull/loot-like structures: e.g. 0x1BC05ECF5D0
+  [-161.75,-64.23,16.23] -> [-161.00,-63.47,16.60] + scalar 62.27; 0x1BC0613...
+  blocks are loot with icon ids (0x01900620 etc.); 0x1BADD386330 is an array
+  of 48-byte records with [rot3x3-ish + 0.85 scale, pos at ...]. None bones.
+- 0x1BAD.. 99..108-record 3x4 runs = model-space poses (z -1.66..1.5) - only
+  model space; no world placement matrix found yet.
+- Player-key hash entries (0x1BAF3A13AB0 etc.) point to zeroed/freed areas.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
