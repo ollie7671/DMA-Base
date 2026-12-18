@@ -1396,6 +1396,19 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - Other 141 candidates are other actors (positions on the floor z -7..22,
   counts 10..103).
 
+### snap9 instance table: 142 instances at 62 positions; 5 copies of local player
+- 142 skeleton-instance candidates sit at 62 distinct world positions, each
+  position holding 1-6 identical copies (e.g. (-168.1,-0.9,-5.4): 6 copies
+  count 88; (-151.8,-27.0,4.5): 5 copies count 96; (-148.3,-29.3,4.5): 5 copies
+  count 103).
+- The local player ground point (-147.7,-63.9,12.2) has 5 copies (all count 81):
+  0x1BAD3F9D630, 0x1BAD484EB50, 0x1BAD502C070, 0x1BAD58AAA60, 0x1BAD6311380;
+  plus 5 model-space copies at (0,-0.04,-1.66): 0x1BAD3F9D6B0, 0x1BAD484EBD0,
+  0x1BAD502C0F0, 0x1BAD58AAAE0, 0x1BAD6311400.
+- The 13 PlayerArray entity-slot positions (z=15.24) do NOT match any skeleton
+  instance position (z levels: -7.1..22.1, none 15.24) - those 13 look like
+  spawn/actor markers; the real actors are the 62 skeleton-instance positions.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
