@@ -1325,6 +1325,19 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   ASCII date-like string after, 0x1BAF3A13AB0 with pointers to hash tables).
 - No posed bone array / worldFromModel found yet.
 
+### Unicorn attempt on the real accessor function (2026-12-17)
+- Found the forum's `component_get_data_ptr_from_accessor` byte pattern
+  (`44 8B 01 4C 8B C9 41 8B C0 41 81 E0 FF 1F 00 00`) at RVA 0x1AC2228B and
+  0x2FC3D436; `.img` .data already holds the runtime pool pointer
+  ([0x3659B6B0] = 0x1BAC959F000).
+- Added `scripts/marathon-249798-uc.py` (UcSnap): maps snap9 + image pages on
+  demand into unicorn and `call(rva, rcx, rdx, r8, r9, max_insn)`; tested on
+  RVA 0x1AC2228B with a synthetic accessor struct: the scalar part
+  (slot/desc/obj computation) executes, then it jumps 0x133FB0A2 into the
+  VMP-obfuscated continuation and did not return within 300k instructions
+  (RIP ends in low image range) - needs more setup or the jump is a
+  trampoline/VM handler. Not resolved yet.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
