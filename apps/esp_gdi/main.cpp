@@ -4,6 +4,7 @@
 #include <windows.h>
 #include "baseline/games/fixture.hpp"
 #include "baseline/games/adapter.hpp"
+#include "baseline/games/skeleton_feed.hpp"
 #ifdef BASELINE_WITH_MEMPROCFS
 #include "baseline/platform/memprocfs.hpp"
 #endif
@@ -53,8 +54,20 @@ LRESULT CALLBACK window_proc(HWND window,UINT message,WPARAM key,LPARAM data) {
                     const double age=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-snapshot->captured).count();
                     status=snapshot->status+" | "+std::to_string(snapshot->entities.size())+" entities | age "+std::to_string(static_cast<int>(age))+" ms";
                     if(snapshot->world_ready && age<500) {
-                        HPEN pen=CreatePen(PS_SOLID,1,RGB(110,245,190)); auto old_pen=SelectObject(buffer,pen);
                         auto old_brush=SelectObject(buffer,GetStockObject(HOLLOW_BRUSH));
+                        HPEN bone_pen=CreatePen(PS_SOLID,2,RGB(58,199,255)); auto old_bone_pen=SelectObject(buffer,bone_pen);
+                        for(const auto& entity:snapshot->entities) {
+                            if(entity.bones.size()==baseline::bone_parents.size())
+                                for(std::size_t i=1;i<baseline::bone_parents.size();++i) {
+                                    auto a=baseline::project(entity.bones[i],snapshot->view_projection,w,h);
+                                    auto b=baseline::project(entity.bones[baseline::bone_parents[i]],snapshot->view_projection,w,h);
+                                    if(!a||!b) continue;
+                                    MoveToEx(buffer,static_cast<int>(a->x),static_cast<int>(a->y),nullptr);
+                                    LineTo(buffer,static_cast<int>(b->x),static_cast<int>(b->y));
+                                }
+                        }
+                        SelectObject(buffer,old_bone_pen); DeleteObject(bone_pen);
+                        HPEN pen=CreatePen(PS_SOLID,1,RGB(110,245,190)); auto old_pen=SelectObject(buffer,pen);
                         for(const auto& entity:snapshot->entities) {
                             auto head=baseline::project(entity.head,snapshot->view_projection,w,h);
                             auto feet=baseline::project(entity.feet,snapshot->view_projection,w,h);
@@ -118,6 +131,12 @@ int main(int argc,char** argv) {
                     auto tick=std::chrono::steady_clock::now();
                     if(fixture) baseline::seed_demo(*fixture,std::chrono::duration<double>(tick-start).count());
                     auto snapshot=adapter->sample(backend,base);
+                    if(!demo) {
+                        // Same read-only skeleton feed as GojiWare: camera ground point -> 81->14 joints.
+                        static auto regions=baseline::skeleton::live_regions();
+                        baseline::skeleton::feed(snapshot,backend,regions,base,snapshot.status);
+                        snapshot.captured=std::chrono::steady_clock::now();
+                    }
                     if(demo) snapshot.status="DEMO - synthetic entities | "+snapshot.status;
                     mailbox.publish(std::move(snapshot));
                     std::this_thread::sleep_until(tick+std::chrono::milliseconds(16));

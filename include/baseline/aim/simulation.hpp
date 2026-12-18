@@ -12,6 +12,15 @@ public:
     std::uint64_t generation=1,ticks{};
     int frame_dx{},frame_dy{},frame_ticks{};
     double dropped_ms{};
+    // Chronological raw report stream from the controller: one signed report per logical 1 ms tick.
+    std::array<std::array<int,2>,256> recent{};
+    std::uint64_t report_total{};
+    // Append the per-tick reports produced since `seen` (bounded by the ring capacity) to `out`.
+    void drain_reports(std::uint64_t &seen,std::vector<std::pair<int,int>> &out)const{
+        if(seen>report_total)seen=0;
+        if(report_total-seen>recent.size())seen=report_total-recent.size();
+        for(;seen<report_total;++seen)out.emplace_back(recent[seen%recent.size()][0],recent[seen%recent.size()][1]);
+    }
     Scene scene(const Config& cfg)const{
         Scene s;s.camera=camera;s.generation=generation;s.age_ms=stale?cfg.stale_ms+1:0;
         const double motion=moving?std::sin(time_*.7)*3:0;
@@ -24,9 +33,10 @@ public:
         }return s;
     }
     void suspend(){controller_.reset();accumulator_=0;frame_dx=frame_dy=frame_ticks=0;output={};output.status=Status::Inactive;}
-    void reset(){suspend();camera.yaw=camera.pitch=0;time_=0;ticks=0;dropped_ms=0;++generation;}
+    void reset(){suspend();camera.yaw=camera.pitch=0;time_=0;ticks=0;dropped_ms=0;report_total=0;++generation;}
     void tick(const Config& cfg,bool active,bool focused,bool ads){
         output=controller_.step(scene(cfg),cfg,.001,active,focused,ads);
+        recent[report_total%recent.size()]={output.dx,output.dy};++report_total;
         camera.yaw=wrap(camera.yaw+output.dx*output.scale.yaw_per_count);
         camera.pitch=std::clamp(camera.pitch-output.dy*output.scale.pitch_per_count*(cfg.invert_y?-1:1),-89.0,89.0);
         frame_dx+=output.dx;frame_dy+=output.dy;++frame_ticks;++ticks;time_+=.001;

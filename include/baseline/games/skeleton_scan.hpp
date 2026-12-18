@@ -41,7 +41,11 @@ inline std::optional<InstanceView> parse_instance(const std::uint8_t *buf, std::
     std::memcpy(&v.bone_array, buf + 0x28, 8);
     std::memcpy(v.world_quat.data(), buf + 0x30, 16);
     if (!unit_quat(v.world_quat.data())) return std::nullopt;
-    std::memcpy(&v.world_pos, buf + 0x40, 12);
+    // The instance stores three f32 (x,y,z,1.0); Vec3 is double, so convert rather than memcpy.
+    float wp[3];
+    std::memcpy(wp, buf + 0x40, 12);
+    if (!std::isfinite(wp[0]) || !std::isfinite(wp[1]) || !std::isfinite(wp[2])) return std::nullopt;
+    v.world_pos = {double(wp[0]), double(wp[1]), double(wp[2])};
     return v;
 }
 
@@ -63,9 +67,8 @@ inline std::vector<Vec3> world_bones(const InstanceView &inst, const std::uint8_
     for (std::int64_t i = 0; i < inst.count; ++i) {
         float p[4];
         std::memcpy(p, bones + std::size_t(i) * 32 + 16, 16);
-        out.push_back({inst.world_pos.x + qrot(inst.world_quat, {p[0], p[1], p[2]}).x,
-                       inst.world_pos.y + qrot(inst.world_quat, {p[0], p[1], p[2]}).y,
-                       inst.world_pos.z + qrot(inst.world_quat, {p[0], p[1], p[2]}).z});
+        const Vec3 r = qrot(inst.world_quat, {p[0], p[1], p[2]});
+        out.push_back({inst.world_pos.x + r.x, inst.world_pos.y + r.y, inst.world_pos.z + r.z});
     }
     return out;
 }
