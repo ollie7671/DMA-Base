@@ -280,18 +280,20 @@ bool process_focused() {
     return pid == GetCurrentProcessId();
 }
 class Keys {
-    std::array<bool, 256> down_{};
+    std::array<bool, 256> down_{}, edges_{};
 public:
     std::array<bool, 256> poll(bool allow) {
         std::array<bool, 256> pressed{};
         for (int k = 0; k < 256; ++k) {
             bool d = (GetAsyncKeyState(k) & 0x8000) != 0;
-            pressed[k] = allow && d && !down_[k];
+            edges_[k] = d && !down_[k]; // physical press edge (keys and mouse buttons, any focus)
+            pressed[k] = allow && edges_[k];
             down_[k] = d;
         }
         return pressed;
     }
     const std::array<bool, 256> &down() const { return down_; }
+    const std::array<bool, 256> &edges() const { return edges_; }
 };
 
 std::string narrow(const wchar_t *s) {
@@ -493,7 +495,8 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
         std::array<bool, 256> pressed{};
         if (!capture) {
             pressed = keys.poll(runtime.window_focused && !io.WantTextInput);
-            runtime.poll_key_capture(pressed); // custom key bind: capture the next real key press as a VK code
+            // Custom key bind: captures the next real key press OR mouse button (VK_LBUTTON ...) as a VK code.
+            runtime.poll_key_capture(keys.edges());
             if (prof.settings.menu_key >= 0 && prof.settings.menu_key < 256 && pressed[prof.settings.menu_key]) {
                 runtime.menu_visible = !runtime.menu_visible;
                 if (!runtime.menu_visible) state.expanded = false;
@@ -506,8 +509,10 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
         } else {
             keys.poll(false);
         }
-        // Activation state for the aim controller comes from the same polled key arrays.
+        // Activation state for the aim controller: physical down state + press edges (keys and main-PC
+        // mouse buttons) from the global poll, so e.g. "Local key = Mouse 1" fires the aimbot on a click.
         const auto key_down = keys.down();
+        const auto key_edges = keys.edges();
 
         if (!placement_done || runtime.place_monitor || state.profile != last_profile ||
             prof.settings.fullscreen != surface.fullscreen) {
@@ -558,7 +563,7 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
         io.DeltaTime = static_cast<float>(frame_ms / 1000.0);
         ImGui::NewFrame();
         // Aim runs every frame (not only on the lab page) so the live aimbot and the fuser overlay keep ticking.
-        runtime.tick_aim(frame_ms, state.profile, runtime.window_focused, !io.WantTextInput, key_down, pressed);
+        runtime.tick_aim(frame_ms, state.profile, runtime.window_focused, !io.WantTextInput, key_down, key_edges);
 
         auto *bg = ImGui::GetBackgroundDrawList();
         const auto &settings = state.cfg().settings;

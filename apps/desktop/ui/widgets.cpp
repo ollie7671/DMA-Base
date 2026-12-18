@@ -185,7 +185,8 @@ bool UI::key_bind(const char *id, int &key, float x, float cy, float w, const in
     border(bx, cy - 16, bw, 32, capturing ? accent : line, 7);
     const std::string label = capturing ? std::string("Press a key... (Esc cancels)") : goji_app::key_name(key);
     text(bx + 13, cy, label.c_str(), capturing ? accent : white, capturing ? 12.f : 14.f, bold);
-    tip("Click, then press any key to bind it (stored as a Windows VK code)");
+    tip(lab ? "Click, then press any key or main-PC mouse button (Mouse 1 = left click) to bind it"
+            : "Click, then press any key to bind it (stored as a Windows VK code)");
     return capturing;
 }
 } // namespace goji

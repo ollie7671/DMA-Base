@@ -49,6 +49,11 @@ int main(){try{
     int fast_y=std::abs(o.dy);c.half_life_y_ms=1000;o=controller.step(s,c,.05,true,true,false);CHECK(std::abs(o.dy)<fast_y&&std::abs(o.dx)<=2);
     c.max_speed_y_deg_s=1;o=controller.step(s,c,.05,true,true,false);CHECK(std::abs(o.dy)<=2);
     LabConfig lab;auto j=encode(lab);CHECK(encode(decode(j))==j);
+    // Default activation key is Mouse 1 (VK_LBUTTON = 1) now that keys are VK codes. Old presets
+    // (no key_vk flag) with 0..3 map to Space / Left Shift / Left Alt / V.
+    CHECK(lab.key==1&&decode(j).key==1);
+    {auto old=j;old.erase("key_vk");old["key"]=1;CHECK(decode(old).key==0xA0);old["key"]=0;CHECK(decode(old).key==0x20);}
+    {auto mouse=j;mouse["key"]=2;CHECK(decode(mouse).key==2);mouse["key"]=0;rejects([&]{decode(mouse);});}
     rejects([&]{auto bad=j;bad["dpi"]=800.5;decode(bad);});rejects([&]{auto bad=j;bad["bone"]=7;decode(bad);});rejects([&]{auto bad=j;bad["release_deg"]=1;decode(bad);});rejects([&]{auto bad=j;bad["vertical_ratio"]=nullptr;decode(bad);});
     rejects([&]{auto bad=c;bad.strength=std::numeric_limits<double>::quiet_NaN();validate(bad);});
     std::cout<<"PASS: virtual targeting, selected bones, filtering, lock hysteresis, calibration, cancellation, bounded simulation and presets\n";return 0;
