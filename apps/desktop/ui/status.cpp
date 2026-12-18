@@ -70,6 +70,29 @@ void UI::connection() {
     const bool running = rt.acquisition.running();
     const bool replay = rt.diagnostics.replay.has_value();
     auto snap = rt.snapshot;
+    if (tool("skel_debug", Icon::File, 514, 178, "Save snapshot/skeleton debug to %TEMP%\\goji-debug.txt")) {
+        const char *tmp = std::getenv("TEMP");
+        std::string path = std::string(tmp ? tmp : ".") + "\\goji-debug.txt";
+        if (FILE *f = nullptr; fopen_s(&f, path.c_str(), "w") == 0 && f) {
+            std::fprintf(f, "status: %s\nentities: %zu\n", snap ? snap->status.c_str() : "(no snapshot)", snap ? snap->entities.size() : 0);
+            if (snap) {
+                std::fprintf(f, "world_ready: %d connected: %d seq: %llu rejected: %u\n", int(snap->world_ready), int(snap->process_connected), (unsigned long long)snap->sequence, snap->rejected_skeletons);
+                std::fprintf(f, "vp: %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f | %.4f %.4f %.4f %.4f\n",
+                    snap->view_projection.m[0], snap->view_projection.m[1], snap->view_projection.m[2], snap->view_projection.m[3],
+                    snap->view_projection.m[4], snap->view_projection.m[5], snap->view_projection.m[6], snap->view_projection.m[7],
+                    snap->view_projection.m[8], snap->view_projection.m[9], snap->view_projection.m[10], snap->view_projection.m[11],
+                    snap->view_projection.m[12], snap->view_projection.m[13], snap->view_projection.m[14], snap->view_projection.m[15]);
+                for (const auto &e : snap->entities) {
+                    std::fprintf(f, "entity id=%llx label=%s health=%.1f bones=%zu feet=(%.2f,%.2f,%.2f) head=(%.2f,%.2f,%.2f)\n",
+                        (unsigned long long)e.id, e.label.c_str(), e.health, e.bones.size(), e.feet.x, e.feet.y, e.feet.z, e.head.x, e.head.y, e.head.z);
+                    for (std::size_t i = 0; i < e.bones.size(); ++i)
+                        std::fprintf(f, "  bone %zu: %.3f %.3f %.3f\n", i, e.bones[i].x, e.bones[i].y, e.bones[i].z);
+                }
+            }
+            std::fclose(f);
+            rt.notice = "Debug written: " + path;
+        } else rt.notice = "Cannot write " + path;
+    }
     card(102, 151, 485, 258, "Session", Icon::Plug);
     if (tool("connect_toggle", Icon::Plug, 550, 178,
              running ? "Disconnect / stop acquisition" : "Connect / start acquisition", running)) {
