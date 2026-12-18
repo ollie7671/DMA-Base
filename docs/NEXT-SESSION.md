@@ -1,5 +1,26 @@
 # Handoff for the next session (GojiWare / Marathon 249798)
 
+> **2026-12-18 night update** (commits 81721d0, 1116957, 08f343d, 1738323): the five open items
+> below are implemented; see the top four checkpoints in docs/HANDOFF.md for what changed.
+> Key deltas vs the text below:
+> - Joint tables are per rig kind: 85-bone rigs shift indices >= 26 by +2, 96-bone rigs by +4;
+>   81 / 88 / 103 use the base table. "2.2 m" rigs are collapsed/downed poses (torso on ground,
+>   head bone raised, bone 3 at ~2.27) and are now accepted with a 2.27 m box height.
+> - Entities carry `EntityKind kind` (Player = 81-bone humanoid, AI = 85/88/96/103) and
+>   `rig_bones`; labels are `player`/`ai`; feed status adds `players=` and `ai=`.
+> - Visuals > Players / AI are real per-category ESP styles + filters (live previews, no artboard);
+>   `draw_entities` takes `const visuals::Settings*`. Snapshot tab changes propagate to both.
+> - Tracker publishes on a smoothed root (0.6) with same-chunk pose continuity; feed reads at
+>   most 1 cold chunk attempt per tick; hot retries are queued before the cold limit.
+> - Aim key + hotkeys are captured VK codes (`key_bind` widget, `Runtime::poll_key_capture`);
+>   live aim activation reads the global key poll; raw aim output is one MAKCU move per frame;
+>   MAKCU auto-connects when live aim + aimbot are enabled (Aim page Output card shows state).
+> - Visuals > World = live snapshot radar; Diagnostics right card = real state; Misc = MAKCU
+>   mouse test + aim output monitor; Connection = live snapshot card; ABCurves Jitter is applied.
+> - Still mock/unused in code: visuals::Settings loot/servers/min_rarity/loot_type fields
+>   (kept only for preset compatibility), `UI::lab` fixture simulation (real simulation, synthetic
+>   scene), diagnostics replay fixtures.
+
 State at commit `431202a` (2026-12-18 01:40 local). Everything below was verified
 live on the user's PC (FPGA DMA, MemProcFS, game build `249798.26.12.10.2300.gol_retail.rc`,
 PID 21520, module base `0x7FF72D360000`) or by portable tests (CTest 18/18,
