@@ -1,4 +1,27 @@
-## Latest checkpoint — 2026-12-18 entity tracker + local-player exclusion
+## Latest checkpoint — 2026-12-18 video analysis: torn bone arrays collapse the box
+
+User video `2026-12-18 01-11-17.mp4` (251 frames, 60 fps, 1920x1080) analysed with
+OpenCV: three ESP boxes at x 137..201 (h 56 px), 746..815 (h 22), 921..991 (h 88).
+The left box alternates between an upright skeleton at x 137..201, y 367..423
+and a tilted/shifted pose at x 174..239, y 377..429 (blocks of 3-15 frames:
+A 0-2, B 3-6, A 7-12, B 13-27, A 28-36, B 37-45, ...); the other boxes shift
+~7 px the same way. So the tracked entity really swaps between two different
+poses (the copes in different heap chunks are not in sync and are rewritten
+every frame). Live probes: copy A of a rig can be read mid-update: joints 6, 1,
+2, 8, 7 (pelvis/head/hand/knees) zero -> world joints collapse to the rig root;
+another torn read had pelvis z 1.5, head z 0; model-space copies of the local
+rig (root ~ (0,0,-1.66)) were tracked as a far entity at the world origin.
+- `skeleton_feed.hpp`: `humanoid_pose_ok` requires pelvis 0.45..1.15, chest
+  0.70..1.45, neck 0.90..1.60, head 1.00..1.85 (and knees 0.10..0.90, feet
+  -0.2..0.35 for <=88-bone rigs); torn arrays are rejected (`torn=` counter) and
+  the entity keeps its last good pose. `is_model_space` skips roots near the
+  origin (`model=` counter). Live self-run: `ents=2 tracked=2 local=150
+  model=152 torn=0`, tick_ms 24-37 with a few 300-780 ms spikes from cold-chunk
+  timeouts (below the 1500 ms stale window). CTest 18/18; exe in GojiWare-LATEST.
+- Note: `Get-Process Marathon` sometimes did not list the game while the DMA
+  probe still connected to PID 21520; the game was running all along.
+
+## Checkpoint — 2026-12-18 entity tracker + local-player exclusion
 
 Live probe with the game running (PID 21520, python NOCACHE reads): the game's
 skeleton instances rotate through heap pool slots. In 12 ticks at 25 ms, chunk
