@@ -30,6 +30,21 @@ public:
 
 bool near(double a, double b, double eps = 1e-6) { return std::abs(a - b) <= eps; }
 
+// Humanoid joint heights (local z) of the validated 1.66 m rig; other bones are spread linearly.
+float bone_z(std::int64_t i, std::int64_t count) {
+    switch (i) {
+    case 6: return 0.97f;  // pelvis
+    case 12: return 1.17f; // chest
+    case 17: return 1.44f; // neck
+    case 1: return 1.66f;  // head
+    case 8: return 0.48f;  // left knee
+    case 7: return 0.53f;  // right knee
+    case 29: return 0.03f; // left foot
+    case 28: return 0.03f; // right foot
+    default: return 1.66f * float(i + 1) / float(count);
+    }
+}
+
 // Writes an instance struct (count bones, world quat, world pos) at `chunk + off`.
 // Returns the bone array address.
 Address put_instance(MapDriver &m, Address chunk, std::size_t off, std::int64_t count, const std::array<float, 3> &wp,
@@ -42,8 +57,7 @@ Address put_instance(MapDriver &m, Address chunk, std::size_t off, std::int64_t 
     for (std::int64_t i = 0; i < count; ++i) {
         const float q[4] = {0, 0, 0, 1};
         std::memcpy(arr.data() + std::size_t(i) * 32, q, 16);
-        // Standard rig: z = 1.66 * (i+1)/count (so zmin ~0, zmax ~1.66 * scale).
-        const float p[4] = {float(i) * 0.001f, float(i) * 0.002f, 1.66f * bone_z_scale * float(i + 1) / float(count), 1.f};
+        const float p[4] = {float(i) * 0.001f, float(i) * 0.002f, bone_z_scale * bone_z(i, count), 1.f};
         std::memcpy(arr.data() + std::size_t(i) * 32 + 16, p, 16);
     }
     auto &blk = m.blocks[chunk];
@@ -101,7 +115,7 @@ int main() {
         CHECK(near(view->world_pos.x, wp[0]) && near(view->world_pos.y, wp[1]) && near(view->world_pos.z, wp[2]));
         CHECK(near(view->world_quat[3], wq[3]));
         const auto expected = [&](int bone) {
-            const double l[3] = {bone * 0.001, bone * 0.002, 1.66 * (bone + 1) / 81.0};
+            const double l[3] = {bone * 0.001, bone * 0.002, bone_z(bone, 81)};
             const auto r = skeleton::qrot(wq, {l[0], l[1], l[2]});
             return skeleton::Vec3{double(wp[0]) + r.x, double(wp[1]) + r.y, double(wp[2]) + r.z};
         };
@@ -120,6 +134,29 @@ int main() {
         const float bad_q[4] = {3, 0, 0, 1};
         std::memcpy(broken.data() + 0x800 + 0x30, bad_q, 16);
         CHECK(!skeleton::parse_instance(broken.data() + 0x800, 0x50).has_value());
+        // Torn / mid-update bone arrays (zeroed joints, swapped heights) fail the pose check;
+        // model-space copies around the world origin are recognised.
+        {
+            const auto &valid_bones = map->blocks[bones];
+            CHECK(skeleton::humanoid_pose_ok(valid_bones.data(), 81));
+            auto torn = valid_bones;
+            const float zero = 0.f;
+            std::memcpy(torn.data() + 6 * 32 + 16 + 8, &zero, 4); // pelvis z = 0
+            CHECK(!skeleton::humanoid_pose_ok(torn.data(), 81));
+            torn = valid_bones;
+            std::memcpy(torn.data() + 1 * 32 + 16 + 8, &zero, 4); // head z = 0
+            CHECK(!skeleton::humanoid_pose_ok(torn.data(), 81));
+            torn = valid_bones;
+            std::memcpy(torn.data() + 8 * 32 + 16 + 8, &zero, 4); // left knee z = 0
+            CHECK(!skeleton::humanoid_pose_ok(torn.data(), 81));
+            const float high = 1.5f; // pelvis at 1.5 (swapped joints)
+            torn = valid_bones;
+            std::memcpy(torn.data() + 6 * 32 + 16 + 8, &high, 4);
+            CHECK(!skeleton::humanoid_pose_ok(torn.data(), 81));
+            CHECK(skeleton::humanoid_pose_ok(valid_bones.data(), 96)); // 96-bone: torso joints checked only
+            CHECK(skeleton::is_model_space({-0.3, 0.0, -1.6}) && !skeleton::is_model_space({-104.1, -26.5, -0.2}));
+            CHECK(skeleton::is_model_space({0.0, 0.0, 0.0}) && !skeleton::is_model_space({-151.8, -27.0, 4.5}));
+        }
 
         // --- feed_step: the discovery pass queues every chunk; each tick reads the hot prefix plus at
         // least two cold chunks and publishes as soon as every hot chunk has been visited.
@@ -156,7 +193,7 @@ int main() {
         if (snap.entities.size() != 2) std::cerr << "entities=" << snap.entities.size() << " " << status << "\n";
         CHECK(snap.entities.size() == 2);
         CHECK(snap.entities[0].id == 0x534B4500ULL && snap.entities[1].id == 0x534B4501ULL);
-        CHECK(near(snap.entities[1].head.z, 4.5 + 1.66 * 2.0 / 96.0, 1e-3));
+        CHECK(near(snap.entities[1].head.z, 4.5 + 1.66, 1e-3));
         CHECK(st.hot_chunks() == 2 && st.score[1] == 0 && st.hot_end == 2); // chunk 1 only had rejected/duplicate rigs
 
         // --- a failed hot-chunk read (chunk 2 erased): retried twice later in the same cycle, the
@@ -208,3 +245,4 @@ int main() {
         return 1;
     }
 }
+
