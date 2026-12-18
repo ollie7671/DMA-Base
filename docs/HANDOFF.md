@@ -1,4 +1,26 @@
-## Latest checkpoint — 2026-12-18 video analysis: torn bone arrays collapse the box
+## Latest checkpoint — 2026-12-18 box anchored to rig root, batched bone reads
+
+Video `2026-12-18 01-23-14.mp4` (214 f, 60 fps) with OpenCV: three boxes flip
+between state A (605..667 = 62x52, 936..1080 = 144x253, 1577..1658 = 81x78) and
+state B (590..659 = 69x56, 936..1087 = 150x264, 1608..1690 = 82x82) in blocks of
+2-30 frames. Live probe of the copies: all 14 joints identical except r_hand
+(bone 74): local z 1.22 in one copy vs 0.48 (or 0.0) in the other -> the hand
+joint wobbles between the game's pose buffers and the 14-joint bbox grew/shrank
+with it. Debug at the time: `ents=6 tracked=6 ... torn=1 tick_ms=53 tick_max_ms=217`.
+- `make_entity` now sets feet = rig root (instance world pos) and head =
+  root + 1.66 m; `draw_entities` boxes from head/feet again (no 14-joint bbox),
+  so the box is stable; only the bone lines follow the animation.
+- `feed_step`: bone-array reads of a tick are collected and issued in ONE
+  batched `read_many`; the camera eye for the local-player filter is recovered
+  from `snapshot.view_projection` (`camera_eye_from_vp`, verified in
+  live_scene_test) so live mode no longer reads the camera chain per tick;
+  cold rotation 2 chunks/tick; timeout backoff up to 12800 cycles (~5 min);
+  pose bounds loosened for running knees/feet.
+- Live self-run: `ents=4 tracked=4 tick_ms=29-63 tick_max_ms=61-80` (one 247 ms
+  at startup), and with a full lobby (19 actors) tick_ms stayed 24-54.
+CTest 18/18, GojiWare.exe in GojiWare-LATEST.
+
+## Checkpoint — 2026-12-18 video analysis: torn bone arrays collapse the box
 
 User video `2026-12-18 01-11-17.mp4` (251 frames, 60 fps, 1920x1080) analysed with
 OpenCV: three ESP boxes at x 137..201 (h 56 px), 746..815 (h 22), 921..991 (h 88).
