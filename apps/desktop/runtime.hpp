@@ -341,9 +341,8 @@ struct Runtime {
     void makcu_disconnect() { abc_makcu.disconnect(); makcu_status = "disconnected"; }
     void makcu_test_move() {
         if (abc_makcu.connected()) {
-            abc_makcu.move(5, 0);
-            abc_makcu.move(-5, 0);
-            makcu_status = "test move sent";
+            abc_makcu.move(10, 10);
+            makcu_status = "test move sent (diag +10,+10)";
         } else
             makcu_status = "not connected";
     }
