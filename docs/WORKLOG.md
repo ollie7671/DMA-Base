@@ -508,3 +508,14 @@ No writes to the target, no input, no validated entity offsets yet.
   within 1.0 m of a track refreshed this tick dropped; cold 1 chunk/tick.
 - runtime: reuse last good VP for <=250 ms when the adapter root read misses.
 - Live: ids stable, 15 tracks in 24 s, tick 14-33 ms (one 129). 18/18 tests.
+
+## 2026-12-18 - per-rig-kind joint tables; collapsed / 2.2 m rigs accepted
+
+- User: some skeletons missing, some mixed up. Snap9 + live rig samples: 85-bone
+  rigs shift joint indices >= 26 by +2, 96-bone rigs by +4; 81/88/103 use the base
+  table. Collapsed/downed poses (torso on ground, head bone raised, bone 3 at
+  2.23-2.30) were rejected as torn by the standing pelvis bound.
+- joint_bone_index_for(count) in skeleton_scan.hpp; humanoid_rig zmax 1.4..2.45;
+  humanoid_pose_ok collapsed branch; entity_height 2.27 for zmax > 1.9.
+- skeleton_scan test extended (85/96/103 tables, collapsed feed, torn 96 rig).
+  CTest 18/18; exe in GojiWare-LATEST.

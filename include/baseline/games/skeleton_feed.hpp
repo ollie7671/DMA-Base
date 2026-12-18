@@ -90,43 +90,61 @@ inline constexpr std::uint32_t actor_range_size = 0x4700000u; // 71 MiB
 inline constexpr std::uint32_t chunk_bytes = 0x100000u;
 inline constexpr std::size_t actor_chunks = actor_range_size / chunk_bytes;
 
-// Player rigs seen in snap9: 81 / 96 / 103 bones; 10..59 bone instances are props/weapons.
+// Player rigs seen in snap9/live: 81 / 85 / 88 / 96 / 103 bones; 10..59 bone instances are props/weapons.
 inline bool humanoid_count(std::int64_t n) { return n >= 75 && n <= 160; }
-// The 14-joint mapping was derived from the 1.66 m 81-bone rig (z 0..1.66, |x| < 0.4). The
-// 85/88-bone rigs (~2.2 m, other joint heights) are skipped until their mapping is derived.
-inline bool humanoid_rig(const std::uint8_t *bones, std::int64_t count) {
+// Local height of the rig's highest bone: standing 1.66 m rigs are ~1.48-1.71 m; rigs in a
+// collapsed/downed pose keep a raised head bone and reach ~2.2-2.3 m (snap9 85/88/96 samples at
+// zmax 2.23..2.30). Returns zmax, or -1 on non-finite data.
+inline float humanoid_zmax(const std::uint8_t *bones, std::int64_t count) {
     float zmin = 1e9f, zmax = -1e9f;
     for (std::int64_t i = 0; i < count; ++i) {
         float p[3];
         std::memcpy(p, bones + std::size_t(i) * 32 + 16, 12);
-        if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2])) return false;
+        if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2])) return -1.f;
         zmin = std::min(zmin, p[2]);
         zmax = std::max(zmax, p[2]);
     }
-    return zmin > -0.2f && zmin < 0.2f && zmax > 1.5f && zmax < 1.9f;
+    return (zmin > -0.2f && zmin < 0.2f) ? zmax : -1.f;
+}
+inline bool humanoid_rig(const std::uint8_t *bones, std::int64_t count) {
+    const float zmax = humanoid_zmax(bones, count);
+    return zmax > 1.4f && zmax < 2.45f;
+}
+// The ESP box is anchored to the rig root and a fixed standing height (root z + 1.66; collapsed /
+// 2.2 m rigs use 2.27) rather than to animated joints: the hand joints wobble between the game's
+// pose copies (r_hand local z 0.48 vs 1.22 live) and made the box change size every few frames.
+inline constexpr double rig_height = 1.66;
+inline constexpr double big_rig_height = 2.27;
+inline double entity_height(const std::uint8_t *bones, std::int64_t count) {
+    return humanoid_zmax(bones, count) > 1.9f ? big_rig_height : rig_height;
 }
 // The game rewrites the bone arrays every frame; a read taken mid-update (live probe) shows
 // zeroed or swapped joints (e.g. head z 0, pelvis z 1.5, knees at 0) which would collapse the
-// skeleton and make its box jump size. Accept only a plausible humanoid pose: pelvis, chest,
-// neck and head at their body heights (generous for crouch/animation); knees and feet also for
-// the 81-bone rig whose joint mapping was validated.
+// skeleton and make its box jump size. Accept only a plausible humanoid pose using the
+// per-rig-kind joint table (85/96-bone rigs shift the foot/hand indices):
+//  - standing: pelvis, chest, neck and head at their body heights (generous for crouch/running);
+//  - collapsed/downed: torso joints on the ground (pelvis/chest/neck 0.05..0.65) with the head
+//    bone raised (1.0..2.0), as seen in snap9/live for lying rigs that used to be dropped;
+//  - knees and feet loose but non-zero (rejects zeroed joints).
 inline bool humanoid_pose_ok(const std::uint8_t *bones, std::int64_t count) {
-    auto z = [&](int idx) {
+    const auto map = joint_bone_index_for(count);
+    auto z = [&](std::size_t j) {
+        const int b = map[j];
+        if (b < 0 || b >= count) return 0.f;
         float v = 0.f;
-        std::memcpy(&v, bones + std::size_t(idx) * 32 + 16 + 8, 4);
+        std::memcpy(&v, bones + std::size_t(b) * 32 + 16 + 8, 4);
         return v;
     };
     auto in = [](float v, float lo, float hi) { return v >= lo && v <= hi; };
-    if (!in(z(6), 0.40f, 1.15f)) return false;  // pelvis
-    if (!in(z(12), 0.65f, 1.45f)) return false; // chest
-    if (!in(z(17), 0.85f, 1.60f)) return false; // neck
-    if (!in(z(1), 0.95f, 1.85f)) return false;  // head
-    if (count <= 88) {
-        // Knees and feet swing while running, so these bounds are loose; they still reject the zeroed joints.
-        if (!in(z(8), 0.08f, 1.00f) || !in(z(7), 0.08f, 1.00f)) return false;   // knees
-        if (!in(z(29), -0.25f, 0.75f) || !in(z(28), -0.25f, 0.75f)) return false; // feet
-    }
-    return true;
+    const float pelvis = z(0), chest = z(1), neck = z(2), head = z(3);
+    // Knees and feet swing while running / lying, so these bounds are loose; they still reject the zeroed joints.
+    if (!in(z(10), 0.02f, 1.00f) || !in(z(12), 0.02f, 1.00f)) return false; // knees
+    if (!in(z(11), -0.25f, 0.75f) || !in(z(13), -0.25f, 0.75f)) return false; // feet
+    if (in(pelvis, 0.40f, 1.15f) && in(chest, 0.65f, 1.45f) && in(neck, 0.85f, 1.60f) && in(head, 0.95f, 1.85f))
+        return true; // standing
+    if (in(pelvis, 0.05f, 0.60f) && in(chest, 0.05f, 0.65f) && in(neck, 0.05f, 0.65f) && in(head, 1.00f, 2.00f))
+        return true; // collapsed / downed
+    return false;
 }
 // Model-space copies of the local rig sit at the world origin (root ~ (0, 0, -1.66)); they are
 // not actors in the world, so they are not drawn.
@@ -134,12 +152,8 @@ inline bool is_model_space(const Vec3 &wp) {
     return std::abs(wp.x) < 4.0 && std::abs(wp.y) < 4.0 && wp.z > -3.0 && wp.z < 1.0;
 }
 
-// The ESP box is anchored to the rig root and a fixed standing height (root z + 1.66) rather
-// than to animated joints: the hand joints wobble between the game's pose copies (r_hand local
-// z 0.48 vs 1.22 live) and made the box change size every few frames.
-inline constexpr double rig_height = 1.66;
-
-inline Entity make_entity(const std::array<Vec3, 14> &j, const Vec3 &root, std::uint64_t id) {
+inline Entity make_entity(const std::array<Vec3, 14> &j, const Vec3 &root, std::uint64_t id,
+                          double height = rig_height) {
     Entity e;
     e.id = id;
     e.label = "skeleton";
@@ -148,7 +162,7 @@ inline Entity make_entity(const std::array<Vec3, 14> &j, const Vec3 &root, std::
     for (std::size_t i = 0; i < 14; ++i)
         e.bones.push_back(baseline::Vec3{j[i].x, j[i].y, j[i].z});
     e.feet = baseline::Vec3{root.x, root.y, root.z};
-    e.head = baseline::Vec3{root.x, root.y, root.z + rig_height};
+    e.head = baseline::Vec3{root.x, root.y, root.z + height};
     return e;
 }
 
@@ -446,6 +460,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 std::array<Vec3, 14> joints{};
                 Vec3 pos{};
                 std::size_t ci = 0;
+                double height = rig_height;
             };
             std::vector<Good> good;
             for (std::size_t k = 0; k < cands.size() && k < brs.size(); ++k) {
@@ -461,7 +476,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 }
                 const auto joints = compose_14_joints(c.sb.data(), 0x50, br.data.data(), br.data.size());
                 if (!joints) continue;
-                good.push_back({*joints, c.world_pos, c.ci});
+                good.push_back({*joints, c.world_pos, c.ci, entity_height(br.data.data(), c.count)});
             }
             struct Pair {
                 double d2;
@@ -483,7 +498,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 if (used[p.g] || claimed[p.t]) continue;
                 used[p.g] = claimed[p.t] = 1;
                 Found &f = st.tracked[p.t];
-                f.entity = make_entity(good[p.g].joints, good[p.g].pos, f.entity.id); // keep id for the aim lock
+                f.entity = make_entity(good[p.g].joints, good[p.g].pos, f.entity.id, good[p.g].height); // keep id for the aim lock
                 f.pos = good[p.g].pos;
                 f.last_seen = st.tick;
                 ++dbg_hits;
@@ -495,7 +510,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 if (refreshed_copy_near(st.tracked, good[g].pos, st.tick)) continue;
                 // Unique id per new track (0x534B4500 + slot) so the aim controller can lock it.
                 const std::uint64_t id = 0x534B4500ULL + (st.next_id++ & 0xFFFFFFULL);
-                st.tracked.push_back({make_entity(good[g].joints, good[g].pos, id), good[g].pos, st.tick});
+                st.tracked.push_back({make_entity(good[g].joints, good[g].pos, id, good[g].height), good[g].pos, st.tick});
                 ++dbg_hits;
                 ++st.found[good[g].ci];
             }

@@ -30,19 +30,64 @@ public:
 
 bool near(double a, double b, double eps = 1e-6) { return std::abs(a - b) <= eps; }
 
-// Humanoid joint heights (local z) of the validated 1.66 m rig; other bones are spread linearly.
+// Humanoid joint heights (local z) of the validated 1.66 m rig, using the per-rig-kind joint
+// table (85-bone rigs shift indices >= 26 by +2, 96-bone rigs by +4); other bones are spread linearly.
 float bone_z(std::int64_t i, std::int64_t count) {
-    switch (i) {
-    case 6: return 0.97f;  // pelvis
-    case 12: return 1.17f; // chest
-    case 17: return 1.44f; // neck
-    case 1: return 1.66f;  // head
-    case 8: return 0.48f;  // left knee
-    case 7: return 0.53f;  // right knee
-    case 29: return 0.03f; // left foot
-    case 28: return 0.03f; // right foot
-    default: return 1.66f * float(i + 1) / float(count);
+    const auto m = skeleton::joint_bone_index_for(count);
+    if (i == m[0]) return 0.97f;  // pelvis
+    if (i == m[1]) return 1.17f;  // chest
+    if (i == m[2]) return 1.44f;  // neck
+    if (i == m[3]) return 1.66f;  // head
+    if (i == m[10]) return 0.48f; // left knee
+    if (i == m[12]) return 0.53f; // right knee
+    if (i == m[11]) return 0.03f; // left foot
+    if (i == m[13]) return 0.03f; // right foot
+    if (i == m[9]) return 1.10f;  // right hand
+    return 1.66f * float(i + 1) / float(count);
+}
+
+// Collapsed / downed rig pose (snap9/live): torso joints on the ground, head bone raised, top bone
+// (bone 3) at ~2.27 m for the 2.2 m rigs. Writes an instance struct at `chunk + off`.
+Address put_collapsed(MapDriver &m, Address chunk, std::size_t off, std::int64_t count,
+                      const std::array<float, 3> &wp, float top_z = 2.27f) {
+    static Address next_bones = 0x1BAD6000000ULL;
+    const Address bones = next_bones;
+    next_bones += 0x10000;
+    m.blocks[bones] = std::vector<std::uint8_t>(std::size_t(count) * 32, 0);
+    auto &arr = m.blocks[bones];
+    auto set = [&](int idx, float z) {
+        const float q[4] = {0, 0, 0, 1};
+        std::memcpy(arr.data() + std::size_t(idx) * 32, q, 16);
+        const float p[4] = {0.f, 0.f, z, 1.f};
+        std::memcpy(arr.data() + std::size_t(idx) * 32 + 16, p, 16);
+    };
+    for (std::int64_t i = 0; i < count; ++i) {
+        const float q[4] = {0, 0, 0, 1};
+        std::memcpy(arr.data() + std::size_t(i) * 32, q, 16);
+        const float p[4] = {0.f, 0.f, 0.10f, 1.f};
+        std::memcpy(arr.data() + std::size_t(i) * 32 + 16, p, 16);
     }
+    const auto map = skeleton::joint_bone_index_for(count);
+    set(map[0], 0.16f);  // pelvis
+    set(map[1], 0.18f);  // chest
+    set(map[2], 0.25f);  // neck
+    set(map[3], 1.56f);  // head
+    set(map[10], 0.14f); // left knee
+    set(map[12], 0.08f); // right knee
+    set(map[11], 0.03f); // left foot
+    set(map[13], 0.00f); // right foot
+    set(map[9], 1.00f);  // right hand
+    set(3, top_z);
+    auto &blk = m.blocks[chunk];
+    if (blk.empty()) blk.assign(0x100000, 0);
+    const std::array<float, 4> wq{0, 0, 0, 1};
+    std::memcpy(blk.data() + off + 0x18, &count, 8);
+    std::memcpy(blk.data() + off + 0x28, &bones, 8);
+    std::memcpy(blk.data() + off + 0x30, wq.data(), 16);
+    std::memcpy(blk.data() + off + 0x40, wp.data(), 12);
+    const float one = 1.0f;
+    std::memcpy(blk.data() + off + 0x4C, &one, 4);
+    return bones;
 }
 
 // Writes an instance struct (count bones, world quat, world pos) at `chunk + off`.
@@ -153,16 +198,65 @@ int main() {
             torn = valid_bones;
             std::memcpy(torn.data() + 6 * 32 + 16 + 8, &high, 4);
             CHECK(!skeleton::humanoid_pose_ok(torn.data(), 81));
-            CHECK(skeleton::humanoid_pose_ok(valid_bones.data(), 96)); // 96-bone: torso joints checked only
             CHECK(skeleton::is_model_space({-0.3, 0.0, -1.6}) && !skeleton::is_model_space({-104.1, -26.5, -0.2}));
             CHECK(skeleton::is_model_space({0.0, 0.0, 0.0}) && !skeleton::is_model_space({-151.8, -27.0, 4.5}));
         }
 
+        // --- per-rig-kind joint tables: 85-bone rigs shift indices >= 26 by +2, 96-bone rigs by +4
+        // (r_hand 76/78, l_foot 31/33, r_foot 30/32); 81/88/103 keep the base table. Standing and
+        // collapsed (downed) poses are accepted; zeroed knees / swapped pelvis are rejected.
+        {
+            const auto m81 = skeleton::joint_bone_index_for(81);
+            const auto m88 = skeleton::joint_bone_index_for(88);
+            const auto m85 = skeleton::joint_bone_index_for(85);
+            const auto m96 = skeleton::joint_bone_index_for(96);
+            const auto m103 = skeleton::joint_bone_index_for(103);
+            CHECK(m81 == skeleton::joint_bone_index && m88 == skeleton::joint_bone_index && m103 == skeleton::joint_bone_index);
+            CHECK(m85[9] == 76 && m85[11] == 31 && m85[13] == 30 && m85[0] == 6 && m85[3] == 1);
+            CHECK(m96[9] == 78 && m96[11] == 33 && m96[13] == 32 && m96[0] == 6 && m96[3] == 1);
+            auto layout = std::make_unique<MapDriver>();
+            put_camera(*layout, base);
+            const Address c96 = skeleton::actor_range_start + 20 * skeleton::chunk_bytes;
+            const Address c85 = skeleton::actor_range_start + 21 * skeleton::chunk_bytes;
+            const Address c84 = skeleton::actor_range_start + 22 * skeleton::chunk_bytes;
+            const Address b96 = put_instance(*layout, c96, 0x1000, 96, {-100.0f, -20.0f, 0.0f}, {0, 0, 0, 1});
+            const Address b85 = put_instance(*layout, c85, 0x1000, 85, {-110.0f, -20.0f, 0.0f}, {0, 0, 0, 1});
+            const Address b84 = put_instance(*layout, c84, 0x1000, 84, {-120.0f, -20.0f, 0.0f}, {0, 0, 0, 1});
+            auto &x96 = layout->blocks[b96];
+            const float high = 1.5f;
+            CHECK(skeleton::humanoid_rig(x96.data(), 96) && skeleton::humanoid_pose_ok(x96.data(), 96));
+            CHECK(skeleton::humanoid_rig(layout->blocks[b85].data(), 85) && skeleton::humanoid_pose_ok(layout->blocks[b85].data(), 85));
+            CHECK(skeleton::humanoid_rig(layout->blocks[b84].data(), 84) && skeleton::humanoid_pose_ok(layout->blocks[b84].data(), 84));
+            auto torn96 = x96;
+            std::memcpy(torn96.data() + 8 * 32 + 16 + 8, &high /*1.5*/, 4); // left knee at 1.5 -> outside 0.02..1.0
+            CHECK(!skeleton::humanoid_pose_ok(torn96.data(), 96));
+            torn96 = x96;
+            const float zero = 0.f;
+            std::memcpy(torn96.data() + 8 * 32 + 16 + 8, &zero, 4); // zeroed left knee
+            CHECK(!skeleton::humanoid_pose_ok(torn96.data(), 96));
+            torn96 = x96;
+            std::memcpy(torn96.data() + 8 * 32 + 16 + 8, &zero, 4);
+            std::memcpy(torn96.data() + 7 * 32 + 16 + 8, &zero, 4);
+            CHECK(!skeleton::humanoid_pose_ok(torn96.data(), 96));
+            torn96 = x96;
+            std::memcpy(torn96.data() + 6 * 32 + 16 + 8, &high, 4); // swapped pelvis
+            CHECK(!skeleton::humanoid_pose_ok(torn96.data(), 96));
+            // 96-bone table: joint 11 = bone 33 (left foot, 0.03), joint 9 = bone 78 (right hand, 1.10).
+            const auto j96 = skeleton::compose_14_joints(layout->blocks[c96].data() + 0x1000, 0x50, x96.data(), x96.size());
+            CHECK(j96.has_value());
+            CHECK(near((*j96)[11].z, 0.03) && near((*j96)[9].z, 1.10) && near((*j96)[13].z, 0.03) && near((*j96)[3].z, 1.66));
+            const auto &x85 = layout->blocks[b85];
+            const auto j85 = skeleton::compose_14_joints(layout->blocks[c85].data() + 0x1000, 0x50, x85.data(), x85.size());
+            CHECK(j85.has_value());
+            CHECK(near((*j85)[11].z, 0.03) && near((*j85)[9].z, 1.10) && near((*j85)[13].z, 0.03) && near((*j85)[1].z, 1.17));
+        }
+
         // --- feed_step: the discovery pass queues every chunk; each tick reads the hot prefix plus at
         // least two cold chunks and publishes as soon as every hot chunk has been visited.
-        // Chunk 1 holds a 2.2 m rig (skipped), a 46-bone prop (skipped) and a copy of chunk 0's rig
-        // (deduped); chunk 2 holds a second 96-bone 1.66 m rig at another position.
-        put_instance(*map, skeleton::actor_range_start + skeleton::chunk_bytes, 0x1000, 88, {-168.1f, -0.9f, -5.4f}, {0, 0, 0, 1}, 2.2f / 1.66f);
+        // Chunk 1 holds an 88-bone 1.66 m rig (base table), a 46-bone prop (skipped) and a copy of
+        // chunk 0's rig (deduped); chunk 2 holds a 96-bone 1.66 m rig (shifted table, feet 32/33).
+        const std::array<float, 3> wp88{-166.0f, -24.0f, -5.38f};
+        put_instance(*map, skeleton::actor_range_start + skeleton::chunk_bytes, 0x1000, 88, wp88, {0, 0, 0, 1});
         put_instance(*map, skeleton::actor_range_start + skeleton::chunk_bytes, 0x4000, 46, {-150.0f, -20.0f, 3.0f}, {0, 0, 0, 1});
         put_instance(*map, skeleton::actor_range_start + skeleton::chunk_bytes, 0x7000, 81, wp, wq);
         put_instance(*map, skeleton::actor_range_start + 2 * skeleton::chunk_bytes, 0x3000, 96, {-151.8f, -27.0f, 4.5f}, {0, 0, 0, 1});
@@ -175,8 +269,9 @@ int main() {
         skeleton::feed_step(snap, backend, st, base, status, 1); // budget = max(1, hot_end + 2) = 2: chunk 0 + chunk 1
         CHECK(st.sweep == 1 && st.queue_pos == 0);
         CHECK(status.find("cam=1") != std::string::npos && status.find("ok=2") != std::string::npos);
-        CHECK(st.hot_chunks() == 1 && st.score[0] == 3);
-        CHECK(snap.entities.size() == 1);
+        CHECK(st.hot_chunks() == 2 && st.score[0] == 3 && st.score[1] == 3);
+        if (snap.entities.size() != 2) std::cerr << "entities=" << snap.entities.size() << " " << status << "\n";
+        CHECK(snap.entities.size() == 2);
         {
             const auto &e = snap.entities[0];
             CHECK(e.id == 0x534B4500ULL && e.label == "skeleton" && e.bones.size() == 14);
@@ -185,19 +280,27 @@ int main() {
             CHECK(near(e.feet.x, wp[0]) && near(e.feet.y, wp[1]) && near(e.feet.z, wp[2]));
             const auto j3 = expected(1);
             CHECK(near(e.bones[3].x, j3.x) && near(e.bones[3].z, j3.z));
+            const auto &e88 = snap.entities[1];
+            CHECK(e88.id == 0x534B4501ULL && e88.bones.size() == 14);
+            CHECK(near(e88.feet.x, wp88[0]) && near(e88.head.z, double(wp88[2]) + 1.66));
+            CHECK(near(e88.bones[3].z, double(wp88[2]) + 1.66));     // head joint bone 1
+            CHECK(near(e88.bones[9].z, double(wp88[2]) + 1.10));     // right hand joint bone 74 (base table)
+            CHECK(near(e88.bones[11].z, double(wp88[2]) + 0.03));    // left foot joint bone 29 (base table)
         }
-        CHECK(skeleton::dbg_hits == 1);
-        CHECK(st.hot_end == 1 && st.queue[0] == 0); // hot chunk first, unread cold chunks carried over
+        CHECK(skeleton::dbg_hits == 2);
+        CHECK(st.hot_end == 2 && st.queue[0] == 0 && st.queue[1] == 1); // hot chunks first, unread cold chunks carried over
 
-        // --- tick 2 (budget 3: hot chunk 0, carried cold chunk 2 with the 96-bone rig): the second
-        // rig becomes a second hot chunk and is published with the next id.
+        // --- tick 2 (budget max(1, hot_end + 2) = 4: hot chunks 0,1, carried cold chunks 2,3): the
+        // 96-bone rig in chunk 2 becomes a third hot chunk and is published with the next id.
         skeleton::feed_step(snap, backend, st, base, status, 1);
         CHECK(st.sweep == 2);
-        if (snap.entities.size() != 2) std::cerr << "entities=" << snap.entities.size() << " " << status << "\n";
-        CHECK(snap.entities.size() == 2);
-        CHECK(snap.entities[0].id == 0x534B4500ULL && snap.entities[1].id == 0x534B4501ULL);
-        CHECK(near(snap.entities[1].head.z, 4.5 + 1.66, 1e-3));
-        CHECK(st.hot_chunks() == 2 && st.score[1] == 0 && st.hot_end == 2); // chunk 1 only had rejected/duplicate rigs
+        if (snap.entities.size() != 3) std::cerr << "entities=" << snap.entities.size() << " " << status << "\n";
+        CHECK(snap.entities.size() == 3);
+        CHECK(snap.entities[0].id == 0x534B4500ULL && snap.entities[1].id == 0x534B4501ULL && snap.entities[2].id == 0x534B4502ULL);
+        CHECK(near(snap.entities[2].head.z, 4.5 + 1.66, 1e-3));
+        CHECK(near(snap.entities[2].bones[11].z, 4.5 + 0.03, 1e-3)); // 96-bone left foot = bone 33
+        CHECK(near(snap.entities[2].bones[9].z, 4.5 + 1.10, 1e-3));  // 96-bone right hand = bone 78
+        CHECK(st.hot_chunks() == 3 && st.score[1] == 3 && st.hot_end == 3);
 
         // --- a failed hot-chunk read (chunk 2 erased): retried twice later in the same cycle, the
         // chunk stays hot (score kept), and its tracked entity is kept while it is not seen.
@@ -208,9 +311,10 @@ int main() {
         CHECK(st.sweep == sweeps_before + 1);
         CHECK(skeleton::dbg_reads_fail >= fail_before + 3); // chunk 2 tried 3 times
         CHECK(st.score[2] == 3 && st.fail_count[2] == 3);   // unread hot chunk keeps its score (stays hot)
-        CHECK(st.hot_chunks() == 2);
-        CHECK(snap.entities.size() == 2);                   // tracker keeps the unseen rig within expire_ticks
-        CHECK(st.tracked.size() == 2 && st.tracked[0].entity.id == 0x534B4500ULL && st.tracked[1].entity.id == 0x534B4501ULL);
+        CHECK(st.hot_chunks() == 3);
+        CHECK(snap.entities.size() == 3);                   // tracker keeps the unseen rig within expire_ticks
+        CHECK(st.tracked.size() == 3 && st.tracked[0].entity.id == 0x534B4500ULL && st.tracked[1].entity.id == 0x534B4501ULL &&
+              st.tracked[2].entity.id == 0x534B4502ULL);
 
         // --- local player exclusion: a rig whose root is the camera ground point (cam XY, z-1.5) is
         // skipped and never published.
@@ -267,11 +371,43 @@ int main() {
         const auto camfail_before = skeleton::dbg_cam_fail;
         skeleton::feed_step(snap, backend, st, base, status, 4);
         CHECK(!st.cam_ok && st.cam_fail_events >= 1 && skeleton::dbg_cam_fail == camfail_before + 1);
-        CHECK(snap.entities.size() == 2); // tracked set is kept while the camera is unreadable
+        CHECK(snap.entities.size() == 3); // tracked set is kept while the camera is unreadable
         CHECK(status.find("cam=0") != std::string::npos && status.find("camfail=") != std::string::npos);
         for (int i = 0; i <= st.expire_ticks; ++i) skeleton::feed_step(snap, backend, st, base, status, 4);
         CHECK(snap.entities.empty() && st.tracked.empty()); // not seen for expire_ticks -> dropped
-        std::cout << "PASS: skeleton instance parse (f32 world pos), quat world transform, 81->14 joints, hot-chunk feed cycle, retry, dedupe/rig filters, camera skip\n";
+
+        // --- collapsed / downed rigs are tracked: an 85-bone 2.2 m rig (shifted table: feet 30/31,
+        // r_hand 76) and an 88-bone 2.2 m rig (base table, feet 28/29) both use the 2.27 m box
+        // height, and the 85-bone rig's joints come from the shifted indices.
+        {
+            auto big_driver = std::make_unique<MapDriver>();
+            auto *bmap = big_driver.get();
+            put_camera(*bmap, base);
+            const Address c0 = skeleton::actor_range_start;
+            const std::array<float, 3> wp85{-160.2f, -17.7f, -6.88f};
+            const std::array<float, 3> wp88b{-168.1f, -0.9f, -5.38f};
+            const Address b85 = put_collapsed(*bmap, c0, 0x1000, 85, wp85);
+            const Address b88 = put_collapsed(*bmap, skeleton::actor_range_start + skeleton::chunk_bytes, 0x1000, 88, wp88b);
+            (void)b88;
+            Backend big_backend(std::move(big_driver));
+            skeleton::FeedState bs;
+            Snapshot bsnap;
+            std::string bstatus;
+            skeleton::feed_step(bsnap, big_backend, bs, base, bstatus, 8);
+            if (bsnap.entities.size() != 2) std::cerr << "big entities=" << bsnap.entities.size() << " " << bstatus << "\n";
+            CHECK(bsnap.entities.size() == 2);
+            const auto &e85 = bsnap.entities[0];
+            CHECK(near(e85.head.z, double(wp85[2]) + 2.27) && near(e85.feet.z, wp85[2]));
+            CHECK(near(e85.bones[11].z, double(wp85[2]) + 0.03)); // left foot joint = bone 31 (base 29 + 2)
+            CHECK(near(e85.bones[9].z, double(wp85[2]) + 1.00));  // right hand joint = bone 76 (base 74 + 2)
+            CHECK(near(e85.bones[3].z, double(wp85[2]) + 1.56));  // head joint = bone 1
+            const auto &e88 = bsnap.entities[1];
+            CHECK(near(e88.head.z, double(wp88b[2]) + 2.27));
+            CHECK(near(e88.bones[9].z, double(wp88b[2]) + 1.00));  // right hand joint = bone 74 (base table)
+            CHECK(near(e88.bones[11].z, double(wp88b[2]) + 0.03)); // left foot joint = bone 29 (base table)
+            (void)b85;
+        }
+        std::cout << "PASS: skeleton instance parse (f32 world pos), quat world transform, per-rig-kind 14-joint tables (81/88/103 base, 85 +2, 96 +4), collapsed 2.2 m rigs, hot-chunk feed cycle, retry, dedupe/rig filters, camera skip\n";
         return 0;
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';

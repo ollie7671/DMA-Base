@@ -1,3 +1,4 @@
+GojiWare 14-joint contract: base table (81 / 88 / 103-bone rigs)
 pelvis 6
 chest 12
 neck 17
@@ -12,3 +13,23 @@ left_knee 8
 left_foot 29
 right_knee 7
 right_foot 28
+
+Per-rig-kind tables (skeleton_scan.hpp: joint_bone_index_for(count))
+- 81, 88, 103 bones (and unknown counts): base table above. Verified on live
+  88-bone 1.66 m rigs (feet at 28/29, hand at 74, head at 1) and the live
+  103-bone rig (pelvis 6, chest 12, neck 17, head 1, feet 28/29).
+- 85 bones: 2 extra bones inserted before index 26 -> every index >= 26 shifts
+  by +2: right_hand 76, left_foot 31, right_foot 30 (base 74/29/28). Other
+  joints unchanged. Verified on 10 standing + 1 collapsed snap9 85-bone rigs.
+- 96 bones: 4 extra bones inserted before index 26 -> shift +4: right_hand 78,
+  left_foot 33, right_foot 32. Verified on 6 standing + 1 collapsed snap9
+  96-bone rigs; under the base table the 96-bone "feet" (28/29) sat at
+  1.26-1.29 m instead of the ground.
+
+Rig heights / poses (from snap9 + live samples)
+- Standing 1.66 m rigs: zmax 1.48..1.71; head joint 1 at 1.48..1.70.
+- Collapsed / downed rigs: torso on the ground (pelvis 0.13..0.21, chest
+  0.17..0.31, neck 0.13..0.54) with the head bone raised (1.48..1.67); the
+  85/88/96-bone collapsed samples also carry bone 3 at 2.23..2.30 m, which is
+  why they were called "2.2 m rigs". They use the 2.27 m box height
+  (entity_height) and the collapsed branch of humanoid_pose_ok.
