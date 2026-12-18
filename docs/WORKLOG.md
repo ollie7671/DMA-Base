@@ -607,3 +607,11 @@ No writes to the target, no input, no validated entity offsets yet.
   its own bone buffer directly after the descriptor. 1 group had 0.01 m root diff.
   Copy differences (hand z) only appear in live reads at different times.
 - Recorded in docs/FINDINGS-2026-12-18.md.
+
+## 2026-12-18 - pose descriptor header / surrounding block layout (snap9)
+
+- st = pos_addr-0x40: +0x00 per-copy ptr to transform-matrix buffer; +0x08/10/20 zero;
+  +0x18 count; +0x28 bone ptr; +0x30 quat; +0x40 pos; +0x50 second ptr; +0x58 second
+  count (81->76, 85->105, 88->117, 96->104, 103->104); 81-rigs have a second
+  descriptor at +0x80 (model-space root) and bones at +0xD0; others bones at +0x80.
+  No shared identity marker in header - per-copy pointers differ. FINDINGS updated.
