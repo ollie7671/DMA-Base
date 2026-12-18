@@ -1,0 +1,61 @@
+#pragma once
+// Live-scene adapter: turns a completed Snapshot (view @ projection + 14-joint skeleton
+// entity) into the pure controller's camera frame. No memory reads or device access here.
+#include "baseline/aim/controller.hpp"
+#include "baseline/core/snapshot.hpp"
+#include <chrono>
+#include <cmath>
+
+namespace baseline::aim {
+
+// Snapshot::view_projection is M = transpose(view * projection): clip = M * [x,y,z,1]^T.
+// In the row-vector perspective convention the rows of M are already camera-space axes:
+//   row0 = p00 * (R, t.x),  row1 = p11 * (U, t.y),  row3 = (F, -t.z) = (F, -eye.F)
+// so x_cam = row0 . p / p00,  y_cam = row1 . p / p11 and w = forward = row3 . p.
+// The controller camera is placed at the origin, yaw = pitch = 0, +Z forward; its horizontal
+// FOV is recovered from the projection focal term p00 = sqrt(row0.xyz^2) as 2 atan(1 / p00).
+// Bones: the 14-joint contract (bone_parents order) maps to the six controller bones
+// Head=3, Chest=1, Pelvis=0, Neck=2, RightShoulder=7, LeftShoulder=4.
+inline bool scene_from_snapshot(const Snapshot &s, Scene &scene, double &hfov_deg) {
+    const auto &m = s.view_projection.m;
+    const double p00 = std::sqrt(double(m[0]) * m[0] + double(m[1]) * m[1] + double(m[2]) * m[2]);
+    const double p11 = std::sqrt(double(m[4]) * m[4] + double(m[5]) * m[5] + double(m[6]) * m[6]);
+    if (!(p00 > 0.05) || !(p11 > 0.05) || !std::isfinite(p00) || !std::isfinite(p11)) return false;
+    const double hfov = 2.0 * std::atan(1.0 / p00) * 180.0 / 3.14159265358979323846;
+    if (!(hfov >= 10.0 && hfov <= 150.0)) return false;
+    hfov_deg = hfov;
+    scene = Scene{};
+    scene.camera.eye = {0, 0, 0};
+    scene.camera.yaw = 0;
+    scene.camera.pitch = 0;
+    scene.camera.horizontal_fov = hfov;
+    scene.camera.width = 1920;
+    scene.camera.height = 1080;
+    scene.generation = 1;
+    scene.age_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s.captured).count();
+    static constexpr int joint_of[6] = {3, 1, 0, 2, 7, 4};
+    for (const auto &e : s.entities) {
+        if (e.bones.size() != bone_parents.size()) continue; // only the 14-joint skeleton contract
+        Target t;
+        t.id = e.id;
+        t.alive = true;
+        t.visible = true;
+        t.friendly = false;
+        auto to_cam = [&](const baseline::Vec3 &p, Vec3 &out) {
+            const double cx = m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3];
+            const double cy = m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7];
+            const double forward = m[12] * p.x + m[13] * p.y + m[14] * p.z + m[15];
+            if (!(forward > 1e-4)) return false; // behind the camera / near plane
+            out = {cx / p00, cy / p11, forward};
+            return finite(out);
+        };
+        for (unsigned b = 0; b < bone_count; ++b) {
+            Vec3 v;
+            if (to_cam(e.bones[static_cast<std::size_t>(joint_of[b])], v)) t.bones[b] = v;
+        }
+        scene.targets.push_back(t);
+    }
+    return !scene.targets.empty();
+}
+
+} // namespace baseline::aim

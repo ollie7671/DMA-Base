@@ -30,6 +30,12 @@ public:
         disconnect(); return result(makcu_connect(device_,port.empty()?nullptr:port.c_str()));
     }
     bool connected() const override { return makcu_is_connected(device_); }
+    // Port the device is currently attached to (e.g. "COM5"), or empty when unknown/disconnected.
+    std::string port() const {
+        makcu_device_info_t info{};
+        if(!device_ || makcu_get_device_info(device_,&info)!=MAKCU_SUCCESS) return {};
+        return info.port;
+    }
     bool move(int x,int y) override {
         if(x < -32768 || x>32767 || y < -32768 || y>32767) { error_="Movement outside SDK range"; return false; }
         return result(makcu_mouse_move(device_,x,y));

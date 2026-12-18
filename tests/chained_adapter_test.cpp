@@ -84,7 +84,8 @@ int main(int argc,char** argv) {
         CHECK(dynamic_cast<FlatRecordAdapter*>(make_adapter(flat_profile).get())!=nullptr);
         const auto template_profile=load_profile((std::filesystem::path(argv[1]).parent_path()/"marathon.template.json").string());
         CHECK(!template_profile.ready&&!template_profile.fixture&&template_profile.adapter=="chained-records-v1");
-        CHECK(template_profile.chained&&template_profile.chained->camera.root_rva==0x36AE5348);
+        // 249798 camera global re-derived in docs/HANDOFF.md (0x36AE5358; 249529 used 0x36AE5348).
+        CHECK(template_profile.chained&&template_profile.chained->camera.root_rva==0x36AE5358);
         CHECK(template_profile.chained->camera.hops.size()==2&&template_profile.chained->camera.hops[0]==0x10&&template_profile.chained->camera.hops[1]==0x8);
 
         const auto parsed=parse_profile(document());
