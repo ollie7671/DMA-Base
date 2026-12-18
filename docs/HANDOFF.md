@@ -1,4 +1,24 @@
-## Latest checkpoint — 2026-12-18 multi-skeleton actor sweep + camera retry
+## Latest checkpoint — 2026-12-18 world_ready fix (profile array_count) + actor sweep works live
+
+Live run with the new feed: `skelfeed cam=1 ents=35 sweep=76 next=48/71 calls=690
+ok=4759 fail=685 hits=2165 camfail=0` — the actor sweep publishes ~35 skeletons —
+but the Aim page read "World not ready (camera not read)" and nothing was drawn.
+Live probe (PID 21520): the camera object `b` starts with qword `1`
+(dwords +0x0 = 1, +0x4 = 0), and `profiles/marathon-camera-test.json` read
+`world.array_count` from +0x0 = 1 with `array_data` +0x0 = 1 -> not a valid
+span -> `ChainedRecordAdapter::sample` threw "Entity array unavailable" and
+`world_ready` stayed false on every frame, so `draw_entities` returned early.
+Profile fixed: `"array_count": "0x4"` (the zero upper dword) -> count 0,
+view_projection published, world_ready true. The debug file now also prints
+`world_ready:` and appends `| adapter: <error>` to the status when the adapter
+sample fails. `GojiWare.exe` + profile copied to `GojiWare-LATEST`.
+Clarify: the live ESP on the fuser/overlay is drawn from the **Visuals >
+Snapshot** tab settings (Read skeleton, Box, Labels, Health bar); the
+Players/AI tabs are the static artboard preview. The old `0.5.13` note about
+the world chain "zeroed first dword" was stale for this build.
+Live confirmation of the drawing itself pending (user).
+
+## Checkpoint — 2026-12-18 multi-skeleton actor sweep + camera retry
 
 Live run (MAKCU connected OK) `%TEMP%\goji-debug.txt`:
 `skelfeed cam=0 g=(0,0,-1.5) found=0 ents=0 calls=891 ok=1496 fail=72 hits=891`.
