@@ -115,6 +115,7 @@ struct FeedState {
     std::vector<std::uint8_t> read_ok;  // chunk was read successfully in the cycle in progress
     std::vector<int> skip;              // per chunk: cycles to skip after repeated/ cold failures
     std::vector<int> fail_count;        // per chunk: consecutive failed reads
+    std::vector<int> strikes;           // per chunk: consecutive slow failures (exponential backoff)
     std::vector<std::size_t> queue;     // hot chunks first, then cold chunks of this cycle
     std::size_t queue_pos = 0, hot_end = 0;
     std::size_t cold_cursor = 0;
@@ -135,7 +136,10 @@ inline constexpr int cold_chunks_per_queue = 3;
 inline constexpr int camera_check_every_ticks = 4;
 // A chunk whose read failed is skipped for this many cycles: uncommitted chunks time out for up
 // to ~0.5 s per read on the DMA (live probe: chunks 0, 61..67, 70), which is what stalled ticks.
-inline constexpr int bad_chunk_skip_sweeps = 48;
+// Cold chunks back off exponentially from this value (100..1600 cycles) while they keep timing
+// out, and reset once a read succeeds.
+inline constexpr int cold_skip_base_cycles = 100;
+inline constexpr int bad_chunk_skip_sweeps = 100;
 // A failed read faster than this is treated as a cheap miss (retried later in the cycle); slower
 // ones are timeouts and the chunk is marked bad.
 inline constexpr double fast_fail_ms = 40.0;
@@ -144,7 +148,7 @@ inline void build_queue(FeedState &st, std::vector<std::size_t> carry);
 
 inline FeedState::FeedState()
     : score(actor_chunks, 0), found(actor_chunks, 0), attempts(actor_chunks, 0), read_ok(actor_chunks, 0),
-      skip(actor_chunks, 0), fail_count(actor_chunks, 0) {
+      skip(actor_chunks, 0), fail_count(actor_chunks, 0), strikes(actor_chunks, 0) {
     build_queue(*this, {});
 }
 
@@ -251,26 +255,36 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             if (!ok) {
                 ++dbg_reads_fail;
                 ++st.fail_count[ci];
+                const bool slow = read_ms > fast_fail_ms;
                 if (st.score[ci] > 0) {
                     // Hot chunk: keep it hot. Cheap misses are retried later in the same cycle; a slow
                     // timeout waits for the next cycle. Only repeated failures park the chunk for a while.
-                    if (read_ms <= fast_fail_ms && st.attempts[ci] < 2) {
+                    if (!slow && st.attempts[ci] < 2) {
                         ++st.attempts[ci];
                         st.queue.push_back(ci);
-                    } else if (st.fail_count[ci] >= (read_ms > fast_fail_ms ? 3 : 6)) {
+                    } else if (st.fail_count[ci] >= (slow ? 3 : 6)) {
                         st.skip[ci] = bad_chunk_skip_sweeps;
                         st.fail_count[ci] = 0;
                     }
                 } else {
-                    // Cold chunk: an uncommitted chunk times out (up to ~0.5 s on the DMA), so park it.
-                    st.skip[ci] = bad_chunk_skip_sweeps;
+                    // Cold chunk: an uncommitted chunk times out (up to ~0.5 s on the DMA). Park it with
+                    // exponential backoff so timeouts become rare instead of stalling every few ticks.
+                    if (slow) {
+                        st.strikes[ci] = std::min(st.strikes[ci] + 1, 5);
+                        st.skip[ci] = cold_skip_base_cycles << std::min(st.strikes[ci] - 1, 4);
+                    } else {
+                        st.skip[ci] = cold_skip_base_cycles;
+                    }
                 }
+                // At most one slow timeout per tick: leave the remaining cold chunks for later ticks.
+                if (slow && st.queue_pos >= st.hot_end) break;
                 continue;
             }
             ++dbg_reads_ok;
             ++ok_reads;
             st.read_ok[ci] = 1;
             st.fail_count[ci] = 0;
+            st.strikes[ci] = 0;
             const auto *b = r[0].data.data();
             for (std::uint32_t p = 0x40; p + 16 <= chunk_bytes; p += 4) {
                 float f[4];

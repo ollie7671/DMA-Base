@@ -135,8 +135,10 @@ public:
                             baseline::skeleton::feed_step(snapshot, backend, skel_state, base, snapshot.status);
                             // Keep the adapter error visible: without world_ready nothing is drawn, whatever the feed found.
                             if (!adapter_ready) snapshot.status += " | adapter: " + adapter_status;
-                            snapshot.status += " tick_ms=" + std::to_string(static_cast<int>(
-                                std::chrono::duration<double, std::milli>(Clock::now() - tick).count()));
+                            const double tick_ms = std::chrono::duration<double, std::milli>(Clock::now() - tick).count();
+                            static double dbg_max_tick_ms = 0;
+                            dbg_max_tick_ms = std::max(dbg_max_tick_ms, tick_ms);
+                            snapshot.status += " tick_ms=" + std::to_string(static_cast<int>(tick_ms));
                             // The scan can take longer than the stale window; the frame is fresh as of publish.
                             snapshot.captured = Clock::now();
                             {
@@ -145,7 +147,8 @@ public:
                                     const char *tmp = std::getenv("TEMP");
                                     std::string path = std::string(tmp ? tmp : ".") + "\\goji-debug.txt";
                                     if (FILE *f = nullptr; fopen_s(&f, path.c_str(), "w") == 0 && f) {
-                                        std::fprintf(f, "status: %s\nworld_ready: %d entities: %zu sample_ms: %.1f\n", snapshot.status.c_str(), int(snapshot.world_ready), snapshot.entities.size(), snapshot.sample_ms);
+                                        std::fprintf(f, "status: %s\nworld_ready: %d entities: %zu sample_ms: %.1f tick_max_ms: %.0f\n", snapshot.status.c_str(), int(snapshot.world_ready), snapshot.entities.size(), snapshot.sample_ms, dbg_max_tick_ms);
+                                        dbg_max_tick_ms = 0;
                                         for (const auto &e : snapshot.entities) {
                                             std::fprintf(f, "entity id=%llx label=%s health=%.1f bones=%zu feet=(%.2f,%.2f,%.2f) head=(%.2f,%.2f,%.2f)\n",
                                                 (unsigned long long)e.id, e.label.c_str(), e.health, e.bones.size(), e.feet.x, e.feet.y, e.feet.z, e.head.x, e.head.y, e.head.z);
@@ -348,6 +351,7 @@ struct Runtime {
         p.settings.health_bars = true;
         p.settings.labels = true;
         p.settings.skeletons = true; // draw the 14-joint skeleton feed on the fuser display
+        p.settings.stale_ms = 1500;  // tolerate an occasional slow DMA read without hiding the ESP
         p.settings.font_px = 14.f;
         p.aim.aim.enabled = false;
         p.aim.aim.acquire_deg = 16;
@@ -703,26 +707,69 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
     auto color = [](const std::array<float, 4>& c) {
         return ImGui::ColorConvertFloat4ToU32(ImVec4(c[0], c[1], c[2], c[3]));
     };
+    // Looser projection for drawing: joints just outside the viewport still connect (the draw
+    // list clips lines to the rectangle) instead of dropping the bone; points behind the near
+    // plane or wildly off screen are rejected.
+    auto loose = [&](Vec3 p) -> std::optional<Point> {
+        const auto& m = s->view_projection.m;
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) return {};
+        const double x = m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3];
+        const double y = m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7];
+        const double w = m[12] * p.x + m[13] * p.y + m[14] * p.z + m[15];
+        if (!(w > 1e-4) || !std::isfinite(w)) return {};
+        const double nx = x / w, ny = y / w;
+        if (!std::isfinite(nx) || !std::isfinite(ny) || std::abs(nx) > 3.0 || std::abs(ny) > 3.0) return {};
+        return Point{(nx + 1) * size.x / 2, (1 - ny) * size.y / 2};
+    };
     std::size_t index = 0;
     for (const auto& e : s->entities) {
         const bool stagger = (index++ & 1) != 0;
-        if (cfg.skeletons && e.bones.size() == bone_parents.size())
+        const bool skeleton = e.bones.size() == bone_parents.size();
+        std::array<std::optional<Point>, 14> pts{};
+        if (skeleton)
+            for (std::size_t i = 0; i < e.bones.size(); ++i) pts[i] = loose(e.bones[i]);
+        if (cfg.skeletons && skeleton)
             for (std::size_t i = 1; i < bone_parents.size(); ++i) {
-                auto a = project(e.bones[i], s->view_projection, size.x, size.y);
-                auto b = project(e.bones[bone_parents[i]], s->view_projection, size.x, size.y);
-                if (a && b)
-                    draw->AddLine(ImVec2(origin.x + static_cast<float>(a->x), origin.y + static_cast<float>(a->y)),
-                                  ImVec2(origin.x + static_cast<float>(b->x), origin.y + static_cast<float>(b->y)),
+                const auto& pa = pts[i];
+                const auto& pb = pts[bone_parents[i]];
+                if (pa && pb)
+                    draw->AddLine(ImVec2(origin.x + static_cast<float>(pa->x), origin.y + static_cast<float>(pa->y)),
+                                  ImVec2(origin.x + static_cast<float>(pb->x), origin.y + static_cast<float>(pb->y)),
                                   color(cfg.text_color), cfg.box_thickness * scale);
             }
-        auto head = project(e.head, s->view_projection, size.x, size.y);
-        auto feet = project(e.feet, s->view_projection, size.x, size.y);
-        if (!head || !feet) continue;
-        float height = static_cast<float>(std::abs(head->y - feet->y));
-        if (height < 2 * scale) continue;
-        ImVec2 a(origin.x + static_cast<float>(feet->x) - height * .25f,
-                 origin.y + static_cast<float>(std::min(head->y, feet->y)));
-        ImVec2 b(a.x + height * .5f, a.y + height);
+        // Box from the projected 14 joints when available: a stable skeleton bounding box that
+        // does not jump between joints; other entities fall back to head/feet.
+        bool have_box = false;
+        ImVec2 a(0, 0), b(0, 0);
+        if (skeleton) {
+            double minx = 1e9, miny = 1e9, maxx = -1e9, maxy = -1e9;
+            int inside = 0;
+            for (const auto& p : pts) {
+                if (!p) continue;
+                if (p->x < 0 || p->y < 0 || p->x > size.x || p->y > size.y) continue;
+                minx = std::min(minx, p->x); maxx = std::max(maxx, p->x);
+                miny = std::min(miny, p->y); maxy = std::max(maxy, p->y);
+                ++inside;
+            }
+            const float h = static_cast<float>(maxy - miny);
+            if (inside >= 3 && h >= 3 * scale) {
+                const float padx = h * 0.12f + 3 * scale;
+                a = ImVec2(origin.x + static_cast<float>(minx) - padx, origin.y + static_cast<float>(miny) - 2 * scale);
+                b = ImVec2(origin.x + static_cast<float>(maxx) + padx, origin.y + static_cast<float>(maxy) + 2 * scale);
+                have_box = true;
+            }
+        }
+        if (!have_box) {
+            auto head = project(e.head, s->view_projection, size.x, size.y);
+            auto feet = project(e.feet, s->view_projection, size.x, size.y);
+            if (!head || !feet) continue;
+            float height = static_cast<float>(std::abs(head->y - feet->y));
+            if (height < 2 * scale) continue;
+            a = ImVec2(origin.x + static_cast<float>(feet->x) - height * .25f,
+                       origin.y + static_cast<float>(std::min(head->y, feet->y)));
+            b = ImVec2(a.x + height * .5f, a.y + height);
+        }
+        const float height = b.y - a.y;
         if (cfg.filled)
             draw->AddRectFilled(a, b, (color(cfg.box_color) & 0x00ffffffu) | 0x25000000u);
         if (cfg.boxes) {
