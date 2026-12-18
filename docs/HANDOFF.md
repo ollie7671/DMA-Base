@@ -1,7 +1,21 @@
 > **Next session: read `docs/NEXT-SESSION.md` first** — consolidated live-verified
 > facts, file map, what is still mock in the UI, and the open work list.
 
-## Latest checkpoint — 2026-12-18 player-array fast path (positions without skeleton sweep)
+## Latest checkpoint — 2026-12-18 aim activation on the main-PC mouse (Mouse 1 default)
+
+- User: aimbot should use the main-PC mouse for input - clicking Mouse 1 should fire the aimbot.
+  `Keys::poll` now also exposes the physical press edges of all 256 VK codes (keys + mouse buttons
+  VK 1..6, any focus) independently of the menu-hotkey gate; `tick_aim` uses down + edges, so
+  Hold/Toggle/Always work with the game focused. Key capture (`poll_key_capture(edges)`) accepts
+  mouse buttons for the aim key (VK_LBUTTON 0x01 shows as "Mouse 1"); settings hotkeys still take
+  keyboard VK 0x08..0xFE only.
+- Default aim activation key is Mouse 1 (VK_LBUTTON) with Hold (left-click = aim/fire). Aim presets
+  now write `key_vk: true`; presets without the flag keep the old 0..3 mapping
+  (Space/LShift/LAlt/V) - `LabConfig.key` default = 1, aim_test covers legacy + mouse codes.
+- CTest 18/18; GojiWare.exe copied to GojiWare-LATEST. Live check pending: bind Local key to
+  Mouse 1, hold left click over a target in game with MAKCU connected.
+
+## Checkpoint — 2026-12-18 player-array fast path (positions without skeleton sweep)
 
 User reported lag / not smooth and shared `Marathon_ESP_src.zip` ("matrix and player array need
 update, no bone no hp no team, only decrypt coor for all player"). Verified live (PID 21520,

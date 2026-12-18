@@ -7,6 +7,7 @@ using Json=nlohmann::json;
 // Key codes are Windows virtual-key codes (VK_*): the activation key can be any real key (or mouse
 // button) captured in the UI. Older presets stored 0..3 (Space/Left Shift/Left Alt/V); those are
 // mapped to their VK codes on decode.
+inline constexpr int vk_lbutton=0x01, vk_rbutton=0x02, vk_mbutton=0x04, vk_xbutton1=0x05, vk_xbutton2=0x06;
 inline constexpr int vk_space=0x20, vk_lshift=0xA0, vk_lalt=0xA4, vk_v=0x56;
 inline bool valid_keycode(int vk){return vk>=1&&vk<=254;}
 inline int legacy_key_to_vk(int k){switch(k){case 0:return vk_space;case 1:return vk_lshift;case 2:return vk_lalt;case 3:return vk_v;}return k;}
@@ -33,7 +34,7 @@ inline const char* vk_name(int vk){
 }
 struct LabConfig {
     Config aim;
-    int activation=0,key=vk_space; // hold/toggle/always; Windows VK code of the activation key
+    int activation=0,key=vk_lbutton; // hold/toggle/always; VK code of the activation key (default Mouse 1 = left click)
     double hip_fov=90,ads_fov=55;
     bool snaplines=true,fov_circle=true;
     // Aim at the live snapshot's 14-joint skeleton entity instead of the synthetic fixture scene.
@@ -48,7 +49,7 @@ struct LabConfig {
 inline void validate(const LabConfig& c){validate(c.aim);if(c.activation<0||c.activation>2||!valid_keycode(c.key)||!std::isfinite(c.hip_fov)||c.hip_fov<30||c.hip_fov>140||!std::isfinite(c.ads_fov)||c.ads_fov<10||c.ads_fov>140)throw std::invalid_argument("Invalid lab setting");if(!std::isfinite(c.abc_curve)||c.abc_curve<0||c.abc_curve>1||!std::isfinite(c.abc_smoothing)||c.abc_smoothing<0||c.abc_smoothing>1||!std::isfinite(c.abc_strength)||c.abc_strength<0.05||c.abc_strength>3||!std::isfinite(c.abc_jitter)||c.abc_jitter<0||c.abc_jitter>1)throw std::invalid_argument("Invalid ABCurves setting");}
 inline Json encode(const LabConfig& l){
     validate(l);const auto& c=l.aim;
-    return {{"format","gojiware-virtual-aim"},{"version",1},{"activation",l.activation},{"key",l.key},{"hip_fov",l.hip_fov},{"ads_fov",l.ads_fov},
+    return {{"format","gojiware-virtual-aim"},{"version",1},{"activation",l.activation},{"key",l.key},{"key_vk",true},{"hip_fov",l.hip_fov},{"ads_fov",l.ads_fov},
       {"snaplines",l.snaplines},{"fov_circle",l.fov_circle},{"half_life_y_ms",c.half_life_y_ms},{"max_speed_y_deg_s",c.max_speed_y_deg_s},
       {"enabled",c.enabled},{"lock",c.lock_target},{"visible",c.require_visible},{"skip_friendly",c.skip_friendly},{"invert_y",c.invert_y},
       {"bone",static_cast<int>(c.bone)},{"priority",static_cast<int>(c.priority)},
@@ -61,7 +62,11 @@ inline LabConfig decode(const Json& j){
     diagnostics::schema(j,"gojiware-virtual-aim");LabConfig l;auto& c=l.aim;
     auto integer=[&](const char* name){const auto& v=j.at(name);if(!v.is_number_integer()||v.get<double>()<0||v.get<double>()>64000)throw std::invalid_argument("Invalid integer setting");return v.get<int>();};
     auto number=[&](const char* name){const auto& v=j.at(name);if(!v.is_number())throw std::invalid_argument("Expected numeric setting");return v.get<double>();};
-    l.activation=integer("activation");l.key=legacy_key_to_vk(integer("key"));l.hip_fov=number("hip_fov");l.ads_fov=number("ads_fov");
+    l.activation=integer("activation");
+    // key_vk=true: the value is already a Windows VK code (VK 1..6 = mouse buttons). Older presets
+    // without the flag stored 0..3 (Space / Left Shift / Left Alt / V).
+    {const int raw=integer("key");l.key=j.value("key_vk",false)?raw:legacy_key_to_vk(raw);}
+    l.hip_fov=number("hip_fov");l.ads_fov=number("ads_fov");
     l.snaplines=j.value("snaplines",true);l.fov_circle=j.value("fov_circle",true);
     c.half_life_y_ms=j.contains("half_life_y_ms")?number("half_life_y_ms"):number("half_life_ms");c.max_speed_y_deg_s=j.contains("max_speed_y_deg_s")?number("max_speed_y_deg_s"):number("max_speed_deg_s");
     c.enabled=j.at("enabled").get<bool>();c.lock_target=j.at("lock").get<bool>();c.require_visible=j.at("visible").get<bool>();c.skip_friendly=j.at("skip_friendly").get<bool>();c.invert_y=j.at("invert_y").get<bool>();

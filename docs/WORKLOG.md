@@ -567,3 +567,10 @@ No writes to the target, no input, no validated entity offsets yet.
   synthetic 14-joint entities for array-only players, duplicate suppression; status arr=/keys=/.
 - skeleton_scan: array decrypt + feed merge tests. CTest 18/18. Live: keys=13/13, feedms=7,
   tick_ms=18. unicorn.dll next to GojiWare.exe in GojiWare-LATEST.
+
+## 2026-12-18 - aim activation on main-PC mouse (Mouse 1 default)
+
+- Keys::poll exposes physical press edges (keys + VK 1..6 mouse buttons, any focus);
+  tick_aim uses down + edges; capture accepts mouse buttons for the aim key; default key = VK_LBUTTON.
+- Aim presets carry key_vk=true; old presets map 0..3 to Space/LShift/LAlt/V. aim_test updated.
+- CTest 18/18; exe in GojiWare-LATEST.

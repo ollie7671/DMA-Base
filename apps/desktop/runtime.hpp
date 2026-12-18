@@ -360,7 +360,13 @@ struct Runtime {
         if (!vk) return;
         if (vk == 0x1B) { key_capture = {}; return; } // Esc cancels
         int *t = key_capture.target;
-        if (!key_capture.lab && !baseline::ui::valid_key(vk)) return;
+        if (key_capture.lab) {
+            // Aim activation key: any VK including the main-PC mouse buttons
+            // (Mouse 1 = VK_LBUTTON 0x01, Mouse 2 = 0x02, Mouse 3 = 0x04, side buttons 0x05/0x06).
+            if (vk < 1 || vk > 254 || vk == 0x03) return;
+        } else if (!baseline::ui::valid_key(vk)) {
+            return;
+        }
         if (vk == *t) { key_capture = {}; return; }
         if (key_capture.c1 && vk == *key_capture.c1) { notice = std::string("Key ") + key_name(vk) + " is already used by another action"; return; }
         if (key_capture.c2 && vk == *key_capture.c2) { notice = std::string("Key ") + key_name(vk) + " is already used by another action"; return; }
@@ -425,6 +431,7 @@ struct Runtime {
         }
         p.visuals.ai.corner = false;
         p.aim.aim.enabled = false;
+        p.aim.key = baseline::aim::vk_lbutton; // hold left mouse button (Mouse 1) to aim
         p.aim.aim.acquire_deg = 16;
         p.aim.aim.release_deg = 18;
         p.aim.aim.half_life_ms = 175;
