@@ -120,14 +120,44 @@ public:
                         if (fixture) seed_demo(*fixture, std::chrono::duration<double>(tick - start).count());
                         Snapshot snapshot;
                         if (adapter) { snapshot = adapter->sample(backend, base);
-                        {
-                            // Skeleton feed: when the camera produces a live ground point, scan the
-                            // writable regions for the instance at (cam XY, z-1.5) and publish its
-                            // 81->14 joints into snapshot.entities.
-                            const bool camera_live = false;
-                            const double cam_x = 0, cam_y = 0, cam_z = 0;
-                            const std::vector<std::pair<std::uint64_t, std::uint32_t>> skel_regions;
-                            if (adapter && camera_live)
+                        if (adapter) {
+                            // Skeleton feed: read the live camera position (root 0x36AE5358 -> +0x10 -> +0x8, pos +0xBE0),
+                            // then scan writable memory for the skeleton instance at (cam XY, z-1.5) and publish the
+                            // composed 81->14 joints into snapshot.entities.
+                            static std::vector<std::pair<std::uint64_t, std::uint32_t>> skel_regions;
+                            if (skel_regions.empty()) skel_regions.emplace_back(0x1BAC0000000ULL, 0x50000000u), skel_regions.emplace_back(0x1BD00000000ULL, 0x80000000u);
+                            double cam_x = 0, cam_y = 0, cam_z = 0;
+                            bool camera_live = false;
+                            std::vector<baseline::Read> cr;
+                            cr.emplace_back(base + 0x36AE5358, 8);
+                            try { backend.read_many(cr, baseline::Phase::Camera); } catch (...) {}
+                            if (cr[0].ok()) {
+                                const auto v = cr[0].value<std::uint64_t>();
+                                std::vector<baseline::Read> c2;
+                                c2.emplace_back(v + 0x10, 8);
+                                try { backend.read_many(c2, baseline::Phase::Camera); } catch (...) {}
+                                if (c2[0].ok()) {
+                                    const auto a = c2[0].value<std::uint64_t>();
+                                    std::vector<baseline::Read> c3;
+                                    c3.emplace_back(a + 8, 8);
+                                    try { backend.read_many(c3, baseline::Phase::Camera); } catch (...) {}
+                                    if (c3[0].ok()) {
+                                        const auto b = c3[0].value<std::uint64_t>();
+                                        std::vector<baseline::Read> c4;
+                                        c4.emplace_back(b + 0xBE0, 12);
+                                        try { backend.read_many(c4, baseline::Phase::Camera); } catch (...) {}
+                                        if (c4[0].ok()) {
+                                            const auto &d = c4[0].data;
+                                            float f[3];
+                                            std::memcpy(f, d.data(), 12);
+                                            if (std::isfinite(f[0]) && std::isfinite(f[1]) && std::isfinite(f[2]) && std::abs(f[0]) < 2000 && std::abs(f[1]) < 2000 && std::abs(f[2]) < 2000) {
+                                                camera_live = true; cam_x = f[0]; cam_y = f[1]; cam_z = f[2];
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (camera_live)
                                 scan_publish_skeleton(snapshot, backend, skel_regions, cam_x, cam_y, cam_z - 1.5);
                         }
                         }
