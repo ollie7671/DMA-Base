@@ -632,3 +632,17 @@ No writes to the target, no input, no validated entity offsets yet.
 - REA 7.2.0 + Node 26 + JDK 25 installed in temp; Ghidra provider healthy; rea analyze on
   scout-out/marathon-249798.img fails at Ghidra PeLoader (mangled PE header dirs).
 - FINDINGS updated.
+
+## 2026-12-18 - handle bit layout decoded; sparse descriptor table; full actor-id scan
+
+- Resolver disassembly: descriptor index = (handle >> 13) & 0x3FF, entry index =
+  handle & 0x1FFF, top 9 bits varying (odd) tag; 0xFFFFFFFF sentinel; +0x18 read
+  as next handle. Descriptor table: 374 valid descriptors up to index 1500.
+- Pool extents: 84 = 400 entries, 85 = 513; pool 85 float(+0x10)+handle(+0x14) ->
+  pool 84 (263 refs, 140 targets, 40 id-bearing).
+- Full 19.24 GB actor-id scan (fast numpy; old buggy scan killed): 1769 hits; 26
+  in the 32-slot table (11 are other records' ids inside slots); 1743 outside,
+  EVERY one followed by a key-stub rva (several containers: 0x1BBE0588000 703,
+  0x1BBEDAE5000 394, 0x7FF7623D7000 381, 0x1BAD1CA0000 134, pool region 83).
+- Notes repo for Astra updated: docs/04 + new docs/07, pushed 8b9f168.
+- FINDINGS 1.6c added.
