@@ -1,7 +1,39 @@
 > **Next session: read `docs/NEXT-SESSION.md` first** — consolidated live-verified
 > facts, file map, what is still mock in the UI, and the open work list.
 
-## Latest checkpoint — 2026-12-18 UI audit: every control real (World radar, Diagnostics, Misc, Connection, Jitter)
+## Latest checkpoint — 2026-12-18 player-array fast path (positions without skeleton sweep)
+
+User reported lag / not smooth and shared `Marathon_ESP_src.zip` ("matrix and player array need
+update, no bone no hp no team, only decrypt coor for all player"). Verified live (PID 21520,
+base 0x7FF72D360000) with `%TEMP%\opencode\uc_emu.py` and probes:
+- `module+0x34F047C8` -> pointer to 32 slots x 0x370 B. Slot +0x310 float4 plain = the local
+  player's slot only. Slot +0x100 float4 = position XOR-encrypted with a per-slot 64-bit key:
+  both qwords XOR key -> x,y,z,w (w = 1.0). Key = stub at `module + *(u32*)(slot+0x124)`; the
+  stub is obfuscated (short jumps over junk, trampolines into further stubs) - Unicorn evaluates
+  it (RAX at ret); keys are static per RVA. Empty/stale slots decrypt to (0,0,0,1) (qword0 == key).
+  Slot +0x120 = team/actor id (duplicated across stale copies). `module+0x369A9560` float4 local
+  position. Slot +0x2D0 carries a plain "eye" copy for all slots (not used).
+- New `include/baseline/games/player_array.hpp`: `read_slots()` reads local pos + the 32-slot
+  block in ONE batched read (list pointer cached; re-resolved on failure), decrypts valid slots
+  (origin/duplicate/local entries skipped), evaluates unknown key stubs via `KeyEval` (unicorn.dll
+  loaded dynamically with LoadLibraryA, x86-64, read-only memory hook through the acquisition
+  Backend, cached per RVA). `unicorn.dll` (from the zip, bin/x64/Release) is copied next to
+  GojiWare.exe in GojiWare-LATEST and build\Release - it is a runtime DLL, not in Git. Without it
+  the array path degrades gracefully (keys 0/N, skeleton feed unchanged).
+- `skeleton_feed.hpp` `feed_step`: every tick (when the camera is ok) `player_array::read_slots`
+  runs before the chunk sweep. Tracked skeleton rigs refreshed this tick that match an array
+  player within 1.5 m take the EXACT array position (no pose-buffer smoothing/lag; joints shifted
+  so bones stay glued to the box, label/kind Player). Array actors without a rig yet are
+  published as Player entities (id 0x504C0000+slot) with a synthetic 14-joint mannequin (box +
+  aim bones); a published tracked entity within 1 m of the array position suppresses the
+  synthetic duplicate. Status adds `arr= keys= feedms= arrms=`.
+- Live self-run: `feedms=7 arrms=0 tick_ms=18`, `keys=13/13` (all stubs evaluated, array read in
+  <1 ms); at the time the lobby had no valid array players (all slots at origin) so `arr=0`
+  (matches the python probe) - array>0 merge confirmed by the portable feed test.
+- Tests: skeleton_scan adds player-array decrypt + feed merge (array-only synthetic entity,
+  merged exact position, no duplicate after the rig chunk disappears). CTest 18/18.
+
+## Checkpoint — 2026-12-18 UI audit: every control real (World radar, Diagnostics, Misc, Connection, Jitter)
 
 - Visuals > **World** is now a live radar of the snapshot entities (camera eye + right/forward
   axes from the view-projection; Players accent, AI rose; range rings, FOV wedge, labels with

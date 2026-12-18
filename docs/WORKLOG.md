@@ -555,3 +555,15 @@ No writes to the target, no input, no validated entity offsets yet.
 - ABCurves jitter applied as deterministic micro-noise on the shaped intent.
 - Menu search entries updated; UI captures reviewed; live self-run: ents=3 players=3 ai=0
   torn=0 tick_ms=8 tick_max_ms=133. CTest 18/18; exe in GojiWare-LATEST.
+
+## 2026-12-18 - player-array fast path (exact positions, encrypted coords)
+
+- Source hint from Marathon_ESP_src.zip verified live: player array 0x34F047C8 (32 x 0x370),
+  encrypted pos at +0x100 XOR key from stub at module+*(u32*)(slot+0x124), plain local slot
+  at +0x310, local pos 0x369A9560.
+- player_array.hpp: batched read (cached list pointer), decrypt, Unicorn-based key stub
+  evaluation (unicorn.dll dynamic, read-only hook through Backend, cached per RVA).
+- skeleton_feed: array players merged with tracked rigs (exact position, joints shifted),
+  synthetic 14-joint entities for array-only players, duplicate suppression; status arr=/keys=/.
+- skeleton_scan: array decrypt + feed merge tests. CTest 18/18. Live: keys=13/13, feedms=7,
+  tick_ms=18. unicorn.dll next to GojiWare.exe in GojiWare-LATEST.
