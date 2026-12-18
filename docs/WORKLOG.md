@@ -487,3 +487,14 @@ No writes to the target, no input, no validated entity offsets yet.
 - Feed: humanoid_pose_ok rejects torn poses (torn=), is_model_space skips origin
   copies (model=); test extended. Live: ents=2 tracked=2 local/model skipped,
   tick 24-37 ms. 18/18 tests; exe copied to GojiWare-LATEST.
+
+## 2026-12-18 - box anchored to rig root; batched bone reads; VP-derived camera eye
+
+- Video 2 (214 f): boxes flip between two sizes; live probe: copies differ only
+  in r_hand (bone 74) local z 1.22 vs 0.48/0.0 -> 14-joint bbox wobbled.
+- make_entity feet=root, head=root+1.66; draw_entities boxes from head/feet.
+- feed_step: single batched bone-array read per tick; camera eye from
+  snapshot.view_projection (camera_eye_from_vp) for the local filter; cold
+  rotation 2/tick; timeout backoff to 12800 cycles; looser knee/feet pose bounds.
+- Live: ents=4 tick 29-63 ms (max 61-80); 19-actor lobby tick 24-54 ms.
+  18/18 tests, exe in GojiWare-LATEST.
