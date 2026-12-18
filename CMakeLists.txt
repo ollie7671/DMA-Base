@@ -86,6 +86,12 @@ if(WIN32)
   if(BASELINE_WITH_ABCURVES)
     target_link_libraries(dma_base PRIVATE baseline_motion)
   endif()
+  if(MAKCU_INCLUDE_DIR)
+    target_include_directories(dma_base PRIVATE "${MAKCU_INCLUDE_DIR}")
+  endif()
+  if(MAKCU_LIBRARY)
+    target_link_libraries(dma_base PRIVATE "${MAKCU_LIBRARY}")
+  endif()
   add_custom_command(TARGET dma_base POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/profiles" "$<TARGET_FILE_DIR:dma_base>/profiles"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:dma_base>/assets")
