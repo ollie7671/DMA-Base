@@ -671,3 +671,16 @@ No writes to the target, no input, no validated entity offsets yet.
   returns the same key A==B -> slot is a list of independently keyed encoded records.
 - D2-style inline skeleton (count +0x140 / quat +0xB0 / bones +0x180) at any offset in pool-84 entries:
   none (0 of 400).
+
+## 2026-12-18 - live follow-ups: rigs, pool84 position join, GojiWare live status
+
+- live rig scan (0x1BAD3800000, 71 x 1 MB): many transient pose descriptor copies, e.g.
+  (-148.48,-28.83,4.49) count 88 x4 copies, (-152.06,-32.98,4.50) count 105 x3, (-118.84,-23.57,-0.19) count 81 x4.
+- live pool 84 (131/400 entries readable; other pages unreadable): 497 records decoded; their positions
+  match live array slots: slot 12 dist 0.035 (same stub pair), slot 21 dist 0.012, slot 9 dist 0.090.
+  => pool 84 records track live entity transforms (match by position, since stub pairs are reused).
+  Pool 85 (332/513 readable): 263 refs to pool 84, 139 distinct targets - same counts as snap9 (263/140)
+  => pool 85 content persists across time.
+- GojiWare live run (GojiWare-LATEST\GojiWare.exe --live, latest build 11:11:49): status
+  "arr=10 keys=39/39 ... skelptr=- hpc=-" world_ready=1, 11 entities (1 rig tracker rig=81, 10 array rig=0).
+  Array fast path works live (arr=10; the 7:47 debug had arr=0); skelptr-/hpc- confirm the python probe.
