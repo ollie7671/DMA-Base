@@ -116,6 +116,14 @@ void UI::lab() {
             islider("Counts / tick", c.max_counts, 1, 512);
             dslider("Stale threshold (ms)", c.stale_ms, 1, 1000, "%.0f");
         }
+        if (ImGui::CollapsingHeader("ABCurves movement", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::Checkbox("ABCurves shaping", &lab.abc_enabled);
+            dslider("Curve (arc)", lab.abc_curve, 0, 1, "%.2f");
+            dslider("Smoothing", lab.abc_smoothing, 0, 1, "%.2f");
+            dslider("Strength", lab.abc_strength, .05f, 3, "%.2f");
+            dslider("Jitter", lab.abc_jitter, 0, 1, "%.2f");
+            ImGui::TextDisabled("Customisable per aim preset; 0 curve = straight move.");
+        }
         if (ImGui::CollapsingHeader("Sensitivity calibration", ImGuiTreeNodeFlags_DefaultOpen)) {
             islider("DPI", c.dpi, 100, 6400);
             dslider("Hip sensitivity (cm / 360)", c.hip_cm360, 1, 150, "%.1f");
