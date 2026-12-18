@@ -599,3 +599,11 @@ No writes to the target, no input, no validated entity offsets yet.
 - probe_components scans the 0x1000 target window 8-byte aligned for a nested skeleton block
   (inner_off); read_components reads at ptr + inner_off; status skelptr=0x<off>+0x<inner>:<layout>.
 - skeleton_scan nested-parent test. CTest 18/18; exe in GojiWare-LATEST.
+
+## 2026-12-18 - pose-descriptor copies are identical within a snapshot
+
+- snap9: 6-copy group (-168.144,-0.878,-5.375) 88-bone rig and 5-copy groups
+  (81/85/96/103) have identical root pos, root quat and all bone records; each copy has
+  its own bone buffer directly after the descriptor. 1 group had 0.01 m root diff.
+  Copy differences (hand z) only appear in live reads at different times.
+- Recorded in docs/FINDINGS-2026-12-18.md.
