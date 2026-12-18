@@ -27,12 +27,15 @@ struct Settings {
     float font_px=18.f;
     std::array<float,4> box_color{.15f,.77f,1.f,1.f},text_color{.9f,.95f,1.f,1.f};
     int menu_key=0x2d,fullscreen_key=0x7a,esp_key=0x77;
+    int width=1920, height=1080; // fuser display resolution
     std::string monitor_device;
 };
 inline bool valid_key(int key) { return (key>=0x70 && key<=0x7b)||key==0x2d||key==0x24||key==0x23||key==0x13; }
 inline void validate(const Settings& s) {
     if(s.fps_limit<30||s.fps_limit>240||s.stale_ms<50||s.stale_ms>5000||!std::isfinite(s.font_px)||s.font_px<10||s.font_px>40)
         throw std::invalid_argument("Settings outside supported range");
+    if(s.width<320||s.width>7680||s.height<200||s.height>4320)
+        throw std::invalid_argument("Resolution outside supported range");
     if(!std::isfinite(s.box_thickness)||s.box_thickness<1||s.box_thickness>5)throw std::invalid_argument("Invalid box thickness");
     for(const auto& color:{s.box_color,s.text_color}) for(float v:color)
         if(!std::isfinite(v)||v<0||v>1) throw std::invalid_argument("Color channels must be 0..1");
@@ -43,7 +46,7 @@ inline void validate(const Settings& s) {
 }
 inline Json encode(const Settings& s) {
     validate(s);
-    return {{"schema_version",1},{"vsync",s.vsync},{"fps_limit",s.fps_limit},{"stale_ms",s.stale_ms},
+    return {{"schema_version",1},{"vsync",s.vsync},{"fps_limit",s.fps_limit},{"stale_ms",s.stale_ms},{"width",s.width},{"height",s.height},
       {"font_px",s.font_px},{"boxes",s.boxes},{"labels",s.labels},{"fullscreen",s.fullscreen},
       {"box_color",s.box_color},{"text_color",s.text_color},{"monitor_device",s.monitor_device},
       {"visuals",{{"skeletons",s.skeletons},{"filled",s.filled},{"health_bars",s.health_bars},{"corner_boxes",s.corner_boxes},{"evolved",s.evolved},{"box_thickness",s.box_thickness},{"box_color_custom",s.box_color_custom},{"text_color_custom",s.text_color_custom}}},
@@ -60,6 +63,7 @@ inline Settings decode(const Json& j) {
         return x.get<int>();
     };
     s.fps_limit=integer(j.at("fps_limit")); s.stale_ms=integer(j.at("stale_ms"));
+    s.width=j.value("width",1920); s.height=j.value("height",1080);
     auto color=[](const Json& a) {
         if(!a.is_array()||a.size()!=4) throw std::invalid_argument("Expected four color channels");
         return a.get<std::array<float,4>>();
