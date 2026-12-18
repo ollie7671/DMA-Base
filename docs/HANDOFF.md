@@ -2,7 +2,23 @@
 > facts, file map, what is still mock in the UI, and the open work list.
 > **Complete 2026-12-18 session report: `docs/FINDINGS-2026-12-18.md`.**
 
-## Latest checkpoint — 2026-12-18 tiger_layout: third skeleton layout (D2 component with bone pointer)
+## Latest checkpoint — 2026-12-18 component probe: nested parent objects, inner offset
+
+- Answer to Astra's "Scenario A (stable descriptor, changing bone buffer) or B (descriptor moves
+  too)": live data is **B with several simultaneous copies** - the same rig position is held by
+  1-6 identical pose descriptors at different addresses in different 1 MiB heap chunks, the
+  chunk set rotates tick to tick (chunk 14 held rigs on 9 ticks then went empty; 15 empty for
+  8 ticks then held them; 22 full on all 12; local rig had 5 copies + 5 model-space copies), and
+  each descriptor points at its own bone-array buffer (pointer address differs per copy/frame).
+  So the 0x50 block is a transient pose descriptor; ownership (a persistent component/parent)
+  is still unknown - that is what the skelptr probe looks for.
+- `probe_components`: if the pointer target is not itself a skeleton block, the 0x1000 target
+  window is scanned 8-byte aligned for a nested skeleton block at an inner offset (Tiger parent
+  component holding a pose descriptor); `skel_ptr_off` + `inner_off` recorded and the component
+  is read at ptr + inner_off. Status `skelptr=0x158+0x40:0(1)` (field [+inner]:layout).
+- skeleton_scan test adds the nested-parent case. CTest 18/18; exe copied.
+
+## Checkpoint — 2026-12-18 tiger_layout: third skeleton layout (D2 component with bone pointer)
 
 - Astra answered a layout-history question: the published D2 skeleton constants (+0xB0 quat,
   +0xC0 pos, +0x140 count, +0x180 bones, stride 0x20) do not say whether the bone array is

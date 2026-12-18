@@ -591,3 +591,11 @@ No writes to the target, no input, no validated entity offsets yet.
 - Astra: BONES=+0x180 may be inline or a pointer; our 0x50 block is a separate pose descriptor.
 - tiger_layout detect: 1 inline, 2 D2 component with pointer at +0x180, 0 instance/pose block.
 - skeleton_scan test for layout 2 joints. CTest 18/18; exe in GojiWare-LATEST.
+
+## 2026-12-18 - component probe: nested parent inner offset
+
+- Astra scenario question: observed B (transient pose descriptor, 1-6 simultaneous copies across
+  rotating heap chunks, bone buffer pointer differs per copy).
+- probe_components scans the 0x1000 target window 8-byte aligned for a nested skeleton block
+  (inner_off); read_components reads at ptr + inner_off; status skelptr=0x<off>+0x<inner>:<layout>.
+- skeleton_scan nested-parent test. CTest 18/18; exe in GojiWare-LATEST.

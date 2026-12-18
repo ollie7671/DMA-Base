@@ -220,6 +220,7 @@ struct FeedState {
     struct ComponentProbe {
         int skel_ptr_off = -1; // field offset in the array entry holding a pointer to the skeleton block
         int skel_layout = -1;  // 0 = instance block (count +0x18 / ptr +0x28), 1 = inline component (D2 style)
+        int inner_off = 0;     // byte offset of the skeleton block inside the pointer target (nested parent)
         int confirm = 0;       // consecutive matching probes
         int hp_off = -1;       // plaintext health candidate in the array entry (float 1..150 shared by entries)
         float hp_val = 0;
@@ -462,7 +463,19 @@ inline void probe_components(Backend &backend, FeedState &st) {
     for (std::size_t k = 0; k < cands.size() && k < rs.size(); ++k) {
         if (!rs[k].ok()) continue;
         tiger::RigView v;
-        if (tiger::detect(rs[k].data.data(), rs[k].data.size(), v) < 0) continue;
+        int inner = 0;
+        int lay = tiger::detect(rs[k].data.data(), rs[k].data.size(), v);
+        if (lay < 0) {
+            // The pointer may target a larger parent object that holds the skeleton block at an
+            // inner offset (Tiger component with a nested pose descriptor): scan 8-byte aligned.
+            for (std::size_t o = 8; o + 0x50 <= rs[k].data.size(); o += 8)
+                if (tiger::detect(rs[k].data.data() + o, rs[k].data.size() - o, v) >= 0) {
+                    lay = v.layout;
+                    inner = static_cast<int>(o);
+                    break;
+                }
+        }
+        if (lay < 0) continue;
         float px[3]{};
         bool have = false;
         for (const auto &pl : st.arr.players)
@@ -473,8 +486,9 @@ inline void probe_components(Backend &backend, FeedState &st) {
         if (!have) continue;
         const double dx = v.pos[0] - px[0], dy = v.pos[1] - px[1], dz = v.pos[2] - px[2];
         if (dx * dx + dy * dy + dz * dz > 9.0) continue;
-        if (pr.skel_ptr_off != cands[k].off) pr.confirm = 0;
+        if (pr.skel_ptr_off != cands[k].off || pr.inner_off != inner) pr.confirm = 0;
         pr.skel_ptr_off = cands[k].off;
+        pr.inner_off = inner;
         pr.skel_layout = v.layout;
         ++pr.confirm;
         break;
@@ -499,7 +513,10 @@ inline void read_components(Backend &backend, FeedState &st) {
         if (p.local) continue;
         std::uint64_t q = 0;
         std::memcpy(&q, raw.data() + std::size_t(p.index) * player_array::stride + std::size_t(st.probe.skel_ptr_off), 8);
-        if (tiger::ptrish(q)) items.push_back({i, q});
+        if (tiger::ptrish(q) && tiger::ptrish(q + static_cast<std::uint64_t>(st.probe.inner_off))) {
+            q += static_cast<std::uint64_t>(st.probe.inner_off);
+            items.push_back({i, q});
+        }
     }
     if (items.empty()) return;
     std::vector<Read> hdr;
@@ -576,8 +593,9 @@ inline std::string feed_status(const FeedState &st, bool cam) {
            " feedms=" + std::to_string(static_cast<int>(st.feed_ms)) +
            " arrms=" + std::to_string(static_cast<int>(st.arr.last_ms)) +
            " skelptr=" + (st.probe.skel_ptr_off >= 0
-                              ? hex_str(st.probe.skel_ptr_off) + ":" + std::to_string(st.probe.skel_layout) +
-                                    "(" + std::to_string(st.probe.confirm) + ")"
+                              ? hex_str(st.probe.skel_ptr_off) +
+                                    (st.probe.inner_off ? "+" + hex_str(st.probe.inner_off) : std::string()) + ":" +
+                                    std::to_string(st.probe.skel_layout) + "(" + std::to_string(st.probe.confirm) + ")"
                               : std::string("-")) +
            " hpc=" + (st.probe.hp_off >= 0 ? hex_str(st.probe.hp_off) + ":" + std::to_string(int(st.probe.hp_val)) : std::string("-"));
 }
