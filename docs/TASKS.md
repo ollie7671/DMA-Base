@@ -208,3 +208,11 @@ no application build/test rerun was needed for this documentation-only change.
 - [x] Camera point read retried with projection signature check; adapter sample retried; camfail counter in status.
 - [ ] Live check: fuser display shows skeletons/boxes on other players; goji-debug.txt ents/sweep/next/camfail.
 - [ ] Map the 85/88-bone (~2.2 m) rigs to the 14 joints (currently skipped).
+
+## Next session queue (2026-12-18 night) - see docs/NEXT-SESSION.md
+
+- [ ] Skeleton coverage: derive correct 14-joint mappings per rig kind (81 / 96 / 103 / 2.2 m 85-88); stop dropping the 2.2 m rigs once mapped.
+- [ ] Separate Players vs AI in tracker/snapshot and make Visuals > Players / AI tabs real live ESP category filters (currently static artboards).
+- [ ] Less jitter: pose-buffer switching, tick cost, cold-chunk timeout spikes (tick_ms 14-33, occasional 100-800).
+- [ ] MAKCU live aim: verify "Enable aimbot + Aim at live skeleton" moves the main-PC mouse via MAKCU; tune defaults; custom keybinds (capture real keys) instead of fixed Space/Shift/Alt/V and the 16-key hotkey list.
+- [ ] UI audit: every control real or removed - World/loot/radar mock, Diagnostics sample frames, Misc virtual pointer preview, Unused "Jitter" slider, artboard toggles in Players/AI tabs.
