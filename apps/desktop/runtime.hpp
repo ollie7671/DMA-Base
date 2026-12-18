@@ -19,6 +19,7 @@
 #include "baseline/core/report.hpp"
 #include "baseline/games/fixture.hpp"
 #include "baseline/games/adapter.hpp"
+#include "baseline/games/skeleton_scan.hpp"
 #ifdef BASELINE_WITH_MEMPROCFS
 #include "baseline/platform/memprocfs.hpp"
 #endif
