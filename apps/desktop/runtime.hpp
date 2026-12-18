@@ -172,6 +172,23 @@ public:
                                 " found=" + (skel_found ? "1" : "0") + " ents=" + std::to_string(snapshot.entities.size()) +
                                 " calls=" + std::to_string(skel_dbg_calls) + " ok=" + std::to_string(skel_dbg_reads_ok) +
                                 " fail=" + std::to_string(skel_dbg_reads_fail) + " hits=" + std::to_string(skel_dbg_hits);
+                            {
+                                static int dbg_tick = 0;
+                                if ((++dbg_tick % 30) == 0) {
+                                    const char *tmp = std::getenv("TEMP");
+                                    std::string path = std::string(tmp ? tmp : ".") + "\\goji-debug.txt";
+                                    if (FILE *f = nullptr; fopen_s(&f, path.c_str(), "w") == 0 && f) {
+                                        std::fprintf(f, "status: %s\nentities: %zu\n", snapshot.status.c_str(), snapshot.entities.size());
+                                        for (const auto &e : snapshot.entities) {
+                                            std::fprintf(f, "entity id=%llx label=%s health=%.1f bones=%zu feet=(%.2f,%.2f,%.2f) head=(%.2f,%.2f,%.2f)\n",
+                                                (unsigned long long)e.id, e.label.c_str(), e.health, e.bones.size(), e.feet.x, e.feet.y, e.feet.z, e.head.x, e.head.y, e.head.z);
+                                            for (std::size_t i = 0; i < e.bones.size(); ++i)
+                                                std::fprintf(f, "  bone %zu: %.3f %.3f %.3f\n", i, e.bones[i].x, e.bones[i].y, e.bones[i].z);
+                                        }
+                                        std::fclose(f);
+                                    }
+                                }
+                            }
                         }
                         }
                         else {
