@@ -125,6 +125,21 @@ public:
                             std::this_thread::sleep_for(std::chrono::milliseconds(6));
                             snapshot = adapter->sample(backend, base);
                         }
+                        // The root slot can still miss after the retries: reuse the last good view-projection
+                        // for a fraction of a second instead of hiding the ESP for that tick (camera motion
+                        // within ~250 ms is small). After that the frame is "not ready" as before.
+                        {
+                            static Matrix last_good_vp{};
+                            static Clock::time_point last_good_at{};
+                            if (snapshot.world_ready) {
+                                last_good_vp = snapshot.view_projection;
+                                last_good_at = Clock::now();
+                            } else if (snapshot.process_connected && last_good_at.time_since_epoch().count() != 0 &&
+                                       Clock::now() - last_good_at < std::chrono::milliseconds(250)) {
+                                snapshot.view_projection = last_good_vp;
+                                snapshot.world_ready = true;
+                            }
+                        }
                         if (adapter) {
                             // Skeleton feed: verify the camera chain (root 0x36AE5358 -> +0x10 -> +0x8, pos +0xBE0),
                             // sweep the actor heap window a slice per tick and publish every humanoid skeleton

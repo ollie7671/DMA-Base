@@ -192,7 +192,13 @@ struct FeedState {
 };
 
 // Cold chunks (no recent rigs) kept rotated per cycle in addition to the hot chunks.
-inline constexpr int cold_chunks_per_queue = 2;
+inline constexpr int cold_chunks_per_queue = 1;
+// Track matching: a candidate within this distance of an unclaimed track (nearest first) is the
+// same actor (running players move well beyond the old 0.35 m key -> the old key spawned a new
+// track every step and left a trail of stale boxes). Additional candidates within the copy radius
+// of a track refreshed this tick are pose-buffer copies of it.
+inline constexpr double track_match_radius = 3.0;
+inline constexpr double track_copy_radius = 1.0;
 // The camera chain is read every tick: its position excludes the local player's own rig from the
 // ESP. (Kept as a constant so tests can tick the feed.)
 inline constexpr int camera_check_every_ticks = 1;
@@ -248,15 +254,32 @@ inline void build_queue(FeedState &st, std::vector<std::size_t> carry) {
     }
 }
 
-inline bool near_vec(const Vec3 &a, const Vec3 &b, double tol) {
-    return std::abs(a.x - b.x) < tol && std::abs(a.y - b.y) < tol && std::abs(a.z - b.z) < tol;
+inline double sq_dist(const Vec3 &a, const Vec3 &b) {
+    const double dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    return dx * dx + dy * dy + dz * dz;
 }
 
-// Index of the tracked entity at this world position, or -1.
+// Index of the tracked entity nearest to this world position within `tol`, or -1.
 inline int find_tracked(const std::vector<Found> &list, const Vec3 &p, double tol = track_tolerance) {
-    for (std::size_t i = 0; i < list.size(); ++i)
-        if (near_vec(list[i].pos, p, tol)) return static_cast<int>(i);
-    return -1;
+    int best = -1;
+    double best_d2 = tol * tol;
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const double d2 = sq_dist(list[i].pos, p);
+        if (d2 <= best_d2) {
+            best_d2 = d2;
+            best = static_cast<int>(i);
+        }
+    }
+    return best;
+}
+
+// True when a track already refreshed this tick sits within the copy radius of p (another copy of
+// a rig this tick, e.g. the game's previous pose buffer).
+inline bool refreshed_copy_near(const std::vector<Found> &tracked, const Vec3 &p, std::uint64_t tick) {
+    const double r2 = track_copy_radius * track_copy_radius;
+    for (const auto &f : tracked)
+        if (f.last_seen == tick && sq_dist(f.pos, p) <= r2) return true;
+    return false;
 }
 
 // The local player's rig root sits at the camera ground point (cam.x, cam.y, cam.z - 1.5).
@@ -336,7 +359,6 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             std::uint64_t bone_array = 0;
             std::int64_t count = 0;
             Vec3 world_pos{};
-            int tracked = -1;
         };
         std::vector<Candidate> cands;
         int ok_reads = 0;
@@ -402,28 +424,30 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                     ++st.local_skipped;
                     continue;
                 }
-                const int tracked = find_tracked(st.tracked, inst->world_pos);
-                bool already = false;
-                if (tracked >= 0 && st.tracked[static_cast<std::size_t>(tracked)].last_seen == st.tick) already = true;
-                for (const auto &c : cands)
-                    if (!already && c.tracked >= 0 && c.tracked == tracked) already = true;
-                if (already) continue; // another copy of a rig already queued this tick
+                // A copy of a track already refreshed this tick: skip the duplicate bone-array read.
+                if (refreshed_copy_near(st.tracked, inst->world_pos, st.tick)) continue;
                 Candidate c;
                 std::memcpy(c.sb.data(), b + p - 0x40, 0x50);
                 c.ci = ci;
                 c.bone_array = inst->bone_array;
                 c.count = inst->count;
                 c.world_pos = inst->world_pos;
-                c.tracked = tracked;
                 cands.push_back(c);
             }
         }
-        // Phase 2: one batched read for all bone arrays of this tick.
+        // Phase 2: one batched read for all bone arrays of this tick, then greedy nearest-track
+        // assignment for the valid poses.
         if (!cands.empty()) {
             std::vector<Read> brs;
             brs.reserve(cands.size());
             for (const auto &c : cands) brs.emplace_back(c.bone_array, static_cast<std::uint32_t>(c.count * 32));
             try { backend.read_many(brs, Phase::Details); } catch (...) { brs.clear(); }
+            struct Good {
+                std::array<Vec3, 14> joints{};
+                Vec3 pos{};
+                std::size_t ci = 0;
+            };
+            std::vector<Good> good;
             for (std::size_t k = 0; k < cands.size() && k < brs.size(); ++k) {
                 const auto &c = cands[k];
                 const auto &br = brs[k];
@@ -437,21 +461,43 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 }
                 const auto joints = compose_14_joints(c.sb.data(), 0x50, br.data.data(), br.data.size());
                 if (!joints) continue;
-                const int tracked = find_tracked(st.tracked, c.world_pos);
-                if (tracked >= 0 && st.tracked[static_cast<std::size_t>(tracked)].last_seen == st.tick) continue;
-                ++dbg_hits;
-                ++st.found[c.ci];
-                if (tracked >= 0) {
-                    // Same actor (position match): refresh its entity, keep its id for the aim lock.
-                    Found &f = st.tracked[static_cast<std::size_t>(tracked)];
-                    f.entity = make_entity(*joints, c.world_pos, f.entity.id);
-                    f.pos = c.world_pos;
-                    f.last_seen = st.tick;
-                } else {
-                    // Unique id per new track (0x534B4500 + slot) so the aim controller can lock it.
-                    const std::uint64_t id = 0x534B4500ULL + (st.next_id++ & 0xFFFFFFULL);
-                    st.tracked.push_back({make_entity(*joints, c.world_pos, id), c.world_pos, st.tick});
+                good.push_back({*joints, c.world_pos, c.ci});
+            }
+            struct Pair {
+                double d2;
+                std::size_t g, t;
+            };
+            std::vector<std::uint8_t> claimed(st.tracked.size(), 0), used(good.size(), 0);
+            for (std::size_t t = 0; t < st.tracked.size(); ++t)
+                claimed[t] = st.tracked[t].last_seen == st.tick ? 1 : 0;
+            std::vector<Pair> pairs;
+            const double r2 = track_match_radius * track_match_radius;
+            for (std::size_t g = 0; g < good.size(); ++g)
+                for (std::size_t t = 0; t < st.tracked.size(); ++t) {
+                    if (claimed[t]) continue;
+                    const double d2 = sq_dist(good[g].pos, st.tracked[t].pos);
+                    if (d2 <= r2) pairs.push_back({d2, g, t});
                 }
+            std::sort(pairs.begin(), pairs.end(), [](const Pair &a, const Pair &b) { return a.d2 < b.d2; });
+            for (const auto &p : pairs) {
+                if (used[p.g] || claimed[p.t]) continue;
+                used[p.g] = claimed[p.t] = 1;
+                Found &f = st.tracked[p.t];
+                f.entity = make_entity(good[p.g].joints, good[p.g].pos, f.entity.id); // keep id for the aim lock
+                f.pos = good[p.g].pos;
+                f.last_seen = st.tick;
+                ++dbg_hits;
+                ++st.found[good[p.g].ci];
+            }
+            for (std::size_t g = 0; g < good.size(); ++g) {
+                if (used[g]) continue;
+                // Pose-buffer copy of a track refreshed this tick: its skeleton already came from one.
+                if (refreshed_copy_near(st.tracked, good[g].pos, st.tick)) continue;
+                // Unique id per new track (0x534B4500 + slot) so the aim controller can lock it.
+                const std::uint64_t id = 0x534B4500ULL + (st.next_id++ & 0xFFFFFFULL);
+                st.tracked.push_back({make_entity(good[g].joints, good[g].pos, id), good[g].pos, st.tick});
+                ++dbg_hits;
+                ++st.found[good[g].ci];
             }
         }
         // Close the cycle as soon as every hot chunk has been visited. Cold chunks are read with
