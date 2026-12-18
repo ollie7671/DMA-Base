@@ -417,3 +417,15 @@ No writes to the target, no input, no validated entity offsets yet.
 - Updated skeleton_scan_test (sliced sweep, filters, dedupe, camera skip).
   Build OK, CTest 18/18. snap9 offline simulation: 20 skeletons, ~12 in view.
   GojiWare.exe copied to GojiWare-LATEST; live verification pending.
+
+## 2026-12-18 - world_ready false root cause: profile array_count read 1
+
+- New feed live: cam=1 ents=35 hits=2165, but Aim page "World not ready" and
+  nothing drawn: draw_entities returns when snapshot.world_ready is false.
+- Live probe: camera object starts with qword 1 (dword +0x0=1, +0x4=0); the
+  camera-test profile had array_count +0x0 -> count=1 -> data=1 invalid span
+  -> adapter threw "Entity array unavailable" every tick.
+- profile marathon-camera-test.json: array_count "0x4". Debug file now prints
+  world_ready and the adapter error stays in status when the sample fails.
+- Build OK, CTest 18/18; exe + profile copied to GojiWare-LATEST. Live draw
+  confirmation pending.
