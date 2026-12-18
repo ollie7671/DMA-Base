@@ -574,3 +574,14 @@ No writes to the target, no input, no validated entity offsets yet.
   tick_aim uses down + edges; capture accepts mouse buttons for the aim key; default key = VK_LBUTTON.
 - Aim presets carry key_vk=true; old presets map 0..3 to Space/LShift/LAlt/V. aim_test updated.
 - CTest 18/18; exe in GojiWare-LATEST.
+
+## 2026-12-18 - Tiger / Destiny 2 style skeleton component probe
+
+- D2 (same Tiger engine) uses player slots -> handles -> handle pool -> inline skeleton
+  component (+0xB0 quat, +0xC0 pos, +0x140 count, +0x180 bones stride 0x20); see UC thread.
+- tiger_layout.hpp: detect inline component and instance block; joints/world bones for both.
+- skeleton_feed: probe follows pointer-like fields of 0x370 array entries, accepts a skeleton
+  block whose root is within 3 m of that player; status skelptr=/hpc=; once found reads the
+  component every tick (batched) and uses its bones for the array player entity. Chunk sweep
+  also recognises the inline layout. Tests added. CTest 18/18; exe in GojiWare-LATEST.
+- Live check pending (needs a loaded world): look at skelptr=/hpc= in goji-debug.txt.

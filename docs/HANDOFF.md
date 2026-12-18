@@ -1,7 +1,44 @@
 > **Next session: read `docs/NEXT-SESSION.md` first** — consolidated live-verified
 > facts, file map, what is still mock in the UI, and the open work list.
 
-## Latest checkpoint — 2026-12-18 aim activation on the main-PC mouse (Mouse 1 default)
+## Latest checkpoint — 2026-12-18 Tiger / Destiny-2 style skeleton component probe
+
+Research: unknowncheats "Destiny 2 Reversal, Structs and Offsets" (June/July 2026) shows the
+Destiny 2 (same Tiger engine) architecture: `PLAYERS` -> `+0x08` container array -> 32 slots
+(stride 0x4C50 / 0x4F20), each slot holding u32 handles (`SKEL_HANDLE +0x4688`, `HEALTH_HANDLE`
++0x4620, `SOBJECT_HANDLE +0x84`, `TEAM_ID +0x0A24`, `NAME_CIPHER +0x09D4`) resolved through a
+global `HANDLE_POOL` (resolve / walk_linear_chain); the skeleton component is an inline layout
+(`root quat +0xB0`, `root pos +0xC0`, `u32 BONE_COUNT +0x140` valid 10..128, `BONES +0x180`
+stride 0x20), HP component `SHIELD +0xB08`, `HEALTH +0xBA8`. Marathon's 32-slot array at
+`0x34F047C8` is a smaller (0x370) position-cache record; its bone block found by the heap sweep
+is layout 0 (int64 count +0x18, bone-array ptr +0x28, quat +0x30, pos +0x40).
+
+Implemented (commit after 603b84b), all read-only, portable-tested:
+- `include/baseline/games/tiger_layout.hpp`: recognises both skeleton layouts (`detect`: 1 =
+  D2-style inline component, 0 = instance block), world bones / 14-joint helper for either.
+- `player_array::State::raw` keeps a copy of the last 32 x 0x370 slot table.
+- `skeleton_feed.hpp` component probe: on the first ticks (then every 60 ticks until found) follows
+  pointer-like qwords in the occupied non-local array entries (skipping the known pos/key/eye
+  fields), reads 0x1000 bytes at each target (batched, max 32) and accepts a skeleton block only
+  when its root position is within 3 m of that entry's player position. Result in status:
+  `skelptr=0x<field offset>:<layout>(<confirm>)`, `hpc=0x<offset>:<value>`.
+  Also records a plaintext health/shield candidate: a half-integral float in 2..150 that all
+  occupied non-local entries agree on at the same offset (`hpc=`).
+- Once `skelptr` is found: every tick the component is read for all array players (header batch
+  0x200 + body batch: inline `0x180+count*32` bytes or instance bone array `count*32`),
+  validated with humanoid_rig/humanoid_pose_ok, joints shifted to the exact array root and used
+  for the ESP entity (rig_bones = component count, bones from the component; heap-swept rigs no
+  longer needed for those players). No pointer found -> behaviour unchanged (skeleton feed +
+  synthetic array skeletons).
+- The chunk sweep also recognises the D2-style inline layout directly (world pos float4 +0xC0)
+  in case the components live in the actor heap window.
+- Tests: skeleton_scan adds layout recognition (both), inline component in the heap sweep, and
+  array-entry pointer field 0x150 -> inline component (probe, skelptr=0x150:1, bones from
+  component, no duplicate with a nearby heap rig). CTest 18/18; exe copied.
+- Live check pending: needs the user in a loaded world (social space); status `skelptr=`/`hpc=`
+  will show whether a pointer field / health candidate exists in Marathon.
+
+## Checkpoint — 2026-12-18 aim activation on the main-PC mouse (Mouse 1 default)
 
 - User: aimbot should use the main-PC mouse for input - clicking Mouse 1 should fire the aimbot.
   `Keys::poll` now also exposes the physical press edges of all 256 VK codes (keys + mouse buttons

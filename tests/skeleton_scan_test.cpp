@@ -498,9 +498,73 @@ int main() {
             CHECK(near(ps.players[1].pos[0], 10.0, 1e-4) && near(ps.players[1].pos[1], 20.0, 1e-4) && near(ps.players[1].pos[2], 30.0, 1e-4));
             (void)am;
         }
-        // --- player array + feed: a tracked rig matching an array player takes the exact array
-        // position (box anchored there, joints shifted); without a rig the array player is still
-        // published as a Player entity with synthetic 14-joint bones (aim/ESP before bones load).
+        // --- Tiger / Destiny 2 style skeleton component layouts: inline component (root quat +0xB0,
+        // root pos +0xC0, u32 count +0x140, bones inline at +0x180 stride 0x20) and the instance
+        // block (int64 count +0x18, bone ptr +0x28, quat +0x30, pos +0x40) are both recognised.
+        {
+            std::vector<std::uint8_t> comp(0x180 + 81 * 0x20, 0);
+            const float rq[4] = {0, 0, 0, 1};
+            const float rp[4] = {50.f, 60.f, 0.5f, 1.f};
+            const std::uint32_t cnt = 81;
+            std::memcpy(comp.data() + 0xB0, rq, 16);
+            std::memcpy(comp.data() + 0xC0, rp, 16);
+            std::memcpy(comp.data() + 0x140, &cnt, 4);
+            for (int i = 0; i < 81; ++i) {
+                std::memcpy(comp.data() + 0x180 + i * 0x20, rq, 16);
+                const float p4[4] = {i * 0.001f, i * 0.002f, bone_z(i, 81), 1.f};
+                std::memcpy(comp.data() + 0x180 + i * 0x20 + 16, p4, 16);
+            }
+            tiger::RigView v;
+            CHECK(tiger::detect(comp.data(), comp.size(), v) == 1 && v.layout == 1 && v.count == 81);
+            CHECK(near(v.pos[0], 50.0) && near(v.pos[2], 0.5));
+            const auto j = tiger::joints_14(v, comp.data() + 0x180, comp.size() - 0x180);
+            CHECK(j.has_value());
+            CHECK(near((*j)[3].x, 50.0 + 0.001, 1e-4) && near((*j)[3].y, 60.0 + 0.002, 1e-4) && near((*j)[3].z, 0.5 + 1.66, 1e-4));
+            CHECK(near((*j)[0].z, 0.5 + 0.97, 1e-4) && near((*j)[11].z, 0.5 + 0.03, 1e-4));
+            std::vector<std::uint8_t> zeros(0x200, 0);
+            CHECK(tiger::detect(zeros.data(), zeros.size(), v) == -1);
+            auto ld = std::make_unique<MapDriver>();
+            put_camera(*ld, base);
+            const Address b0 = put_instance(*ld, skeleton::actor_range_start, 0x1000, 81, {-100.f, -20.f, 0.f}, {0, 0, 0, 1});
+            (void)b0;
+            const auto &inst = ld->blocks[skeleton::actor_range_start];
+            CHECK(tiger::detect(inst.data() + 0x1000, 0x50, v) == 0 && v.layout == 0 && v.count == 81);
+            CHECK(near(v.pos[0], -100.0));
+        }
+
+        // --- an inline Tiger/D2-style skeleton component in the actor heap window is picked up by
+        // the chunk sweep as well (world pos float4 at +0xC0, count +0x140, bones inline +0x180).
+        {
+            auto sd = std::make_unique<MapDriver>();
+            put_camera(*sd, base);
+            std::vector<std::uint8_t> ob(0x100000, 0);
+            const std::size_t st2 = 0x2000;
+            const float rq[4] = {0, 0, 0, 1};
+            const float rp[4] = {-120.f, 10.f, 0.f, 1.f};
+            const std::uint32_t cc = 81;
+            std::memcpy(ob.data() + st2 + 0xB0, rq, 16);
+            std::memcpy(ob.data() + st2 + 0xC0, rp, 16);
+            std::memcpy(ob.data() + st2 + 0x140, &cc, 4);
+            for (int i = 0; i < 81; ++i) {
+                std::memcpy(ob.data() + st2 + 0x180 + i * 0x20, rq, 16);
+                const float p4[4] = {i * 0.001f, i * 0.002f, bone_z(i, 81), 1.f};
+                std::memcpy(ob.data() + st2 + 0x180 + i * 0x20 + 16, p4, 16);
+            }
+            sd->blocks[skeleton::actor_range_start] = ob;
+            Backend b2(std::move(sd));
+            skeleton::FeedState fs2;
+            Snapshot s2;
+            std::string stt;
+            skeleton::feed_step(s2, b2, fs2, base, stt, 8);
+            if (s2.entities.size() != 1) std::cerr << "inline sweep entities=" << s2.entities.size() << " " << stt << "\n";
+            CHECK(s2.entities.size() == 1 && s2.entities[0].bones.size() == 14 && s2.entities[0].rig_bones == 81);
+            CHECK(near(s2.entities[0].bones[0].z, 0.97, 1e-3) && near(s2.entities[0].feet.x, -120.0, 1e-3));
+        }
+
+        // --- player array + feed + skeleton component: the array entry carries a pointer (field
+        // +0x150) to a D2-style inline skeleton component. The probe finds the field, the
+        // component's bones are used for the Player entity (no rig scan needed), the array root
+        // anchors the box, and a nearby heap rig no longer duplicates the actor.
         {
             auto fd = std::make_unique<MapDriver>();
             auto *fm = fd.get();
@@ -519,6 +583,22 @@ int main() {
             std::memcpy(slotp(5) + player_array::off_enc, q, 16);
             const std::uint32_t krva = 0x20000;
             std::memcpy(slotp(5) + player_array::off_key_rva, &krva, 4);
+            // inline skeleton component for the slot-5 player: root = its position, 81-bone layout
+            const Address comp_addr = 0x1BADB000000ULL;
+            std::vector<std::uint8_t> comp(0x1000, 0);
+            const float rq[4] = {0, 0, 0, 1};
+            const std::uint32_t cnt = 81;
+            std::memcpy(comp.data() + 0xB0, rq, 16);
+            std::memcpy(comp.data() + 0xC0, ep, 12);
+            std::memcpy(comp.data() + 0x140, &cnt, 4);
+            for (int i = 0; i < 81; ++i) {
+                std::memcpy(comp.data() + 0x180 + i * 0x20, rq, 16);
+                const float p4[4] = {i * 0.001f, i * 0.002f, bone_z(i, 81), 1.f};
+                std::memcpy(comp.data() + 0x180 + i * 0x20 + 16, p4, 16);
+            }
+            fm->blocks[comp_addr] = comp;
+            const std::uint64_t cp = comp_addr;
+            std::memcpy(slotp(5) + 0x150, &cp, 8); // pointer field to the skeleton component
             fm->blocks[list] = arr;
             auto put_at = [&](Address addr, const void *src, std::size_t n) {
                 const Address page = addr & ~0xFFFULL;
@@ -534,12 +614,15 @@ int main() {
             fs.arr.keys[krva] = key;
             Snapshot fsnap;
             std::string fstatus;
-            skeleton::feed_step(fsnap, fbk, fs, base, fstatus, 8); // no rig yet -> synthetic array entity
+            skeleton::feed_step(fsnap, fbk, fs, base, fstatus, 8); // no rig yet: component probe finds the inline component
             if (fsnap.entities.size() != 1) std::cerr << "arr-only entities=" << fsnap.entities.size() << " " << fstatus << "\n";
-            CHECK(fsnap.entities.size() == 1);
+            CHECK(fs.probe.skel_ptr_off == 0x150 && fs.probe.skel_layout == 1 && fs.probe.confirm >= 1);
+            CHECK(fstatus.find("skelptr=0x150:1") != std::string::npos);
+            CHECK(fsnap.entities.size() == 1 && fs.comp_ok.size() == 2 && fs.comp_ok[1] == 1);
             CHECK(fsnap.entities[0].id == 0x504C0005ULL && fsnap.entities[0].kind == EntityKind::Player &&
-                  fsnap.entities[0].bones.size() == 14 && fsnap.entities[0].label == "player");
+                  fsnap.entities[0].bones.size() == 14 && fsnap.entities[0].label == "player" && fsnap.entities[0].rig_bones == 81);
             CHECK(near(fsnap.entities[0].feet.x, 12.0, 1e-3) && near(fsnap.entities[0].head.z, 1.66, 1e-3));
+            CHECK(near(fsnap.entities[0].bones[0].z, 0.97, 1e-3)); // pelvis joint from the component bones (not synthetic)
             CHECK(fstatus.find("arr=1") != std::string::npos);
             // a skeleton rig 0.5 m away (pose-buffer offset): merged -> array position wins for box + joints
             fs.skip[0] = 0; // the first tick missed chunk 0 (not mapped yet) and parked it: un-park for the test
