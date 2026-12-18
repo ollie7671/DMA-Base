@@ -191,3 +191,13 @@ no application build/test rerun was needed for this documentation-only change.
 - [x] Synthetic timed protocol, reports, interruption notes and tests.
 - [x] Dedicated Windows demo package without live acquisition.
 - [ ] Windows visual acceptance of prompt banner and report save flow.
+
+## 2026-12-17 skeleton ESP fix + Aim page + live aim + ABCurves history
+
+- [x] Fix parse_instance f32 world_pos -> double (was the bone ESP draw blocker); skeleton_scan test.
+- [x] skeleton_feed.hpp shared feed, captured refresh after scan, skeletons default ON, esp_window live feed + bones.
+- [x] Aim page with all aim options + live scene status; scrollable pages; tick_aim every frame.
+- [x] LabConfig.live_aim + live_scene.hpp (snapshot 14-joint skeleton -> controller), output via MakcuMouse/DryRun; live_scene test.
+- [x] ABCurves 256-report history from real controller reports; model copied next to exe.
+- [x] MAKCU COM port field + detected ports hint + status/test-move error text.
+- [ ] User live verification: skeleton on fuser display, MAKCU connect/test move, live aim on bones, ABCurves engagement.

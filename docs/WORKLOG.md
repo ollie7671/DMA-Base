@@ -372,3 +372,32 @@ No writes to the target, no input, no validated entity offsets yet.
     candidates listed in notes); no bone link yet.
 - Updated MARATHON-249798-NOTES.md and HANDOFF.md; profile stays ready:false.
   No target writes, no input, no adapter/EXE changes.
+
+## 2026-12-17 - skeleton ESP fix, Aim page + live aim, real ABCurves history, MAKCU COM port
+
+- Found the skeleton draw blocker: skeleton_scan.hpp parse_instance() memcpy'd
+  12 f32 bytes into the double Vec3 world_pos (garbage x ~ -4.6e10 in the live
+  goji-debug.txt); now converted per component. Added tests/skeleton_scan_test.cpp
+  (parse, quat rotation 81->14, feed scan with a fake Backend) and
+  tests/live_scene_test.cpp (snapshot view-projection -> controller scene).
+- Moved the camera-point read + skeleton scan into
+  include/baseline/games/skeleton_feed.hpp; acquisition refreshes
+  snapshot.captured after the scan; skeletons default ON; esp_window draws the
+  14-joint bones and runs the same live feed.
+- New Aim page (page 2) with all aim controller / calibration / ABCurves / MAKCU
+  options and live status; pages scroll with the wheel (clip + scrollbar);
+  tick_aim runs once per frame from main.cpp.
+- LabConfig.live_aim + aim/live_scene.hpp: the pure controller now runs on the
+  snapshot's 14-joint skeleton entity at 1 ms logical ticks and dispatches to
+  MakcuMouse when connected (DryRunMouse otherwise).
+- ABCurves: 256-report history now comes from the controller's real 1 ms report
+  ring (Simulation::recent/drain_reports, Runtime abc_observe); prepare() only
+  on a full fresh window while idle; model lookup includes models\ next to the
+  exe (CMake post-build copy).
+- MAKCU: COM port field + detected-port hint on Connection (Runtime::makcu_port),
+  MakcuMouse::port(), status/error text from connect and test move. Auto-detect
+  found COM6 on this host during --capture.
+- Build: MSVC Release all targets OK; CTest 18/18 (skeleton_scan, live_scene
+  added; chained_adapter template RVA assertion updated to 0x36AE5358).
+  GojiWare.exe + models\renderer_global_h80.bin copied to GojiWare-LATEST.
+  Live DMA/Marathon/MAKCU hardware verification still pending.

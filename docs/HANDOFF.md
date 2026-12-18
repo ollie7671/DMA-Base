@@ -1,4 +1,86 @@
-## Latest checkpoint — 2026-12-17 bone/skeleton hunt (249798, read-only live)
+## Latest checkpoint — 2026-12-17 skeleton ESP fix, live aim, ABCurves history, Aim page
+
+- Root cause of "skeleton entity present but nothing on the fuser display":
+  `include/baseline/games/skeleton_scan.hpp` `parse_instance()` memcpy'd the
+  three f32 world-position words (12 bytes at +0x40) straight into the double
+  `Vec3`, so `world_pos.x` was garbage (~-4.6e10) and every joint projected
+  off-screen. Now converted f32 -> double. New `tests/skeleton_scan_test.cpp`
+  checks parse, world-quat rotation (81->14) and the feed scan through a fake
+  `Backend`; registered as CTest `skeleton_scan`.
+- Skeleton feed moved to `include/baseline/games/skeleton_feed.hpp`
+  (`read_camera_point`, `publish_entity`, `scan_publish`, `feed`, `live_regions`,
+  `camera_root_rva 0x36AE5358`; same `skelfeed cam=.. g=.. found=.. ents=..
+  calls/ok/fail/hits` status text). `scan_publish` tries the chunk that held the
+  instance last tick first (instances relocate inside the same pools). The
+  acquisition loop sets `snapshot.captured = now` right after the scan so the ESP
+  is not treated as stale by the default 500 ms window. `reset_profile` now
+  defaults `settings.skeletons = true` (Snapshot tab "Read skeleton") and
+  `draw_entities` already drew bones via `bone_parents`. `esp_window`
+  (`apps/esp_gdi`) also runs the live skeleton feed and draws the 14-joint bones.
+- New **Aim page** (page 2, rail icon between Virtual aim lab and Connection)
+  exposing every controller option: enable aimbot, aim at live skeleton,
+  activation, local key, target bone, cones, max distance, lock / visible /
+  skip friendly / invert, half-lives, strength, speed X/Y, accel limit,
+  counts/tick, stale ms, DPI, hip/ADS cm/360, vertical ratio, hip FOV, ABCurves
+  sliders and a live status card (scene state, snapshot entities + derived FOV,
+  live tick report, target, angular error) plus MAKCU status/test move. Pages
+  now scroll with the mouse wheel (content clipped below the title, thin
+  scrollbar, `page_scroll_max()` in pages.cpp). `tick_aim` runs once per frame
+  in `main.cpp` for every page; the Virtual aim lab keeps the reticle preview.
+- **Live aim** (`include/baseline/aim/live_scene.hpp`): `LabConfig.live_aim`
+  (JSON `"live_aim"`, default false), Aim page "Aim at live skeleton" (also in
+  the lab popup). `Runtime::tick_live_aim` steps the same pure
+  `aim::Controller` on the snapshot's 14-joint skeleton entity at 1 ms logical
+  ticks (max 50/frame) and dispatches the per-tick counts to MAKCU when
+  connected (else `DryRunMouse`). `scene_from_snapshot` recovers camera-space
+  coordinates from `snapshot.view_projection` (row0/row1 norms give p00/p11,
+  hfov = 2 atan(1/p00), forward = row3.p) and maps Head/Chest/Pelvis/Neck/
+  RightShoulder/LeftShoulder to joints 3/1/0/2/7/4. `tests/live_scene_test.cpp`
+  checks project()/measure() agreement, bone mapping and tracking; CTest
+  `live_scene`. Not yet verified against a live game process or MAKCU hardware.
+- **ABCurves history**: the zero-filled 256-report history is gone. The active
+  controller's raw per-tick reports (including zero ticks) fill a 256-entry
+  ring (`aim::Simulation::recent/report_total/drain_reports`,
+  `Runtime::abc_observe/abc_history`); `prepare()` is called only on a full
+  window of 256 fresh real reports while no stream is active, raw counts pass
+  through until then. Model lookup now checks `models\renderer_global_h80.bin`
+  next to the executable (CMake copies it post-build; GojiWare-LATEST/models
+  included), cwd `vendor/abcurves/...` and LocalAppData. `abc_dry` is connected
+  lazily so `step_and_send` also works without MAKCU.
+- **MAKCU**: Connection > Source details card has a COM port field
+  (`Runtime::makcu_port`, empty = SDK auto-detect, placeholder lists ports from
+  `makcu_find_devices`), a status line ("connected COMx" or the SDK error) and
+  the plug/test-move tools. Test move reports "move sent (+10,+10) on COMx" or
+  the move error. `MakcuMouse::port()` added. The first aim dispatch tries the
+  auto-connect once (or the typed COM port) and then follows
+  `abc_makcu.connected()`.
+- Validation: full MSVC Release build OK (GojiWare.exe, esp_window, all test
+  targets); CTest 18/18 (new skeleton_scan, live_scene; chained_adapter template
+  RVA assertion updated to 0x36AE5358 for 249798). `--capture` PNGs checked for
+  pages 1, 2, 3 and 8. Live DMA/Marathon/MAKCU hardware confirmation pending.
+
+### User test steps (social space, live)
+1. Use `GojiWare-LATEST` (now also contains `models\renderer_global_h80.bin`):
+   `GojiWare.exe --live profiles\marathon-camera-test.json "<MemProcFS folder>"`.
+2. Visuals > Snapshot tab: "Read skeleton" must be ON (fresh profiles default
+   ON; a previously saved default settings preset can override it). With the
+   menu hidden (Insert) or fullscreen (F11) the local 81->14 skeleton should be
+   drawn on the fuser display around the crosshair. `%TEMP%\goji-debug.txt`
+   bones should now sit near the camera ground point instead of -4.6e10.
+3. Connection: MAKCU row shows status and `found: COMx` in the COM port field.
+   Press the plug icon (uses the typed COM port or auto-detect); status must
+   read "connected COMx". Press the crosshair (test move): the mouse should
+   jump +10,+10; status shows "move sent (+10,+10) on COMx" or the move error.
+4. Aim page: Enable aimbot ON, Aim at live skeleton ON, Activation Hold, Local
+   key Space. Keep GojiWare focused and hold Space: "Live state" should read
+   "tracking (virtual)", live tick report non-zero, and MAKCU output should
+   move the mouse toward the selected bone. Only the instance at the camera
+   ground point is published today (local player rig, first-person).
+5. ABCurves: Aim page "ABCurves shaping" ON; "real reports seen: n / 256 window"
+   fills from 1 ms ticks; shaped output engages after 256 fresh reports arrived
+   while not aiming. Report the status text / goji-debug.txt if anything fails.
+
+## Checkpoint — 2026-12-17 bone/skeleton hunt (249798, read-only live)
 
 See `MARATHON-249798-NOTES.md` "Bone/skeleton hunt — 2026-12-17". Live camera
 chain re-verified at the same PID/base (position `(-154.913, -68.933, 13.725)`,
