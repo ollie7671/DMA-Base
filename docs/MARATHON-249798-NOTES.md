@@ -1303,6 +1303,28 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   575 records at 0x1BC03EEEC6C / 0x1BC0678314C (translation+quat+scale-like
   48B records but values in the hundreds/thousands - not obviously bones).
 
+### snap9 offline scans (transform runs, near-local blocks, player key)
+- 3x4 runs in snap9: 1240 (same detector as snap8). Length histogram: 14x254,
+  15x155, 38x100, 81x83, 46x68, 20x59, 84x44, 105x18... The 18 length-105 runs
+  are the known static model-space palettes (z -1.66..1.0). NEW: 0x1BAD.. region
+  holds more model-space pose arrays with the same "feet at -1.66" signature and
+  counts 99..108 (0x1BAD3906A00 len 108, 0x1BAD51B8E50 107, 0x1BAD39132E0 103,
+  0x1BAD493C9D0 103, 0x1BAD39056C0 99; bbox ~[-1.45,-0.25,-1.66]..[0.55,0.7,1.5]).
+  Also big runs 0x1BAD83B9100 len 1866, 0x1BAD6485D30 1354, 0x1BD39CC72E0 1293.
+- 4x4 affine runs (last row 0,0,0,1, orthonormal 3x3): only 23 >=8: 6 x len 51
+  + 6 x len 30 in 0x1BD43.. pool, a few len 8 in 0x1BAD..; no 105.
+- 189 near-local triples are NOT inside affine matrices: they are pairs of
+  points (A,B with fixed delta ~(0.5,0.5,0.25)) + scalar = hull/box-like
+  records (x8 log "hulls"), e.g. 0x1BC034E8080 (-161.75,-64.23,16.23) ->
+  (-161.00,-63.47,16.60), 62.27.
+- 575-unit-quat run (0x1BC03EEEC6C) is [1.0, a,b,c][1.0,0,0,0][0,d,e,f]
+  blocks with big values - not bones.
+- Local player key from slot28 +0x18..0x1F = qword 0x20368A4C67975D46
+  (low dword 0x67975D46 matches x8 log "player 0x67975D46"); 0x67975D46
+  occurs 111 times in snap9 (hash/lookup entries, e.g. 0x1BAC8E06270 with
+  ASCII date-like string after, 0x1BAF3A13AB0 with pointers to hash tables).
+- No posed bone array / worldFromModel found yet.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
