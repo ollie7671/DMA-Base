@@ -175,6 +175,8 @@ public:
                         }
                         snapshot.telemetry = backend.telemetry();
                         if (demo) snapshot.status = "DEMO | " + snapshot.status;
+                        if (!demo) snapshot.status += " tick_ms=" + std::to_string(static_cast<int>(
+                            std::chrono::duration<double, std::milli>(Clock::now() - tick).count()));
                         mailbox.publish(std::move(snapshot));
                         std::this_thread::sleep_until(tick + std::chrono::milliseconds(16));
                     }
