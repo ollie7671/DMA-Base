@@ -125,7 +125,13 @@ public:
                             // then scan writable memory for the skeleton instance at (cam XY, z-1.5) and publish the
                             // composed 81->14 joints into snapshot.entities.
                             static std::vector<std::pair<std::uint64_t, std::uint32_t>> skel_regions;
-                            if (skel_regions.empty()) skel_regions.emplace_back(0x1BAC0000000ULL, 0x50000000u), skel_regions.emplace_back(0x1BD00000000ULL, 0x80000000u);
+                            if (skel_regions.empty()) {
+                                // live pte heap ranges that hold the skeleton instances (0x1BAD.. heap) + state/render pools
+                                skel_regions.emplace_back(0x1BAD1CA0000ULL, 0xB3A0000u);
+                                skel_regions.emplace_back(0x1BBDFB75000ULL, 0x32EA000u);
+                                skel_regions.emplace_back(0x1BB61F00000ULL, 0x6349C000u);
+                                skel_regions.emplace_back(0x1BD3AF40000ULL, 0x12000000u);
+                            }
                             double cam_x = 0, cam_y = 0, cam_z = 0;
                             bool camera_live = false;
                             std::vector<baseline::Read> cr;
