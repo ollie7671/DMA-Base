@@ -130,7 +130,11 @@ public:
                             // sweep the actor heap window a slice per tick and publish every humanoid skeleton
                             // (81..103-bone rigs -> 14 joints) found in the last completed sweep into snapshot.entities.
                             static baseline::skeleton::FeedState skel_state;
+                            const std::string adapter_status = snapshot.status;
+                            const bool adapter_ready = snapshot.world_ready;
                             baseline::skeleton::feed_step(snapshot, backend, skel_state, base, snapshot.status);
+                            // Keep the adapter error visible: without world_ready nothing is drawn, whatever the feed found.
+                            if (!adapter_ready) snapshot.status += " | adapter: " + adapter_status;
                             // The scan can take longer than the stale window; the frame is fresh as of publish.
                             snapshot.captured = Clock::now();
                             {
@@ -139,7 +143,7 @@ public:
                                     const char *tmp = std::getenv("TEMP");
                                     std::string path = std::string(tmp ? tmp : ".") + "\\goji-debug.txt";
                                     if (FILE *f = nullptr; fopen_s(&f, path.c_str(), "w") == 0 && f) {
-                                        std::fprintf(f, "status: %s\nentities: %zu\n", snapshot.status.c_str(), snapshot.entities.size());
+                                        std::fprintf(f, "status: %s\nworld_ready: %d entities: %zu\n", snapshot.status.c_str(), int(snapshot.world_ready), snapshot.entities.size());
                                         for (const auto &e : snapshot.entities) {
                                             std::fprintf(f, "entity id=%llx label=%s health=%.1f bones=%zu feet=(%.2f,%.2f,%.2f) head=(%.2f,%.2f,%.2f)\n",
                                                 (unsigned long long)e.id, e.label.c_str(), e.health, e.bones.size(), e.feet.x, e.feet.y, e.feet.z, e.head.x, e.head.y, e.head.z);
