@@ -76,38 +76,42 @@ void UI::visual() {
         toggle("Corner box", p.settings.corner_boxes, x, 616, w);
         if (!(before == snapshot_look(p))) apply_snapshot_look(p);
     } else if (world) {
-        card(102, 151, 485, 246, "Loot", Icon::Layers);
-        toggle("Loot", vis.loot, 526, 178, 40, false);
-        combo("Minimum rarity", vis.min_rarity,
-              {"Common", "Uncommon", "Rare", "Epic", "Legendary"}, x, 233, w);
-        combo("Loot type", vis.loot_type, {"All", "Weapon", "Armor", "Medical", "Material"}, x, 281, w);
-        toggle("Server list", vis.servers, x, 329, w);
-        toggle("Distance", vis.loot_distance, x, 370, w);
-        card(102, 415, 485, 225, "Radar", Icon::Map);
-        toggle("Radar", vis.radar, 526, 442, 40, false);
+        // Visuals > World: a real radar of the live snapshot entities (the snapshot has no loot or
+        // server data, so those mock controls are gone).
+        card(102, 151, 485, 246, "Radar", Icon::Map);
+        toggle("Radar", vis.radar, 526, 178, 40, false);
+        tip("Top-down view of the live snapshot entities around the camera eye");
+        text(x, 200, "Live snapshot entities relative to the camera (forward = up)", muted, 13);
         float range = static_cast<float>(vis.radar_range);
-        slider("Radar range", range, 5, 100, 5, "%.0f m", x, 501, w);
+        slider("Radar range", range, 5, 100, 5, "%.0f m", x, 246, w);
         if (range != static_cast<float>(vis.radar_range)) vis.radar_range = range;
-        text(x, 554, "Map markers", white, 16, bold);
-        dot(x + 6, 591, 5, accent);
-        text(x + 22, 591, "Supply cache", muted, 15);
-        dot(x + 217, 591, 5, white);
-        text(x + 233, 591, "Location", muted, 15);
+        toggle("Labels & distance", vis.radar_labels, x, 296, w);
+        toggle("Camera FOV wedge", vis.radar_fov, x, 342, w);
+        card(102, 415, 485, 225, "Snapshot categories", Icon::Layers);
+        auto snap = host.runtime ? host.runtime->snapshot : nullptr;
+        std::size_t players = 0, ai = 0;
+        if (snap && snap->world_ready)
+            for (const auto &e : snap->entities) (e.kind == baseline::EntityKind::AI ? ai : players)++;
+        dot(x + 6, 493, 5, accent);
+        text(x + 22, 493, "Players (81-bone humanoid)", muted, 15);
+        right(x + w, 493, std::to_string(players).c_str(), white, 15, bold);
+        dot(x + 6, 535, 5, rose);
+        text(x + 22, 535, "AI (85 / 88 / 96 / 103-bone rigs)", muted, 15);
+        right(x + w, 535, std::to_string(ai).c_str(), white, 15, bold);
+        text(x, 590, snap && snap->world_ready ? "Radar follows the snapshot camera eye and view-projection." : "Waiting for a world-ready snapshot.", muted, 13);
     } else {
         // Visuals > Players / AI: real per-category ESP style for the live snapshot entities.
         auto &a = state.tab == 0 ? vis.players : vis.ai;
         const bool on = state.tab == 0;
-        card(102, 151, 485, 246, on ? "Player box" : "AI box", Icon::Box);
+        card(102, 151, 485, 246, on ? "Player box (live ESP)" : "AI box (live ESP)", Icon::Box);
         toggle("Draw category", a.enabled, 526, 178, 40, false);
         tip(on ? "Draw / hide live Player entities" : "Draw / hide live AI entities");
-        text(123, 200, on ? "Applies to live snapshot entities classified as Player" : "Applies to live snapshot entities classified as AI",
-             muted, 13);
         int style = a.corner ? 0 : 1;
-        combo("Box style", style, {"Corners", "Full"}, x, 253, w);
+        combo("Box style", style, {"Corners", "Full"}, x, 240, w);
         if ((style == 0) != a.corner) a.corner = style == 0;
-        slider("Thickness", a.box_thickness, 1, 5, .1f, "%.1f px", x, 299, w);
-        toggle("Fill box", a.fill, x, 345, w);
-        color_swatch("Box color", a.color, a.custom_color, x, 390, w);
+        slider("Thickness", a.box_thickness, 1, 5, .1f, "%.1f px", x, 284, w);
+        toggle("Fill box", a.fill, x, 328, w);
+        color_swatch("Box color", a.color, a.custom_color, x, 368, w);
         card(102, 415, 485, 225, "Labels & indicators", Icon::Tag);
         if (tool("extras", Icon::Sliders, 550, 442, "More label settings"))
             ImGui::OpenPopup("More");
@@ -137,7 +141,7 @@ void UI::preview(bool big) {
     const bool world = state.tab == 2, snapshotTab = state.tab == 3;
     const float x = big ? 12 : 605, y = big ? 12 : 151, w = big ? 1036 : 429, h = big ? 642 : 489;
     const float mid = x + w / 2, top = y + 54, bottom = y + h - 1, available = bottom - top;
-    card(x, y, w, h, world ? "World preview" : snapshotTab ? "Live snapshot" : state.tab == 0 ? "Players (live snapshot)" : "AI (live snapshot)", Icon::Scan);
+    card(x, y, w, h, world ? "Radar (live snapshot)" : snapshotTab ? "Live snapshot" : state.tab == 0 ? "Players (live snapshot)" : "AI (live snapshot)", Icon::Scan);
     if (!snapshotTab) {
         auto &vis0 = state.cfg().visuals;
         if (world) {
@@ -174,37 +178,74 @@ void UI::preview(bool big) {
     }
     auto &vis = p.visuals;
     {
-        const float rad = available * .35f, cy = top + available * .45f;
-        for (int i = -15; i <= 15; ++i) {
-            stroke(mid + i * 25, top, mid + i * 25, bottom, rgb(16, 25, 34));
-            stroke(x, cy + i * 25, x + w, cy + i * 25, rgb(16, 25, 34));
+        // Live radar: snapshot entities in the camera's right/forward frame around the camera eye.
+        const float rad = available * .37f, cy = top + available * .47f;
+        for (int i = -8; i <= 8; ++i) {
+            stroke(mid + i * 26, top, mid + i * 26, bottom, rgb(16, 25, 34));
+            stroke(x, cy + i * 26, x + w, cy + i * 26, rgb(16, 25, 34));
         }
-        const float range = static_cast<float>(vis.radar_range);
-        const int rarity = std::clamp(vis.min_rarity, 0, 4), kind = std::clamp(vis.loot_type, 0, 4);
-        if (vis.loot && vis.radar) {
-            for (int j = 1; j <= 4; ++j)
-                d->AddCircle(pt(mid, cy), s * rad * j / 4, alpha(accent, j == 4 ? 175 : 55), 96);
-            stroke(mid - rad, cy, mid + rad, cy, alpha(accent, 88));
-            stroke(mid, cy - rad, mid, cy + rad, alpha(accent, 88));
-            dot(mid, cy, 5, white);
-            center(mid, cy - rad - 14, "N", muted, 13, bold);
-            if (vis.loot && range >= 12) {
-                const char *kinds[] = {"Cache", "Weapon", "Armor", "Medical", "Material"};
-                const char *quality[] = {"Common", "Uncommon", "Rare", "Epic", "Legendary"};
-                float f = std::min(1.f, 40.f / range);
-                float dx = mid + rad * .32f * f, dy = cy - rad * .48f * f;
-                dot(dx, dy, 11, alpha(accent, 46));
-                dot(dx, dy, 5, accent);
-                std::string t = std::string(quality[rarity]) + " " + kinds[kind] + (vis.loot_distance ? "  /  12 m" : "");
-                center(dx, dy - 22, t.c_str(), white, 14, bold);
-            }
-            char rng[24];
-            std::snprintf(rng, sizeof(rng), "%.0f m", range);
-            center(mid, cy + rad + 18, rng, muted, 14);
-        } else
+        auto snap = host.runtime ? host.runtime->snapshot : nullptr;
+        if (!vis.radar) {
             center(mid, cy, "Radar off", muted, 16);
-        if (vis.loot && vis.servers)
-            center(mid, bottom - 23, "Sample server    /    24 of 48    /    36 ms", white, 14);
+            d->PopClipRect();
+            return;
+        }
+        baseline::Vec3 eye{};
+        const auto &m = snap ? snap->view_projection.m : std::array<float, 16>{};
+        const double p00 = std::sqrt(double(m[0]) * m[0] + double(m[1]) * m[1] + double(m[2]) * m[2]);
+        if (!snap || !snap->world_ready || !(p00 > 0.05) || !baseline::skeleton::camera_eye_from_vp(snap->view_projection, eye)) {
+            center(mid, cy, snap && snap->world_ready ? "Camera view-projection not ready" : (snap ? "Waiting for snapshot data" : "No snapshot"), muted, 16);
+            d->PopClipRect();
+            return;
+        }
+        // Camera axes from M = transpose(view * projection): row0/p00 = right, row3 normalized = forward.
+        const double rx0 = m[0] / p00, ry0 = m[1] / p00, rz0 = m[2] / p00;
+        double fx = m[12], fy = m[13], fz = m[14];
+        const double fl = std::sqrt(fx * fx + fy * fy + fz * fz);
+        if (fl > 1e-6) { fx /= fl; fy /= fl; fz /= fl; } else { fx = fz = 0; fy = 1; }
+        const float range = static_cast<float>(std::clamp(vis.radar_range, 5.0, 100.0));
+        auto to_radar = [&](const baseline::Vec3 &wpos, ImVec2 &out, double &dist) {
+            const double dx = wpos.x - eye.x, dy = wpos.y - eye.y, dz = wpos.z - eye.z;
+            const double r = dx * rx0 + dy * ry0 + dz * rz0;   // right (+ = right on the radar)
+            const double f = dx * fx + dy * fy + dz * fz;      // forward (+ = up on the radar)
+            dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            out = ImVec2(mid + rad * static_cast<float>(r / range), cy - rad * static_cast<float>(f / range));
+            return std::abs(r) <= range && std::abs(f) <= range;
+        };
+        for (int j = 1; j <= 4; ++j)
+            d->AddCircle(pt(mid, cy), s * rad * j / 4, alpha(accent, j == 4 ? 175 : 55), 96);
+        stroke(mid - rad, cy, mid + rad, cy, alpha(accent, 88));
+        stroke(mid, cy - rad, mid, cy + rad, alpha(accent, 88));
+        if (vis.radar_fov) {
+            const double half = std::atan(1.0 / p00); // horizontal half FOV
+            for (double sgn : {-1.0, 1.0}) {
+                const float ex = mid + rad * static_cast<float>(sgn * std::sin(half));
+                const float ey = cy - rad * static_cast<float>(std::cos(half));
+                stroke(mid, cy, ex, ey, alpha(accent, 120), 1.5f);
+            }
+        }
+        dot(mid, cy, 5, white);
+        center(mid, cy - rad - 14, "FWD", muted, 12, bold);
+        char rng[24];
+        std::snprintf(rng, sizeof(rng), "%.0f m", range);
+        center(mid, cy + rad + 18, rng, muted, 14);
+        int drawn = 0;
+        for (const auto &e : snap->entities) {
+            ImVec2 p2;
+            double dist = 0;
+            if (!to_radar(e.feet, p2, dist)) continue;
+            const Color c = e.kind == baseline::EntityKind::AI ? rose : accent;
+            dot(p2.x, p2.y, 10, alpha(c, 50));
+            dot(p2.x, p2.y, 4.5f, c);
+            if (vis.radar_labels) {
+                char lbl[40];
+                std::snprintf(lbl, sizeof(lbl), "%s %.0fm", e.kind == baseline::EntityKind::AI ? "AI" : "P", dist);
+                text(p2.x + 10, p2.y - 12, lbl, white, 12, bold);
+            }
+            ++drawn;
+        }
+        if (!drawn)
+            center(mid, cy, "No entity in radar range", muted, 15);
         d->PopClipRect();
         return;
     }

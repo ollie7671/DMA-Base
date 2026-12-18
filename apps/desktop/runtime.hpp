@@ -304,16 +304,22 @@ struct Runtime {
         makcu_connect(makcu_port);
     }
     unsigned long long makcu_moves = 0, makcu_move_fail = 0;
-    void makcu_test_move() {
+    void makcu_nudge(int dx, int dy) {
         if (!abc_makcu.connected()) {
             makcu_status = "not connected";
             return;
         }
-        if (abc_makcu.move(10, 10))
-            makcu_status = "move sent (+10,+10) on " + abc_makcu.port();
-        else
+        if (abc_makcu.move(dx, dy)) {
+            ++makcu_moves;
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "moved %+d,%+d on ", dx, dy);
+            makcu_status = buf + abc_makcu.port();
+        } else {
+            ++makcu_move_fail;
             makcu_status = "move failed: " + abc_makcu.error();
+        }
     }
+    void makcu_test_move() { makcu_nudge(10, 10); }
 #endif
     bool abc_ready = false;
     unsigned long long abc_seed = 0;
@@ -324,6 +330,10 @@ struct Runtime {
     std::size_t abc_hist_pos = 0;
     std::uint64_t abc_hist_total = 0, abc_hist_prepared = 0, abc_sent = 0;
     bool aim_latched = false, ads = false;
+    // Real per-frame aim output telemetry for the Misc monitor: |dx|+|dy| of the last 60 frames.
+    std::array<int, 60> out_hist{};
+    std::size_t out_hist_pos = 0;
+    int out_frame_dx = 0, out_frame_dy = 0;
     float relay_x = 0, relay_y = 0;
 
     // Custom key capture: the next real key press (polled from GetAsyncKeyState by the UI loop)
@@ -635,6 +645,15 @@ struct Runtime {
                         const double k = cfg.abc_strength * (1.0 - 0.5 * cfg.abc_smoothing);
                         sx = (dx * std::cos(ang) - dy * std::sin(ang)) * k;
                         sy = (dx * std::sin(ang) + dy * std::cos(ang)) * k;
+                        if (cfg.abc_jitter > 0) {
+                            // Micro variation: deterministic pseudo-noise per 1 ms report, +-2.5 counts at jitter = 1.
+                            static std::uint32_t js = 0x9E3779B9u;
+                            js = js * 1664525u + 1013904223u;
+                            const double nx = double(int(js >> 16) - 32768) / 32768.0;
+                            const double ny = double(int(js & 0xFFFF) - 32768) / 32768.0;
+                            sx += nx * cfg.abc_jitter * 2.5;
+                            sy += ny * cfg.abc_jitter * 2.5;
+                        }
                         const auto rep = abc_motion->step_and_send(out, baseline::MotionIntent{sx, sy});
                         abc_last_dx = rep.dx;
                         abc_last_dy = rep.dy;
@@ -746,6 +765,12 @@ struct Runtime {
         }
         const auto &intents = cfg.live_aim ? live : synthetic;
         for (const auto &[dx, dy] : intents) abc_observe(dx, dy);
+        out_frame_dx = out_frame_dy = 0;
+        for (const auto &[dx, dy] : intents) {
+            out_frame_dx += dx;
+            out_frame_dy += dy;
+        }
+        out_hist[out_hist_pos++ % out_hist.size()] = std::abs(out_frame_dx) + std::abs(out_frame_dy);
         if (cfg.abc_enabled) {
             // ABCurves shapes each 1 ms controller report individually.
             for (const auto &[dx, dy] : intents) aim_dispatch(cfg, dx, dy);

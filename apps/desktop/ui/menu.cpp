@@ -161,11 +161,12 @@ void UI::searchBox() {
         const char *title;
     };
     static const Entry entries[] = {
-        {0, 0, "Visuals / Players"}, {0, 0, "Bounding box"}, {0, 0, "Box style and thickness"},
-        {0, 0, "Box color and fill"}, {0, 0, "Name, distance and health bar"}, {0, 0, "Shield and skeleton"},
-        {0, 0, "Shell icon, shell name and backpack"}, {0, 0, "Feature presets"},
-        {0, 1, "AI"}, {0, 2, "World / Loot and rarity"}, {0, 2, "Loot type and distance"},
-        {0, 2, "Radar and server list"}, {0, 2, "Radar range"}, {0, 3, "Snapshot"},
+        {0, 0, "Visuals / Players"}, {0, 0, "Player box style and thickness"},
+        {0, 0, "Player box color and fill"}, {0, 0, "Player name, distance and health bar"},
+        {0, 0, "Player skeleton and label size"}, {0, 0, "Draw category filter"},
+        {0, 1, "AI / AI category filter"}, {0, 1, "AI box style, color, skeleton"},
+        {0, 2, "World / Radar"}, {0, 2, "Radar range"}, {0, 2, "Radar labels and distance"},
+        {0, 2, "Radar camera FOV wedge"}, {0, 3, "Snapshot"},
         {0, 3, "Snapshot ESP controls"}, {0, 3, "Label color and font size"}, {0, 3, "Read skeleton"},
         {1, 0, "Virtual aim lab"}, {1, 0, "FOV circle and snaplines"}, {1, 0, "Activation and priority"},
         {1, 0, "Selection and local key"}, {1, 0, "Keep target lock"}, {1, 0, "Visible only"},
@@ -189,9 +190,9 @@ void UI::searchBox() {
         {5, 0, "Performance / Timings"}, {5, 0, "Frame time graph"}, {5, 0, "Acquisition timing"},
         {5, 0, "Acquisition totals"}, {5, 0, "Copy report"},
         {6, 0, "Diagnostics / Replay"}, {6, 0, "Guided capture"}, {6, 0, "Camera alignment"},
-        {6, 0, "Memory inspection"}, {6, 0, "Recording and replay"},
-        {7, 0, "Misc / Input passthrough"}, {7, 0, "Pointer style and size"}, {7, 0, "Show trail"},
-        {7, 0, "Reset virtual pointer"}, {7, 0, "About GojiWare"},
+        {6, 0, "Memory inspection"}, {6, 0, "Recording and replay"}, {6, 0, "Live snapshot diagnostics"},
+        {7, 0, "Misc / MAKCU mouse test"}, {7, 0, "MAKCU connect and test move"}, {7, 0, "MAKCU nudge X Y"},
+        {7, 0, "Aim output monitor"}, {7, 0, "About GojiWare"},
         {8, 0, "Fuser display"}, {8, 0, "Fuser MAKCU input"}, {8, 0, "Fuser resolution and frame cap"}};
     auto lower = [](std::string t) {
         for (char &c : t)

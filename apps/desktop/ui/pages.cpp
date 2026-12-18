@@ -565,46 +565,91 @@ void UI::fuser() {
 void UI::misc() {
     auto &p = state.cfg();
     auto &rt = *state.runtime;
-    card(102, 151, 485, 285, "Input passthrough", Icon::Mouse);
-    toggle("Virtual passthrough", p.visuals.virtual_passthrough, x, 238, w);
-    combo("Pointer style", p.pointer_style, {"Dot", "Crosshair", "Ring"}, x, 289, w);
-    slider("Pointer size", p.pointer_radius, 3, 16, 1, "%.0f px", x, 340, w);
-    toggle("Show trail", p.pointer_trail, x, 393, w);
-    card(102, 454, 485, 186, "About GojiWare", Icon::Info);
-    text(x, 540, "Godzilla edition", white, 19, bold);
-    text(x, 579, "GojiWare 0.5.14  /  read-only memory baseline", muted, 15);
-    text(x, 602, "Virtual relay only: no physical input is sent.", muted, 15);
-    card(605, 151, 429, 489, "Pointer preview", Icon::Scan);
-    if (tool("reset_pointer", Icon::Reset, 1001, 178, "Reset virtual pointer"))
-        rt.relay_x = rt.relay_y = 0;
-    baseline::visuals::InputReport input;
-    const bool focused = host.window_focused && !ImGui::GetIO().WantTextInput;
-    if (focused && p.visuals.virtual_passthrough) {
-        if (ImGui::IsKeyDown(ImGuiKey_RightArrow)) input.dx += 3;
-        if (ImGui::IsKeyDown(ImGuiKey_LeftArrow)) input.dx -= 3;
-        if (ImGui::IsKeyDown(ImGuiKey_DownArrow)) input.dy += 3;
-        if (ImGui::IsKeyDown(ImGuiKey_UpArrow)) input.dy -= 3;
+    constexpr float rx = rightX, rightW = 387;
+    // Every control here drives a real device or shows real runtime telemetry.
+    card(102, 151, 485, 300, "MAKCU mouse test", Icon::Mouse);
+#ifdef GOJI_HAVE_MAKCU
+    {
+        const bool conn = rt.abc_makcu.connected();
+        text(x, 228, "Device", label, 15);
+        right(x + w, 228, rt.makcu_status.c_str(), conn ? accent : muted, 13, bold);
+        if (button(conn ? "Disconnect" : "Connect MAKCU", x, 272, 210))
+            conn ? rt.makcu_disconnect() : rt.makcu_connect(rt.makcu_port);
+        if (button("Test move (+10,+10)", x + 220, 272, 223)) rt.makcu_test_move();
+        const float bw = 102, gap = 11.7f;
+        const char *labels[4] = {"X -20", "X +20", "Y -20", "Y +20"};
+        const int mdx[4] = {-20, 20, 0, 0}, mdy[4] = {0, 0, -20, 20};
+        for (int i = 0; i < 4; ++i) {
+            if (button(labels[i], x + i * (bw + gap), 324, bw)) rt.makcu_nudge(mdx[i], mdy[i]);
+            tip("Send a relative mouse move through the MAKCU device");
+        }
+        const std::string detected = rt.makcu_detected();
+        const std::string port = rt.makcu_port[0] ? std::string(rt.makcu_port) : (detected.empty() ? "auto (none found)" : "auto (" + detected + ")");
+        text(x, 378, "COM port", label, 15);
+        right(x + w, 378, port.c_str(), white, 13, bold);
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "%llu moves | %llu failed | last %+d,%+d", rt.makcu_moves, rt.makcu_move_fail,
+                      rt.abc_last_dx, rt.abc_last_dy);
+        text(x, 420, buf, conn ? accent : muted, 12, bold);
     }
-    auto output = baseline::visuals::virtual_relay(input, p.visuals.virtual_passthrough, focused);
-    rt.relay_x = std::clamp(rt.relay_x + static_cast<float>(output.dx), -150.f, 150.f);
-    rt.relay_y = std::clamp(rt.relay_y + static_cast<float>(output.dy), -100.f, 100.f);
-    fill(625, 225, 389, 394, rgb(10, 13, 19), 9);
-    for (int i = -7; i <= 7; ++i)
-        for (int j = -7; j <= 7; ++j)
-            dot(819 + i * 24, 421 + j * 24, 1.2f, edge);
-    const Color c = p.visuals.virtual_passthrough ? accent : muted;
-    const float px = 849 + rt.relay_x, py = 388 + rt.relay_y;
-    if (p.pointer_trail)
-        for (int i = 1; i < 17; ++i)
-            dot(px - i * 8, py + i * 5 + 22 * std::sin(.3f * i), p.pointer_radius * .62f,
-                alpha(c, 153 - i * 9));
-    if (p.pointer_style == 0)
-        dot(px, py, p.pointer_radius, c);
-    if (p.pointer_style == 1)
-        glyph(Icon::Aim, px, py, 4 * p.pointer_radius, c);
-    if (p.pointer_style == 2)
-        d->AddCircle(pt(px, py), p.pointer_radius * s, c, 36, 2 * s);
-    center(819, 560, "Arrow keys move the virtual pointer while focused", muted, 13);
-    center(819, 586, p.visuals.virtual_passthrough ? "Enabled" : "Disabled", c, 15, bold);
+#else
+    text(x, 228, "MAKCU wrapper not compiled in this build", muted, 15);
+    text(x, 378, "Output", label, 15);
+    right(x + w, 378, "Dry-run only", muted, 13, bold);
+#endif
+    card(102, 469, 485, 171, "About GojiWare", Icon::Info);
+    text(x, 530, "GojiWare 0.5.14  /  read-only memory baseline", muted, 14);
+    text(x, 562, "Live mouse output goes through the MAKCU device; the snapshot", muted, 13);
+    text(x, 584, "stays immutable and the render thread never reads memory.", muted, 13);
+
+    card(605, 151, 429, 489, "Aim output monitor", Icon::Pulse);
+    {
+        const auto &lab = p.aim;
+        const auto &c = lab.aim;
+        const bool live = lab.live_aim;
+        char buf[160];
+        text(rx, 232, "Source", label, 15);
+        right(rx + rightW, 232, live ? "live skeleton controller" : "synthetic fixture lab", live ? accent : muted, 13, bold);
+        text(rx, 270, "Controller", label, 15);
+        right(rx + rightW, 270, baseline::aim::status_name(live ? rt.live_output.status : rt.aim_sim.output.status),
+              live && rt.live_output.status == baseline::aim::Status::Tracking ? accent : white, 13, bold);
+        std::snprintf(buf, sizeof(buf), "%+d, %+d counts | %d ticks", rt.out_frame_dx, rt.out_frame_dy,
+                      live ? rt.live_frame_ticks : 0);
+        text(rx, 308, "This frame", label, 15);
+        right(rx + rightW, 308, buf, white, 13, bold);
+        std::snprintf(buf, sizeof(buf), "target %llu | %s | %.2f deg", static_cast<unsigned long long>(live ? rt.live_output.target : rt.aim_sim.output.target),
+                      baseline::aim::bone_name(live ? rt.live_output.bone : rt.aim_sim.output.bone),
+                      live ? rt.live_output.error.angle : rt.aim_sim.output.error.angle);
+        text(rx, 346, "Target", label, 15);
+        right(rx + rightW, 346, buf, white, 13, bold);
+#ifdef GOJI_HAVE_MAKCU
+        std::snprintf(buf, sizeof(buf), "%llu moves | %llu failed | %llu sent", rt.makcu_moves, rt.makcu_move_fail,
+                      static_cast<unsigned long long>(rt.abc_sent));
+        text(rx, 384, "Output", label, 15);
+        right(rx + rightW, 384, buf, rt.abc_makcu.connected() ? accent : muted, 12, bold);
+#else
+        std::snprintf(buf, sizeof(buf), "%llu shaped | %zu dry events", static_cast<unsigned long long>(rt.abc_sent), rt.abc_dry.events.size());
+        text(rx, 384, "Output", label, 15);
+        right(rx + rightW, 384, buf, muted, 12, bold);
+#endif
+        // Per-frame mouse counts (|dx|+|dy|) of the last 60 frames: bars scaled to a 64-count ceiling.
+        const float gx = 626, gy = 424, gw = 389, gh = 148, base = gy + gh;
+        fill(gx, gy, gw, gh, rgb(10, 13, 19), 9);
+        for (int k = 1; k <= 3; ++k) stroke(gx, base - gh * k / 3.f, gx + gw, base - gh * k / 3.f, alpha(muted, 26));
+        int peak = 0;
+        for (int v : rt.out_hist) peak = std::max(peak, v);
+        const float ceil = std::max(8.f, float(std::max(peak, 1)));
+        const float bw = gw / float(rt.out_hist.size());
+        for (std::size_t i = 0; i < rt.out_hist.size(); ++i) {
+            const int v = rt.out_hist[(rt.out_hist_pos + i) % rt.out_hist.size()];
+            const float h = std::clamp(float(v) / ceil, 0.f, 1.f) * (gh - 8);
+            if (h > 0.5f)
+                fill(gx + i * bw + 1, base - h, bw - 2, h, live ? accent : alpha(accent, 150));
+        }
+        char pk[48];
+        std::snprintf(pk, sizeof(pk), "peak %d counts", peak);
+        right(gx + gw - 8, gy + 14, pk, muted, 12, bold);
+        text(rx, 604, "Per-frame mouse counts |dx|+|dy| (last 60 frames)", muted, 13);
+    }
 }
 } // namespace goji

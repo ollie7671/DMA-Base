@@ -45,8 +45,10 @@ struct ActorStyle {
 struct Settings {
     ActorStyle players,ai;
     bool loot=true,radar=true,servers=true,loot_distance=true,virtual_passthrough=false;
-    int min_rarity=0,loot_type=0; // 0 = all types, 1..4 = LootType + 1
+    int min_rarity=0,loot_type=0; // legacy synthetic-fixture loot filters (kept for preset compatibility)
     double radar_range=30;
+    // Live snapshot radar (Visuals > World): labels/distance per entity and camera FOV wedge.
+    bool radar_labels=true,radar_fov=true;
 };
 inline bool accepts(const Loot& item,const Settings& s){return s.loot&&static_cast<int>(item.rarity)>=s.min_rarity&&(s.loot_type==0||static_cast<int>(item.type)+1==s.loot_type);}
 struct InputReport {int dx{},dy{};unsigned buttons{};};

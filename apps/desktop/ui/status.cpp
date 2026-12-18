@@ -151,33 +151,78 @@ void UI::connection() {
     row(*this, 122, 601, 445, "Device", rt.demo || rt.preview ? "Loopback demo" : "Offline", muted);
 #endif
 
-    card(605, 151, 429, 489, "Session preview", Icon::Scan);
+    // Live snapshot feed: every value is the current runtime state (no decorative artboard).
+    card(605, 151, 429, 489, "Live snapshot", Icon::Scan);
     tag(*this, 1014, 178, rt.mode_label().c_str());
-    const Icon symbols[] = {Icon::Layers, Icon::Camera, Icon::Monitor};
-    const char *steps[] = {"Source", "Snapshot", "Display"};
-    const std::string sourceText = rt.source_label();
-    const std::string seqText =
-        snap ? "Sequence " + std::to_string(snap->sequence) : std::string("Waiting for snapshot");
-    const char *captions[] = {offline ? "No source selected" : replay ? "Sample replay" : sourceText.c_str(),
-                              offline ? "No sample" : replay ? "Replay frame" : seqText.c_str(),
-                              offline ? "Waiting for a source" : shown ? "Entities visible" : "Entities hidden"};
-    const std::string entityText =
-        snap ? std::to_string(snap->entities.size()) + " entities" : std::string("0 entities");
-    const std::string modeText = rt.mode_label();
-    const char *details[] = {modeText.c_str(), replay ? "Replay 01" : entityText.c_str(), shown ? "On" : "Off"};
-    for (int i = 0; i < 3; ++i) {
-        const float cy = 266 + i * 113.f;
-        const bool on = !offline && (i != 2 || shown);
-        if (i < 2)
-            fill(667, cy + 24, 2, 65, on ? alpha(accent, 75) : line);
-        fill(645, cy - 23, 46, 46, on ? alpha(accent, 24) : well, 12);
-        glyph(symbols[i], 668, cy, 23, on ? accent : muted);
-        text(710, cy - 10, steps[i], white, 17, bold);
-        text(710, cy + 13, captions[i], muted, 15);
-        if (p.show_details)
-            right(1002, cy, details[i], on ? accent : muted, 14, bold);
+    float fy = 236;
+    auto feed_row = [&](const char *name, const std::string &value, Color c = white, float size = 15) {
+        text(625, fy, name, label, 14);
+        right(1014, fy, value.c_str(), c, size, bold);
+        fy += 40;
+    };
+    char fb[192];
+    const bool ready = snap && snap->world_ready;
+    feed_row("State", replay ? "Replay frame" : offline ? "Disconnected" : !running ? "Stopped" : ready ? "World ready" : "World not ready",
+             ready && !replay ? accent : muted);
+    if (snap) {
+        std::size_t ai_count = 0;
+        for (const auto &e : snap->entities)
+            if (e.kind == baseline::EntityKind::AI) ++ai_count;
+        std::snprintf(fb, sizeof fb, "%zu  (%zu players / %zu ai)", snap->entities.size(), snap->entities.size() - ai_count, ai_count);
+        feed_row("Entities", fb);
+        const double age = replay ? 0.0
+                                  : std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - snap->captured).count();
+        if (replay) std::snprintf(fb, sizeof fb, "seq %llu", (unsigned long long)snap->sequence);
+        else std::snprintf(fb, sizeof fb, "%.0f ms ago | seq %llu", age, (unsigned long long)snap->sequence);
+        feed_row("Snapshot age", fb, age > p.settings.stale_ms ? rose : white);
+    } else {
+        feed_row("Entities", "-", muted);
+        feed_row("Snapshot age", "-", muted);
     }
-    fill(625, 552, 389, 1, line);
+    // Skeleton feed counters (cam= ents= players= ai= tracked= torn= hot= next= ...): the part of the
+    // status before the per-tick counters.
+    {
+        std::string feed = "-";
+        if (snap) {
+            const std::string &st = snap->status;
+            const auto at = st.find("skelfeed");
+            if (at != std::string::npos) {
+                const auto end = st.find(" calls=", at);
+                const std::string raw = st.substr(at, end == std::string::npos ? end : end - at);
+                // Keep the counters that fit the card width: cam ents players ai tracked torn next hot.
+                std::string out;
+                std::size_t p0 = 0;
+                while (p0 < raw.size()) {
+                    auto p1 = raw.find(' ', p0);
+                    if (p1 == std::string::npos) p1 = raw.size();
+                    const std::string tok = raw.substr(p0, p1 - p0);
+                    static const char *keep[] = {"cam=", "ents=", "players=", "ai=", "tracked=", "torn=", "next=", "hot="};
+                    bool wanted = false;
+                    for (const char *k : keep) if (tok.rfind(k, 0) == 0) wanted = true;
+                    if (wanted) { if (!out.empty()) out += ' '; out += tok; }
+                    p0 = p1 + 1;
+                }
+                if (!out.empty()) feed = out;
+            } else if (!st.empty()) {
+                feed = st.substr(0, 36);
+            }
+        }
+        text(625, fy, "Skeleton feed", label, 14);
+        text(1014, fy, feed.c_str(), feed == "-" ? muted : white, 11, bold, 1);
+        fy += 40;
+    }
+    // Latest adapter error / status line (truncated to the card width).
+    {
+        std::string err = snap ? snap->status : std::string("-");
+        const auto bar = err.find(" | adapter: ");
+        if (bar != std::string::npos) err = "adapter: " + err.substr(bar + 11);
+        else { const auto cut = err.find(" tick_ms="); if (cut != std::string::npos) err.erase(cut); }
+        if (err.size() > 44) err = err.substr(0, 41) + "...";
+        feed_row("Status", err, snap && snap->world_ready ? muted : rose, 12);
+    }
+    fill(625, 496, 389, 1, line);
+    feed_row("Sources", rt.source_label(), white);
+    feed_row("Acquisition", running ? "Running" : "Stopped", running ? accent : muted);
     glyph(Icon::Info, 637, 594, 18, muted);
     text(656, 594, replay ? "Replay never connects to a device." : "Acquisition reads only completed snapshots.",
          muted, 15);
@@ -307,62 +352,84 @@ void UI::diagnostics() {
                                    : "Diagnostic panels only. No recording is active.",
          muted, 15);
 
-    card(605, 151, 429, 489, names[p.diag], icons[p.diag]);
+    // Right card: real state of the selected diagnostic view + live snapshot (no sample artwork).
+    const int diag = std::clamp(p.diag, 0, 3);
+    card(605, 151, 429, 489, names[diag], icons[diag]);
     tag(*this, 1014, 178, rt.mode_label().c_str());
-    static const char *steps[] = {"Start", "Pan left", "Center", "Pan right", "Finish"};
-    static const char *framing[] = {"Wide", "Left", "Centered", "Right", "Wide"};
-    static const char *times[] = {"00:00", "00:01", "00:02", "00:03", "00:04"};
-    static const float shift[] = {0, -40, 0, 40, 0};
-    static const float crop[] = {1, .75f, .75f, .75f, 1};
-    for (int i = 0; i < 5; ++i) {
-        ImGui::PushID(i);
-        const float bx = 626 + i * 79.f;
-        if (hit("step", bx, 573, 71, 42))
-            p.demo_frame = i;
-        const bool on = p.demo_frame == i;
-        fill(bx, 573, 71, 42, on ? alpha(accent, 28) : ImGui::IsItemHovered() ? line : well, 7);
-        center(bx + 35.5f, 594, p.diag == 3 ? times[i] : steps[i], on ? accent : label, 14, bold);
-        ImGui::PopID();
-    }
-    const int i = std::clamp(p.demo_frame, 0, 4);
-    const auto tex = state.pink ? host.pinkArt : host.art;
-    if (tex) {
-        const float iw = crop[i], ih = iw * (234.f / 389.f) * host.artAspect;
-        const float u = .5f - shift[i] * .002f;
-        const float v = i == 3 ? .40f : .26f;
-        d->AddImageRounded(tex, pt(625, 225), pt(1014, 459), {u - iw * .5f, v - ih * .5f},
-                           {u + iw * .5f, v + ih * .5f}, IM_COL32_WHITE, 8 * s);
-    }
-    if (p.diag == 1) {
-        for (int k = 1; k < 3; ++k) {
-            fill(625 + 389 * k / 3.f, 225, 1, 234, alpha(white, 115));
-            fill(625, 225 + 78.f * k, 389, 1, alpha(white, 115));
+    if (hit("diag_open", 625, 214, 389, 34)) {
+        switch (diag) {
+        case 0: rt.guided_panel.visible = true; break;
+        case 1: rt.camera_check.visible = true; break;
+        case 2: rt.diagnostics.visible = true; break;
+        case 3: rt.diagnostics.replay_visible = true; break;
         }
-        border(657, 245, 325, 194, accent, 4);
     }
-    char frame[20];
-    std::snprintf(frame, sizeof(frame), "%02d / 05", i + 1);
-    std::string firstLabel = "Capture step", firstValue = steps[i];
-    if (p.diag == 0) {
+    fill(625, 214, 389, 34, ImGui::IsItemHovered() ? edge : well, 7);
+    border(625, 214, 389, 34, line, 7);
+    center(819, 231, (std::string("Open ") + names[diag] + " panel").c_str(), white, 14, bold);
+    float dy = 288;
+    auto diag_row = [&](const char *name, const std::string &value, Color c = white) {
+        row(*this, 625, dy, 389, name, value, c);
+        dy += 34;
+    };
+    char db[160];
+    if (diag == 0) {
         const auto s = rt.acquisition.guided.status();
-        firstLabel = "Capture step";
-        firstValue = s.running
-                         ? "Step " + std::to_string(std::min(s.step + 1, s.step_count)) + " / " +
-                               std::to_string(s.step_count)
-                     : s.complete ? s.reason : "Idle";
-    } else if (p.diag == 1) {
-        firstLabel = "Framing";
-        firstValue = framing[i];
-    } else if (p.diag == 2) {
-        firstLabel = "Inspection";
-        firstValue = rt.diagnostics.visible ? "Window open" : "Read-only candidate";
+        diag_row("Status", s.running ? "Running" : s.complete ? s.reason : std::string("Idle"), s.running ? accent : white);
+        std::snprintf(db, sizeof db, "%d / %d", s.running || s.complete ? std::min(s.step + 1, s.step_count) : 0, s.step_count);
+        diag_row("Step", db);
+        diag_row("Report", s.complete ? "Saved to runtime folder" : "-");
+    } else if (diag == 1) {
+        auto snap = rt.snapshot;
+        const bool ready = snap && snap->world_ready;
+        baseline::Vec3 eye{};
+        const bool eye_ok = ready && baseline::skeleton::camera_eye_from_vp(snap->view_projection, eye);
+        diag_row("World", ready ? "View-projection ready" : "Not ready", ready ? accent : muted);
+        if (eye_ok) std::snprintf(db, sizeof db, "%d | %.1f deg", 1, rt.live_fov_deg);
+        else std::snprintf(db, sizeof db, "-");
+        diag_row("Camera eye / FOV", db);
+        if (eye_ok) std::snprintf(db, sizeof db, "%.1f, %.1f, %.1f", eye.x, eye.y, eye.z);
+        else std::snprintf(db, sizeof db, "-");
+        diag_row("Eye position", db);
+    } else if (diag == 2) {
+        auto latest = rt.acquisition.inspections.latest();
+        diag_row("Channel", rt.acquisition.inspections.busy() ? "Sampling..." : "Idle", rt.acquisition.inspections.busy() ? accent : white);
+        if (latest) {
+            diag_row("Last sample", latest->error.empty() ? (latest->value_ok ? "value " + latest->value : std::string("read failed")) : std::string("error"),
+                     latest->error.empty() ? accent : rose);
+            std::snprintf(db, sizeof db, "%.2f ms | %llu / %llu bytes", latest->elapsed_ms,
+                          (unsigned long long)latest->received, (unsigned long long)latest->requested);
+            diag_row("Timing", db);
+        } else
+            diag_row("Last sample", "No request yet", muted);
     } else {
-        firstLabel = "Replay time";
-        firstValue = rt.diagnostics.replay
-                         ? "Frame " + std::to_string(rt.diagnostics.replay->index() + 1)
-                         : std::string("No replay loaded");
+        auto &rep = rt.diagnostics.replay;
+        diag_row("Replay", rep ? "Loaded" : "No replay loaded", rep ? accent : muted);
+        if (rep) {
+            std::snprintf(db, sizeof db, "%zu / %zu | %.2fx", rep->index() + 1, rep->recording().frames().size(),
+                          static_cast<double>(rt.diagnostics.speed));
+            diag_row("Frame", db);
+        } else
+            diag_row("Frame", "-", muted);
+        diag_row("Recording", rt.diagnostics.capture_active ? "Active" : "Idle", rt.diagnostics.capture_active ? accent : white);
+        diag_row("Devices", "Disconnected while replaying", muted);
     }
-    row(*this, 625, 489, 389, firstLabel.c_str(), firstValue.c_str(), accent);
-    row(*this, 625, 533, 389, "Sample frame", frame);
+    fill(625, 470, 389, 1, line);
+    dy = 506;
+    auto snap = rt.snapshot;
+    const bool ready = snap && snap->world_ready;
+    diag_row("Snapshot", snap ? (ready ? "World ready" : "Not ready") : "No snapshot", ready ? accent : muted);
+    if (snap) {
+        std::size_t ai_count = 0;
+        for (const auto &e : snap->entities)
+            if (e.kind == baseline::EntityKind::AI) ++ai_count;
+        std::snprintf(db, sizeof db, "%zu (%zu players / %zu ai)", snap->entities.size(), snap->entities.size() - ai_count, ai_count);
+        diag_row("Entities", db);
+    }
+    if (!rt.notice.empty()) {
+        std::string n = rt.notice;
+        if (n.size() > 52) n = n.substr(0, 49) + "...";
+        text(625, 616, n.c_str(), muted, 12);
+    }
 }
 } // namespace goji
