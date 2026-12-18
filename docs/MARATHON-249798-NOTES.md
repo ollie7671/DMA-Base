@@ -1350,6 +1350,27 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
   model space; no world placement matrix found yet.
 - Player-key hash entries (0x1BAF3A13AB0 etc.) point to zeroed/freed areas.
 
+### snap9: skeleton-instance structure found + quat+pos bone arrays
+- Pointer scan (snap9, 17.9 GB) for xrefs to the 0x1BAD model-space 3x4 pose
+  arrays: 11 hits; owners are structures like 0x1BAD5046330:
+  +0x00 ptr 0x1BAD51A7870; +0x10 count 0x51 (81); +0x20 ptr 0x1BAD50463B0
+  (an 81-entry array of `[unit quat (4f)][pos (x,y,z,1.0)]` 32-byte records);
+  +0x30 floats (0.99,0.12); +0x40 world pos (-151.53,-28.95,4.47,1.0);
+  +0x48 ptr 0x1BAD5047B30 (array of {2,0,0x51,ptr,0x51,ptr,...}); +0x50 0x68
+  (104). After the quat+pos array: ptr 0x1BAD51B8E50 (the 107-record 3x4
+  pose array), 0, 0x67...
+- Whole-snap9 scan for `[unit quat][pos w=1]` runs (stride 32 B): 588 runs
+  >=15, lengths up to ~121 (e.g. 0x1BAD3D4D884/0x1BAD3D4D874 len 121,
+  0x1BAD45FE344 118, 0x1BAD4DDAB94 117, 0x1BBF81F05A0 115, ...) and a
+  1024-run at 0x1BC03D814E0 = full finisher quat list.
+  -> quat+pos arrays = bone local/model transforms (1-2 counts per obj: 81
+  and 104 in the 0x1BAD5046330 case).
+- World positions of entity slots appear only in the entity slots themselves
+  (scan ±0.4 m on 3 entity positions -> 2 hits, 0x1BBE1610230/0x1BBE1610FF0):
+  no world matrix / world-space bone array carries the entity position yet.
+- Not resolved: how entity slot -> skeleton instance (no direct pointer from
+  slot), and the world placement of the 0x1BAD quat+pos/3x4 pose arrays.
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
