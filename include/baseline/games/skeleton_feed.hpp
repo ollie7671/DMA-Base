@@ -177,8 +177,10 @@ inline Entity make_entity(const std::array<Vec3, 14> &j, const Vec3 &root, std::
 
 struct Found {
     Entity entity;
-    Vec3 pos{};                  // world root position of the instance (dedupe key)
+    Vec3 pos{};                  // latest raw world root position of the instance (tracking key)
     std::uint64_t last_seen = 0; // tick at which the rig was last read
+    Vec3 disp{};                 // smoothed world root position used for the published entity
+    std::size_t chunk = static_cast<std::size_t>(-1); // chunk the last accepted pose came from
 };
 
 // The game's skeleton instances rotate through heap pool slots: a run of ticks can show a copy in
@@ -216,6 +218,14 @@ struct FeedState {
 
 // Cold chunks (no recent rigs) kept rotated per cycle in addition to the hot chunks.
 inline constexpr int cold_chunks_per_queue = 1;
+// At most this many cold-chunk read attempts per tick (after the discovery tick): the cold chunks
+// are uncommitted half the time and each slow timeout costs 0.2-0.5 s; one attempt per tick keeps
+// the tick cost flat while the rotation still walks the window (unread cold chunks carry over).
+inline constexpr int cold_attempts_per_tick = 1;
+// Pose-buffer copies jitter (world roots of copies 0.3-1 m apart; hand bones 0.48 vs 1.22 m): the
+// published entity position is smoothed toward the freshly matched copy, and a track prefers the
+// copy from the chunk it was last read in (pose continuity) over another chunk's copy.
+inline constexpr double track_pos_smoothing = 0.6;
 // Track matching: a candidate within this distance of an unclaimed track (nearest first) is the
 // same actor (running players move well beyond the old 0.35 m key -> the old key spawned a new
 // track every step and left a trail of stale boxes). Additional candidates within the copy radius
@@ -296,13 +306,22 @@ inline int find_tracked(const std::vector<Found> &list, const Vec3 &p, double to
     return best;
 }
 
-// True when a track already refreshed this tick sits within the copy radius of p (another copy of
-// a rig this tick, e.g. the game's previous pose buffer).
-inline bool refreshed_copy_near(const std::vector<Found> &tracked, const Vec3 &p, std::uint64_t tick) {
+// Index of a track already refreshed this tick within the copy radius of p (another pose-buffer
+// copy of a rig seen this tick), or -1.
+inline int refreshed_copy_near(const std::vector<Found> &tracked, const Vec3 &p, std::uint64_t tick) {
     const double r2 = track_copy_radius * track_copy_radius;
-    for (const auto &f : tracked)
-        if (f.last_seen == tick && sq_dist(f.pos, p) <= r2) return true;
-    return false;
+    for (std::size_t i = 0; i < tracked.size(); ++i)
+        if (tracked[i].last_seen == tick && sq_dist(tracked[i].pos, p) <= r2) return static_cast<int>(i);
+    return -1;
+}
+// Published entity for a matched pose: joints and box anchored to the smoothed root (disp) instead
+// of the raw copy root, so switching between copies does not make the box jump.
+inline Entity smoothed_entity(const std::array<Vec3, 14> &j, const Vec3 &raw, const Vec3 &disp, std::uint64_t id,
+                              double height, EntityKind kind, std::int64_t rig_bones) {
+    const double ox = disp.x - raw.x, oy = disp.y - raw.y, oz = disp.z - raw.z;
+    std::array<Vec3, 14> shifted{};
+    for (std::size_t i = 0; i < 14; ++i) shifted[i] = {j[i].x + ox, j[i].y + oy, j[i].z + oz};
+    return make_entity(shifted, disp, id, height, kind, rig_bones);
 }
 
 // The local player's rig root sits at the camera ground point (cam.x, cam.y, cam.z - 1.5).
@@ -385,11 +404,18 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             std::uint64_t bone_array = 0;
             std::int64_t count = 0;
             Vec3 world_pos{};
+            int copy_of = -1; // pose-buffer copy of this refreshed track (same chunk as last tick)
         };
         std::vector<Candidate> cands;
-        int ok_reads = 0;
+        int ok_reads = 0, cold_attempts = 0;
+        const bool discovery = st.sweep == 0;
         while (st.queue_pos < st.queue.size() && ok_reads < budget) {
-            const std::size_t ci = st.queue[st.queue_pos++];
+            const std::size_t ci = st.queue[st.queue_pos];
+            const bool cold = !discovery && ci >= st.hot_end;
+            // Cold chunks: one read attempt per tick; the unread ones carry over to the next cycle.
+            if (cold && cold_attempts >= cold_attempts_per_tick) break;
+            ++st.queue_pos;
+            if (cold) ++cold_attempts;
             const Address addr = actor_range_start + std::uint64_t(ci) * chunk_bytes;
             std::vector<Read> r;
             r.emplace_back(addr, chunk_bytes);
@@ -402,11 +428,14 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 ++st.fail_count[ci];
                 const bool slow = read_ms > fast_fail_ms;
                 if (st.score[ci] > 0) {
-                    // Hot chunk: keep it hot. Cheap misses are retried later in the same cycle; a slow
-                    // timeout waits for the next cycle. Only repeated failures park the chunk for a while.
+                    // Hot chunk: keep it hot. Cheap misses are retried later in the same cycle (queued
+                    // right after the hot chunks so the retry runs before the cold-chunk attempt limit
+                    // stops the tick); a slow timeout waits for the next cycle. Only repeated failures
+                    // park the chunk for a while.
                     if (!slow && st.attempts[ci] < 2) {
                         ++st.attempts[ci];
-                        st.queue.push_back(ci);
+                        st.queue.insert(st.queue.begin() + static_cast<std::ptrdiff_t>(st.hot_end), ci);
+                        ++st.hot_end;
                     } else if (st.fail_count[ci] >= (slow ? 3 : 6)) {
                         st.skip[ci] = bad_chunk_skip_sweeps;
                         st.fail_count[ci] = 0;
@@ -450,14 +479,21 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                     ++st.local_skipped;
                     continue;
                 }
-                // A copy of a track already refreshed this tick: skip the duplicate bone-array read.
-                if (refreshed_copy_near(st.tracked, inst->world_pos, st.tick)) continue;
+                // A pose-buffer copy of a track already refreshed this tick: skip the duplicate
+                // bone-array read, unless the copy sits in the chunk the track was last read from
+                // (pose continuity: the track then stays on that copy instead of hopping buffers).
+                int copy_of = -1;
+                if (const int near_track = refreshed_copy_near(st.tracked, inst->world_pos, st.tick); near_track >= 0) {
+                    if (st.tracked[std::size_t(near_track)].chunk != ci) continue;
+                    copy_of = near_track;
+                }
                 Candidate c;
                 std::memcpy(c.sb.data(), b + p - 0x40, 0x50);
                 c.ci = ci;
                 c.bone_array = inst->bone_array;
                 c.count = inst->count;
                 c.world_pos = inst->world_pos;
+                c.copy_of = copy_of;
                 cands.push_back(c);
             }
         }
@@ -475,6 +511,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 double height = rig_height;
                 EntityKind kind = EntityKind::Player;
                 std::int64_t rig_bones = 0;
+                int copy_of = -1;
             };
             std::vector<Good> good;
             for (std::size_t k = 0; k < cands.size() && k < brs.size(); ++k) {
@@ -490,19 +527,23 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 }
                 const auto joints = compose_14_joints(c.sb.data(), 0x50, br.data.data(), br.data.size());
                 if (!joints) continue;
-                good.push_back({*joints, c.world_pos, c.ci, entity_height(br.data.data(), c.count), rig_kind(c.count), c.count});
+                good.push_back({*joints, c.world_pos, c.ci, entity_height(br.data.data(), c.count), rig_kind(c.count), c.count,
+                                c.copy_of});
             }
             struct Pair {
                 double d2;
                 std::size_t g, t;
             };
             std::vector<std::uint8_t> claimed(st.tracked.size(), 0), used(good.size(), 0);
-            for (std::size_t t = 0; t < st.tracked.size(); ++t)
+            std::vector<std::size_t> prev_chunk(st.tracked.size());
+            for (std::size_t t = 0; t < st.tracked.size(); ++t) {
                 claimed[t] = st.tracked[t].last_seen == st.tick ? 1 : 0;
+                prev_chunk[t] = st.tracked[t].chunk;
+            }
             std::vector<Pair> pairs;
             const double r2 = track_match_radius * track_match_radius;
             for (std::size_t g = 0; g < good.size(); ++g)
-                for (std::size_t t = 0; t < st.tracked.size(); ++t) {
+                for (std::size_t t = 0; t < st.tracked.size() && good[g].copy_of < 0; ++t) {
                     if (claimed[t]) continue;
                     if (st.tracked[t].entity.kind != good[g].kind) continue; // a track keeps its category
                     const double d2 = sq_dist(good[g].pos, st.tracked[t].pos);
@@ -513,23 +554,44 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 if (used[p.g] || claimed[p.t]) continue;
                 used[p.g] = claimed[p.t] = 1;
                 Found &f = st.tracked[p.t];
-                f.entity = make_entity(good[p.g].joints, good[p.g].pos, f.entity.id, good[p.g].height, good[p.g].kind,
-                                       good[p.g].rig_bones); // keep id for the aim lock
-                f.pos = good[p.g].pos;
+                const Vec3 raw = good[p.g].pos;
+                const double a = track_pos_smoothing;
+                const Vec3 disp{f.disp.x + (raw.x - f.disp.x) * a, f.disp.y + (raw.y - f.disp.y) * a,
+                                f.disp.z + (raw.z - f.disp.z) * a};
+                f.entity = smoothed_entity(good[p.g].joints, raw, disp, f.entity.id, good[p.g].height, good[p.g].kind,
+                                           good[p.g].rig_bones); // keep id for the aim lock
+                f.pos = raw;
+                f.disp = disp;
                 f.last_seen = st.tick;
+                f.chunk = good[p.g].ci;
                 ++dbg_hits;
                 ++st.found[good[p.g].ci];
             }
             for (std::size_t g = 0; g < good.size(); ++g) {
                 if (used[g]) continue;
                 // Pose-buffer copy of a track refreshed this tick: its skeleton already came from one.
-                if (refreshed_copy_near(st.tracked, good[g].pos, st.tick)) continue;
+                if (refreshed_copy_near(st.tracked, good[g].pos, st.tick) >= 0) continue;
                 // Unique id per new track (0x534B4500 + slot) so the aim controller can lock it.
                 const std::uint64_t id = 0x534B4500ULL + (st.next_id++ & 0xFFFFFFULL);
                 st.tracked.push_back({make_entity(good[g].joints, good[g].pos, id, good[g].height, good[g].kind, good[g].rig_bones),
-                                      good[g].pos, st.tick});
+                                      good[g].pos, st.tick, good[g].pos, good[g].ci});
                 ++dbg_hits;
                 ++st.found[good[g].ci];
+            }
+            // A track refreshed from another chunk's copy this tick: if a valid copy from the
+            // chunk it was last read from arrived too, keep that one (no pose-buffer hopping).
+            for (std::size_t g = 0; g < good.size(); ++g) {
+                if (used[g] || good[g].copy_of < 0) continue;
+                const std::size_t t = static_cast<std::size_t>(good[g].copy_of);
+                if (t >= st.tracked.size()) continue;
+                Found &f = st.tracked[t];
+                if (f.last_seen != st.tick || prev_chunk[t] != good[g].ci || f.chunk == good[g].ci) continue;
+                if (f.chunk < st.found.size()) --st.found[f.chunk];
+                ++st.found[good[g].ci];
+                f.entity = smoothed_entity(good[g].joints, f.pos, f.disp, f.entity.id, good[g].height, good[g].kind,
+                                           good[g].rig_bones);
+                f.chunk = good[g].ci;
+                used[g] = 1;
             }
         }
         // Close the cycle as soon as every hot chunk has been visited. Cold chunks are read with

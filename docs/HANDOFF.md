@@ -1,7 +1,23 @@
 > **Next session: read `docs/NEXT-SESSION.md` first** — consolidated live-verified
 > facts, file map, what is still mock in the UI, and the open work list.
 
-## Latest checkpoint — 2026-12-18 Players/AI categories + MAKCU live aim + custom key capture
+## Latest checkpoint — 2026-12-18 jitter: same-chunk pose continuity, root smoothing, 1 cold attempt/tick
+
+- `skeleton_feed.hpp` tracker: `Found` keeps the chunk the last accepted pose came from and a
+  smoothed display root (`disp`). Published entity joints/box are shifted to `disp`, which moves
+  `track_pos_smoothing` 0.6 of the way to each freshly matched copy root (copies are 0.3-1 m
+  apart -> no 1 m box jumps when the read copy changes). If a track was refreshed this tick from
+  another chunk's copy and the copy from its previous chunk also arrives, the previous chunk's
+  pose is kept instead (no hopping between pose buffers of different age); the bone read of the
+  other copy is skipped when the track's chunk copy is queued first.
+- Feed tick: at most `cold_attempts_per_tick` = 1 cold-chunk read attempt per tick after the
+  discovery tick (unread cold chunks carry over); hot-chunk cheap-failure retries are inserted
+  right after the hot prefix so they still run before the cold attempt limit stops the tick.
+  Ticks are now hot chunks (1-4 x ~6 ms) + one cold attempt instead of up to 8 chunk reads.
+- `skeleton_scan` test adds the copy A/B case (dedupe, move to B with 0.6 smoothing, stay on B
+  when A returns). CTest 18/18. Live tick_ms/tick_max_ms confirmation pending (user).
+
+## Checkpoint — 2026-12-18 Players/AI categories + MAKCU live aim + custom key capture
 
 - Snapshot `Entity` now carries `EntityKind kind` (Player / AI) and `rig_bones`. Feed rule
   (`skeleton_feed.hpp` `is_player_rig` / `rig_kind`): the 81-bone humanoid (the local player's
