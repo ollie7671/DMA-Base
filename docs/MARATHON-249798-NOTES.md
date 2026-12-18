@@ -1453,3 +1453,8 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - Decode the `hkaSkeleton` schema blob numerically if a Havok `hkaSkeleton`
   object is found live (parentIndices/bones/referencePose arrays) to get bone
   indices/names for head/spine selection.
+
+### GojiWare wiring status (2026-12-17)
+- skeleton_scan.hpp: compiled into runtime (f33e261), not yet called from acquisition loop.
+- ABCurves: config/UI + model load + step_and_send(DryRunMouse) wired; zero 256-report history; MakcuMouse requires MAKCU_INCLUDE_DIR/MAKCU_LIBRARY (SDK not on this PC).
+- Need: call scan in acquisition loop -> Snapshot Entity.bones (14 joints) so aim::Config targets real bones.
