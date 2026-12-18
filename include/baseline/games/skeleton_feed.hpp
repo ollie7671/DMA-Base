@@ -3,6 +3,7 @@
 #include "baseline/core/snapshot.hpp"
 #include "baseline/games/skeleton_scan.hpp"
 #include "baseline/games/player_array.hpp"
+#include "baseline/games/tiger_layout.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -214,6 +215,21 @@ struct FeedState {
     player_array::State arr;        // fast player array (exact actor positions, 32 slots, 1 read/tick)
     std::vector<std::uint8_t> arr_used; // per-tick: array players already represented by a tracked rig
     double feed_ms = 0;                 // duration of the last feed_step (timing breakdown in the debug file)
+    // Tiger / Destiny 2 style component probe: a pointer to the character's skeleton component
+    // inside the 0x370 array entry (followed once, then used every tick for direct bone reads).
+    struct ComponentProbe {
+        int skel_ptr_off = -1; // field offset in the array entry holding a pointer to the skeleton block
+        int skel_layout = -1;  // 0 = instance block (count +0x18 / ptr +0x28), 1 = inline component (D2 style)
+        int confirm = 0;       // consecutive matching probes
+        int hp_off = -1;       // plaintext health candidate in the array entry (float 1..150 shared by entries)
+        float hp_val = 0;
+        int probes = 0;
+        int ptr_fields = 0;
+    } probe;
+    std::vector<std::array<Vec3, 14>> comp_joints; // per array slot: joints from the skeleton component
+    std::vector<double> comp_height;
+    std::vector<std::uint16_t> comp_count;
+    std::vector<std::uint8_t> comp_ok;
     FeedState();
     std::size_t hot_chunks() const {
         return static_cast<std::size_t>(std::count_if(score.begin(), score.end(), [](int v) { return v > 0; }));
@@ -364,6 +380,184 @@ inline void finish_sweep(FeedState &st, std::vector<std::size_t> carry) {
     build_queue(st, std::move(carry));
 }
 
+inline std::string hex_str(int v) {
+    char b[24];
+    std::snprintf(b, sizeof b, "0x%x", static_cast<unsigned>(v));
+    return b;
+}
+
+// Tiger / Destiny 2 architecture probe (read-only): the player-array entry (0x370 bytes) may hold a
+// pointer to the character's skeleton component. Follows pointer-like qwords in the occupied
+// entries (skipping the known position/key/eye fields), reads 0x200 bytes at each target in one
+// batch and tests for a skeleton block in either layout (instance block or D2-style inline
+// component). A component is accepted only when its root position is within 3 m of the entry's
+// player position. Also looks for a plaintext health/shield candidate: a 4-byte float in 1..150
+// that all occupied non-local entries carry at the same offset.
+inline void probe_components(Backend &backend, FeedState &st) {
+    auto &pr = st.probe;
+    const auto &raw = st.arr.raw;
+    if (raw.size() != std::size_t(player_array::stride) * player_array::slots) return;
+    std::size_t nonlocal = 0;
+    for (const auto &p : st.arr.players)
+        if (!p.local) ++nonlocal;
+    if (nonlocal == 0) return;
+    ++pr.probes;
+    if (pr.hp_off < 0) {
+        for (std::uint32_t off = 0; off + 4 <= player_array::stride; off += 4) {
+            if ((off >= 0x100 && off < 0x110) || (off >= 0x2d0 && off < 0x2e0) || (off >= 0x310 && off < 0x320) ||
+                (off >= 0x120 && off < 0x128))
+                continue;
+            int agree = 0;
+            float val = 0;
+            bool ok = true;
+            for (const auto &p : st.arr.players) {
+                if (p.local) continue;
+                float f = 0;
+                std::memcpy(&f, raw.data() + std::size_t(p.index) * player_array::stride + off, 4);
+                const bool half_integral = std::isfinite(f) && std::fabs(f * 2.f - std::round(f * 2.f)) < 0.01f;
+                if (!half_integral || f < 2.f || f > 150.f) {
+                    ok = false;
+                    break;
+                }
+                if (agree == 0) val = f;
+                if (std::fabs(f - val) < 1e-3f) ++agree;
+            }
+            if (ok && agree >= 1) {
+                pr.hp_off = static_cast<int>(off);
+                pr.hp_val = val;
+                break;
+            }
+        }
+    }
+    if (pr.skel_ptr_off >= 0) return;
+    struct Cand {
+        std::uint64_t ptr;
+        int off;
+        int index;
+    };
+    std::vector<Cand> cands;
+    pr.ptr_fields = 0;
+    for (const auto &p : st.arr.players) {
+        const std::uint8_t *entry = raw.data() + std::size_t(p.index) * player_array::stride;
+        for (std::uint32_t off = 0; off + 8 <= player_array::stride; off += 8) {
+            if ((off >= 0x100 && off < 0x110) || (off >= 0x120 && off < 0x128) || (off >= 0x2d0 && off < 0x2e0) ||
+                (off >= 0x310 && off < 0x320))
+                continue;
+            std::uint64_t q = 0;
+            std::memcpy(&q, entry + off, 8);
+            if (!tiger::ptrish(q)) continue;
+            ++pr.ptr_fields;
+            if (cands.size() < 32) cands.push_back({q, static_cast<int>(off), p.index});
+        }
+    }
+    if (cands.empty()) return;
+    std::vector<Read> rs;
+    rs.reserve(cands.size());
+    for (const auto &c : cands) rs.emplace_back(c.ptr, 0x1000u);
+    try {
+        backend.read_many(rs, Phase::Details);
+    } catch (...) {
+        rs.clear();
+    }
+    for (std::size_t k = 0; k < cands.size() && k < rs.size(); ++k) {
+        if (!rs[k].ok()) continue;
+        tiger::RigView v;
+        if (tiger::detect(rs[k].data.data(), rs[k].data.size(), v) < 0) continue;
+        float px[3]{};
+        bool have = false;
+        for (const auto &pl : st.arr.players)
+            if (pl.index == cands[k].index && !pl.local) {
+                std::memcpy(px, pl.pos, 12);
+                have = true;
+            }
+        if (!have) continue;
+        const double dx = v.pos[0] - px[0], dy = v.pos[1] - px[1], dz = v.pos[2] - px[2];
+        if (dx * dx + dy * dy + dz * dz > 9.0) continue;
+        if (pr.skel_ptr_off != cands[k].off) pr.confirm = 0;
+        pr.skel_ptr_off = cands[k].off;
+        pr.skel_layout = v.layout;
+        ++pr.confirm;
+        break;
+    }
+}
+
+// Read the skeleton component pointed at by `probe.skel_ptr_off` for every non-local array
+// player (one header batch + one body batch), validate it (humanoid rig, plausible pose), shift
+// the joints onto the exact array root and store them per array slot (comp_ok / comp_joints).
+inline void read_components(Backend &backend, FeedState &st) {
+    st.comp_ok.assign(st.arr.players.size(), 0);
+    if (st.probe.skel_ptr_off < 0 || st.probe.confirm < 1) return;
+    const auto &raw = st.arr.raw;
+    if (raw.size() != std::size_t(player_array::stride) * player_array::slots) return;
+    struct Item {
+        std::size_t slot;
+        std::uint64_t ptr;
+    };
+    std::vector<Item> items;
+    for (std::size_t i = 0; i < st.arr.players.size(); ++i) {
+        const auto &p = st.arr.players[i];
+        if (p.local) continue;
+        std::uint64_t q = 0;
+        std::memcpy(&q, raw.data() + std::size_t(p.index) * player_array::stride + std::size_t(st.probe.skel_ptr_off), 8);
+        if (tiger::ptrish(q)) items.push_back({i, q});
+    }
+    if (items.empty()) return;
+    std::vector<Read> hdr;
+    for (const auto &it : items) hdr.emplace_back(it.ptr, 0x200u);
+    try {
+        backend.read_many(hdr, Phase::Details);
+    } catch (...) {
+        return;
+    }
+    struct Body {
+        std::size_t slot;
+        std::uint64_t ptr;
+        std::uint32_t size;
+        tiger::RigView v;
+        bool inline_layout;
+    };
+    std::vector<Body> bodies;
+    for (std::size_t k = 0; k < items.size() && k < hdr.size(); ++k) {
+        if (!hdr[k].ok()) continue;
+        tiger::RigView v;
+        if (tiger::detect(hdr[k].data.data(), hdr[k].data.size(), v) < 0) continue;
+        if (v.layout == 1)
+            bodies.push_back({items[k].slot, items[k].ptr, static_cast<std::uint32_t>(tiger::inline_size(v.count)), v, true});
+        else if (v.bone_ptr)
+            bodies.push_back({items[k].slot, v.bone_ptr, static_cast<std::uint32_t>(v.count * 32), v, false});
+    }
+    if (bodies.empty()) return;
+    std::vector<Read> brs;
+    for (const auto &b : bodies) brs.emplace_back(b.ptr, b.size);
+    try {
+        backend.read_many(brs, Phase::Details);
+    } catch (...) {
+        return;
+    }
+    for (std::size_t k = 0; k < bodies.size() && k < brs.size(); ++k) {
+        if (!brs[k].ok()) continue;
+        const auto &b = bodies[k];
+        const std::uint8_t *bones = b.inline_layout ? brs[k].data.data() + tiger::inline_bones_off : brs[k].data.data();
+        const std::size_t bones_len = b.inline_layout ? brs[k].data.size() - tiger::inline_bones_off : brs[k].data.size();
+        if (!humanoid_rig(bones, b.v.count)) continue;
+        if (!humanoid_pose_ok(bones, b.v.count)) continue;
+        const auto j = tiger::joints_14(b.v, bones, bones_len);
+        if (!j) continue;
+        // shift joints onto the exact array root
+        const auto &p = st.arr.players[b.slot];
+        const double sx = p.pos[0] - b.v.pos[0], sy = p.pos[1] - b.v.pos[1], sz = p.pos[2] - b.v.pos[2];
+        std::array<Vec3, 14> shifted{};
+        for (std::size_t q = 0; q < 14; ++q) shifted[q] = {(*j)[q].x + sx, (*j)[q].y + sy, (*j)[q].z + sz};
+        if (st.comp_joints.size() < st.arr.players.size()) st.comp_joints.resize(st.arr.players.size());
+        st.comp_height.resize(st.arr.players.size());
+        st.comp_count.resize(st.arr.players.size());
+        st.comp_joints[b.slot] = shifted;
+        st.comp_height[b.slot] = entity_height(bones, b.v.count);
+        st.comp_count[b.slot] = static_cast<std::uint16_t>(b.v.count);
+        st.comp_ok[b.slot] = 1;
+    }
+}
+
 inline std::string feed_status(const FeedState &st, bool cam) {
     std::size_t ai = 0, array_n = 0, keys_ok = 0;
     for (const auto &f : st.published) if (f.entity.kind == EntityKind::AI) ++ai;
@@ -380,7 +574,12 @@ inline std::string feed_status(const FeedState &st, bool cam) {
            " fail=" + std::to_string(dbg_reads_fail) + " hits=" + std::to_string(dbg_hits) +
            " camfail=" + std::to_string(dbg_cam_fail) +
            " feedms=" + std::to_string(static_cast<int>(st.feed_ms)) +
-           " arrms=" + std::to_string(static_cast<int>(st.arr.last_ms));
+           " arrms=" + std::to_string(static_cast<int>(st.arr.last_ms)) +
+           " skelptr=" + (st.probe.skel_ptr_off >= 0
+                              ? hex_str(st.probe.skel_ptr_off) + ":" + std::to_string(st.probe.skel_layout) +
+                                    "(" + std::to_string(st.probe.confirm) + ")"
+                              : std::string("-")) +
+           " hpc=" + (st.probe.hp_off >= 0 ? hex_str(st.probe.hp_off) + ":" + std::to_string(int(st.probe.hp_val)) : std::string("-"));
 }
 
 // One acquisition tick: verify the camera chain at the start of a cycle (skip scanning outside a
@@ -427,6 +626,17 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
         // are encrypted, decrypted with the cached per-RVA stub key); independent of the bone sweep.
         player_array::read_slots(backend, base, st.arr);
         st.arr_used.assign(st.arr.players.size(), 0);
+        // Skeleton-component probe (Tiger / Destiny 2 style: pointer in the 0x370 array entry):
+        // tried on the first ticks and then once every 60 ticks until a pointer is found; once
+        // found the component is read every tick (batched) and its bones override the heap rigs.
+        {
+            std::size_t nonlocal = 0;
+            for (const auto &p : st.arr.players)
+                if (!p.local) ++nonlocal;
+            if (st.probe.skel_ptr_off < 0 && nonlocal > 0 && (st.probe.probes < 8 || (st.tick % 60) == 0))
+                probe_components(backend, st);
+        }
+        read_components(backend, st);
         // Phase 1: read the chunk slice and collect candidate rigs. Bone-array reads are deferred.
         struct Candidate {
             std::array<std::uint8_t, 0x50> sb{}; // struct bytes at pos - 0x40
@@ -435,6 +645,9 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             std::int64_t count = 0;
             Vec3 world_pos{};
             int copy_of = -1; // pose-buffer copy of this refreshed track (same chunk as last tick)
+            bool inline_layout = false; // Tiger/D2-style inline skeleton component (bones already in the chunk)
+            tiger::RigView view{};
+            std::vector<std::uint8_t> inline_bones;
         };
         std::vector<Candidate> cands;
         int ok_reads = 0, cold_attempts = 0;
@@ -498,7 +711,40 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 if (f[3] != 1.0f || !(std::abs(f[0]) < 2000) || !(std::abs(f[1]) < 2000) || !(std::abs(f[2]) < 2000))
                     continue;
                 const auto inst = parse_instance(b + p - 0x40, 0x50);
-                if (!inst || !humanoid_count(inst->count)) continue;
+                if (!inst || !humanoid_count(inst->count)) {
+                    // Tiger / Destiny 2 style inline skeleton component: the world position float4
+                    // sits at +0xC0, the bone count at +0x140 and the bone records inline at +0x180.
+                    if (p >= 0xC0) {
+                        tiger::RigView iv;
+                        const std::size_t st2 = p - 0xC0;
+                        if (st2 + tiger::inline_bones_off + tiger::bone_stride <= chunk_bytes &&
+                            tiger::parse_inline(b + st2, chunk_bytes - st2, iv) && humanoid_count(iv.count) &&
+                            st2 + tiger::inline_size(iv.count) <= chunk_bytes) {
+                            const std::uint8_t *loc = b + st2 + tiger::inline_bones_off;
+                            if (humanoid_rig(loc, iv.count) && humanoid_pose_ok(loc, iv.count)) {
+                                const Vec3 wp{iv.pos[0], iv.pos[1], iv.pos[2]};
+                                if (is_model_space(wp)) {
+                                    ++st.model_skipped;
+                                    continue;
+                                }
+                                if (st.have_cam && is_local_rig(wp, st.cam)) {
+                                    ++st.local_skipped;
+                                    continue;
+                                }
+                                if (refreshed_copy_near(st.tracked, wp, st.tick) >= 0) continue;
+                                Candidate c;
+                                c.ci = ci;
+                                c.count = iv.count;
+                                c.world_pos = wp;
+                                c.inline_layout = true;
+                                c.view = iv;
+                                c.inline_bones.assign(loc, loc + std::size_t(iv.count) * tiger::bone_stride);
+                                cands.push_back(std::move(c));
+                            }
+                        }
+                    }
+                    continue;
+                }
                 if (is_model_space(inst->world_pos)) {
                     // Model-space copy of the local rig at the world origin: not an actor in the world.
                     ++st.model_skipped;
@@ -532,8 +778,9 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
         if (!cands.empty()) {
             std::vector<Read> brs;
             brs.reserve(cands.size());
-            for (const auto &c : cands) brs.emplace_back(c.bone_array, static_cast<std::uint32_t>(c.count * 32));
-            try { backend.read_many(brs, Phase::Details); } catch (...) { brs.clear(); }
+            for (const auto &c : cands)
+                if (!c.inline_layout) brs.emplace_back(c.bone_array, static_cast<std::uint32_t>(c.count * 32));
+            if (!brs.empty()) try { backend.read_many(brs, Phase::Details); } catch (...) { brs.clear(); }
             struct Good {
                 std::array<Vec3, 14> joints{};
                 Vec3 pos{};
@@ -544,20 +791,34 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 int copy_of = -1;
             };
             std::vector<Good> good;
-            for (std::size_t k = 0; k < cands.size() && k < brs.size(); ++k) {
+            std::size_t bi = 0;
+            for (std::size_t k = 0; k < cands.size(); ++k) {
                 const auto &c = cands[k];
-                const auto &br = brs[k];
                 const auto bone_bytes = static_cast<std::uint32_t>(c.count * 32);
-                if (!br.ok() || br.data.size() != bone_bytes) continue;
-                if (!humanoid_rig(br.data.data(), c.count)) continue;
-                if (!humanoid_pose_ok(br.data.data(), c.count)) {
+                const std::uint8_t *bones = nullptr;
+                std::size_t bones_len = 0;
+                if (c.inline_layout) {
+                    bones = c.inline_bones.data();
+                    bones_len = c.inline_bones.size();
+                } else {
+                    if (bi >= brs.size()) continue;
+                    const auto &br = brs[bi++];
+                    if (!br.ok() || br.data.size() != bone_bytes) continue;
+                    bones = br.data.data();
+                    bones_len = br.data.size();
+                }
+                if (!bones || bones_len != bone_bytes) continue;
+                if (!humanoid_rig(bones, c.count)) continue;
+                if (!humanoid_pose_ok(bones, c.count)) {
                     // Torn read while the game was rewriting the array: keep the last good pose.
                     ++st.pose_rejected;
                     continue;
                 }
-                const auto joints = compose_14_joints(c.sb.data(), 0x50, br.data.data(), br.data.size());
+                std::optional<std::array<Vec3, 14>> joints;
+                if (c.inline_layout) joints = tiger::joints_14(c.view, bones, bones_len);
+                else joints = compose_14_joints(c.sb.data(), 0x50, bones, bones_len);
                 if (!joints) continue;
-                good.push_back({*joints, c.world_pos, c.ci, entity_height(br.data.data(), c.count), rig_kind(c.count), c.count,
+                good.push_back({*joints, c.world_pos, c.ci, entity_height(bones, c.count), rig_kind(c.count), c.count,
                                 c.copy_of});
             }
             struct Pair {
@@ -643,6 +904,22 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             if (best < 0) continue;
             const auto &p = st.arr.players[static_cast<std::size_t>(best)];
             const Vec3 ap{p.pos[0], p.pos[1], p.pos[2]};
+            // Skeleton component found (Tiger / D2 style pointer field): its bones are fresher
+            // than the heap-swept rig copy and already shifted onto the array root.
+            if (static_cast<std::size_t>(best) < st.comp_ok.size() && st.comp_ok[static_cast<std::size_t>(best)]) {
+                const std::size_t bi = static_cast<std::size_t>(best);
+                f.entity.bones.clear();
+                for (const auto &q : st.comp_joints[bi]) f.entity.bones.push_back(baseline::Vec3{q.x, q.y, q.z});
+                f.entity.rig_bones = st.comp_count[bi];
+                f.entity.kind = EntityKind::Player;
+                f.entity.label = "player";
+                f.entity.feet = baseline::Vec3{ap.x, ap.y, ap.z};
+                f.entity.head = baseline::Vec3{ap.x, ap.y, ap.z + st.comp_height[bi]};
+                f.pos = ap;
+                f.disp = ap;
+                st.arr_used[bi] = 1;
+                continue;
+            }
             const double ox = ap.x - f.pos.x, oy = ap.y - f.pos.y, oz = ap.z - f.pos.z;
             for (auto &b : f.entity.bones) {
                 b.x += ox;
@@ -692,9 +969,13 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                     break;
                 }
             if (covered) continue;
-            snap.entities.push_back(make_entity(synthetic_joints(root, rig_height), root,
-                                                0x504C0000ULL + static_cast<std::uint64_t>(p.index & 0xFFFF),
-                                                rig_height, EntityKind::Player, 0));
+            const std::uint64_t id = 0x504C0000ULL + static_cast<std::uint64_t>(p.index & 0xFFFF);
+            if (i < st.comp_ok.size() && st.comp_ok[i])
+                snap.entities.push_back(make_entity(st.comp_joints[i], root, id, st.comp_height[i], EntityKind::Player,
+                                                    st.comp_count[i]));
+            else
+                snap.entities.push_back(make_entity(synthetic_joints(root, rig_height), root, id, rig_height,
+                                                    EntityKind::Player, 0));
         }
     status = feed_status(st, st.cam_ok);
 }

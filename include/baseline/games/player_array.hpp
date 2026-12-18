@@ -203,6 +203,7 @@ struct State {
     float local_pos[3]{};
     bool have_local = false;
     double last_ms = 0;                                    // duration of the last read_slots call
+    std::vector<std::uint8_t> raw;                         // copy of the last 32 x 0x370 slot table (for the probes)
 };
 
 // One tick: read the local position, the array pointer and the 32 slots (one read), decrypt the
@@ -282,6 +283,7 @@ inline void read_slots(Backend &backend, Address module_base, State &st) {
         if (read(module_base + rva_local_pos, 16, lp)) apply_local(lp);
     }
     const std::uint8_t *b = blob.data.data();
+    st.raw.assign(b, b + stride * slots);
     for (std::uint32_t i = 0; i < slots; ++i) {
         const std::uint8_t *slot = b + static_cast<std::size_t>(i) * stride;
         float plain[4];
