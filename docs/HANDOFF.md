@@ -1,4 +1,25 @@
-## Latest checkpoint — 2026-12-18 hot-chunk feed cycle: stable ~20-30 ticks/s live
+## Latest checkpoint — 2026-12-18 choppiness: timeout backoff, stale window, stable box
+
+User debug after the cycle change: `ents=3 sweep=420 next=0/5 hot=2 calls=420
+ok=1917 fail=63 tick_ms=29 ... world_ready 1` — average tick healthy, 1 publish
+per tick. Remaining chop: every parked bad chunk (skip was 48 cycles ~1.5 s)
+is retried and times out for 0.2-0.5 s; two timeouts in one tick push the tick
+over the default 500 ms "Hide stale after", so the ESP hides briefly (repeats
+every 1-2 s). Changes:
+- Cold-chunk timeouts back off exponentially (100..1600 cycles, reset on a
+  successful read); at most one slow timeout per tick (remaining cold chunks
+  carry over). Hot chunks unchanged (stay hot, retried next cycle).
+- Default `stale_ms` 500 -> 1500 (Settings/reset_profile) so one slow read no
+  longer hides the ESP.
+- `draw_entities`: box is the bounding box of the projected 14 joints (left-foot
+  joint no longer drives the box -> no jumping); a looser projection (|ndc|<=3,
+  w>1e-4) lets bones near the screen edge clip at the clip rect instead of
+  vanishing; head/feet fallback kept for non-skeleton entities.
+- goji-debug.txt prints `tick_max_ms` (max tick in the 30-tick window).
+Build OK, CTest 18/18, GojiWare.exe copied to GojiWare-LATEST. Live timing
+confirmation pending (game was closed at commit time).
+
+## Checkpoint — 2026-12-18 hot-chunk feed cycle: stable ~20-30 ticks/s live
 
 User: ESP still choppy after the adaptive sweep. Live NOCACHE probe: working 1 MiB
 chunk reads are ~6 ms, but the uncommitted chunks (0, 61..67, 70) time out for
