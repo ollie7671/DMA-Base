@@ -498,3 +498,13 @@ No writes to the target, no input, no validated entity offsets yet.
   rotation 2/tick; timeout backoff to 12800 cycles; looser knee/feet pose bounds.
 - Live: ents=4 tick 29-63 ms (max 61-80); 19-actor lobby tick 24-54 ms.
   18/18 tests, exe in GojiWare-LATEST.
+
+## 2026-12-18 - trails: greedy nearest-track matching; stale-VP fallback
+
+- User: boxes all over, lag, trails behind runners. Debug: 196 track ids in
+  19 s, duplicate tracks ~0.7 m apart; the 0.35 m position key spawned a new
+  track whenever a runner moved further than that.
+- Tracker: greedy nearest pair assignment within 3.0 m, pose-buffer copies
+  within 1.0 m of a track refreshed this tick dropped; cold 1 chunk/tick.
+- runtime: reuse last good VP for <=250 ms when the adapter root read misses.
+- Live: ids stable, 15 tracks in 24 s, tick 14-33 ms (one 129). 18/18 tests.

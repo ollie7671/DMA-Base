@@ -1,4 +1,34 @@
-## Latest checkpoint — 2026-12-18 box anchored to rig root, batched bone reads
+## Latest checkpoint — 2026-12-18 trails fixed: nearest-track matching
+
+User: boxes "all over the place", lag, and ESP trails behind running players.
+Debug: `ents=8 tracked=8 ... torn=685 sweep=510 ... tick_ms=61`, one sample
+`world_ready: 0 | adapter: Null/invalid root pointer`, entity ids up to
+0x534b45c4 (~196 tracks created in 19 s) and pairs like (-126.89,-10.36) and
+(-126.18,-10.60) both tracked. Cause of the trails: the tracker matched a
+candidate to a track only within 0.35 m; a running player (or the pose-buffer
+copies up to ~1 m apart) moved past that key every tick, so a new track was
+created each step while the old one lingered for expire_ticks (12) -> a trail
+of stale boxes.
+- `skeleton_feed.hpp`: greedy nearest-track assignment: all valid poses of a
+  tick are paired with unclaimed tracks within `track_match_radius` 3.0 m by
+  smallest distance (track keeps its id and moves to the new position); any
+  leftover candidate within `track_copy_radius` 1.0 m of a track refreshed this
+  tick is a pose-buffer copy and is dropped; anything else is a new track.
+  Cold rotation 1 chunk per tick.
+- `runtime.hpp`: when the adapter sample still misses the transient root after
+  the 14 retries, the last good view-projection is reused for up to 250 ms so a
+  single missed read no longer hides the ESP for that tick.
+- Live self-run: ids 0x534b4502..06 stay stable across samples, only 15 tracks
+  in 24 s, `tick_ms` 14-33 typical (one 129 ms), `tick_max_ms` 79-129 after
+  startup. Test adds a running-actor / copy / far-rig case. CTest 18/18,
+  exe in GojiWare-LATEST.
+- Note on the user's research list: the pipeline already is a dedicated
+  acquisition thread -> immutable Snapshot -> atomic mailbox swap -> render
+  thread; the feed now issues one batched scatter for all bone arrays per tick
+  and takes the camera eye from the same snapshot's view-projection. Unicorn is
+  still not involved.
+
+## Checkpoint — 2026-12-18 box anchored to rig root, batched bone reads
 
 Video `2026-12-18 01-23-14.mp4` (214 f, 60 fps) with OpenCV: three boxes flip
 between state A (605..667 = 62x52, 936..1080 = 144x253, 1577..1658 = 81x78) and
