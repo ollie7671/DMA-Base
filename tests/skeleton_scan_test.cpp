@@ -231,6 +231,36 @@ int main() {
             CHECK(local_status.find("local=1") != std::string::npos);
         }
 
+        // --- greedy nearest matching: a running actor (moved 1.5 m) keeps its track and id, a
+        // pose-buffer copy 0.58 m away is deduped instead of leaving a trailing box, a far rig gets
+        // a new track.
+        {
+            auto run_driver = std::make_unique<MapDriver>();
+            auto *rmap = run_driver.get();
+            put_camera(*rmap, base);
+            put_instance(*rmap, skeleton::actor_range_start, 0x800, 81, {-140.0f, -30.0f, 0.0f}, {0, 0, 0, 1});
+            Backend run_backend(std::move(run_driver));
+            skeleton::FeedState rs;
+            Snapshot rsnap;
+            std::string rstatus;
+            skeleton::feed_step(rsnap, run_backend, rs, base, rstatus, 8);
+            CHECK(rs.tracked.size() == 1 && rsnap.entities.size() == 1);
+            const auto id0 = rs.tracked[0].entity.id;
+            auto set_pos = [&](std::size_t off, float x, float y, float z) {
+                const float w[3] = {x, y, z};
+                std::memcpy(rmap->blocks[skeleton::actor_range_start].data() + off + 0x40, w, 12);
+            };
+            set_pos(0x800, -138.5f, -30.0f, 0.0f); // runner moved 1.5 m
+            skeleton::feed_step(rsnap, run_backend, rs, base, rstatus, 8);
+            CHECK(rs.tracked.size() == 1 && rs.tracked[0].entity.id == id0 && near(rs.tracked[0].pos.x, -138.5, 1e-3));
+            put_instance(*rmap, skeleton::actor_range_start, 0x9000, 81, {-139.0f, -29.7f, 0.0f}, {0, 0, 0, 1}); // copy 0.58 m away
+            skeleton::feed_step(rsnap, run_backend, rs, base, rstatus, 8);
+            CHECK(rs.tracked.size() == 1 && rs.tracked[0].entity.id == id0 && rsnap.entities.size() == 1);
+            put_instance(*rmap, skeleton::actor_range_start, 0x18000, 81, {-128.5f, -30.0f, 0.0f}, {0, 0, 0, 1}); // 10 m away
+            skeleton::feed_step(rsnap, run_backend, rs, base, rstatus, 8);
+            CHECK(rs.tracked.size() == 2 && rsnap.entities.size() == 2 && rs.tracked[1].entity.id != id0);
+        }
+
         // --- camera failure: ticks are not scanned, camfail counts, tracked entities persist while
         // within expire_ticks and are dropped afterwards.
         map->blocks.erase(0x400000);
