@@ -453,3 +453,14 @@ No writes to the target, no input, no validated entity offsets yet.
   tick_ms.
 - Live self-test: ents=4 steady over 35 s, sweep==calls, tick_ms 23-50 (one
   214 ms spike), fail ~2/s. CTest 18/18, exe copied to GojiWare-LATEST.
+
+## 2026-12-18 - choppiness: timeout backoff, stale window 1500, stable bbox
+
+- User debug healthy on average (ents=3, sweep==calls, tick_ms=29) but parked bad
+  chunks were retried every ~48 cycles with 0.2-0.5 s timeouts -> ticks > 500 ms
+  stale window -> ESP hid briefly every 1-2 s.
+- Feed: exponential backoff for timing-out cold chunks (100..1600 cycles), at
+  most one slow timeout per tick. Settings default stale_ms 500 -> 1500.
+- draw_entities: 14-joint bbox box (stable), loose projection for edge bones,
+  head/feet fallback. Debug tick_max_ms added.
+- Build OK, CTest 18/18, exe in GojiWare-LATEST; live confirm pending.
