@@ -84,4 +84,16 @@ inline std::array<Vec3, 14> to_14_joints(const std::vector<Vec3> &world) {
     return out;
 }
 
+// One-shot helper for the acquisition loop: struct_buf = 0x50 bytes at the
+// candidate's (pos_addr - 0x40); bones = count*32 bytes read from the instance's
+// bone-array pointer. Returns the 14 named joints (world space), or empty.
+inline std::optional<std::array<Vec3, 14>> compose_14_joints(const std::uint8_t *struct_buf, std::size_t struct_len,
+                                                            const std::uint8_t *bones, std::size_t bones_len) {
+    const auto inst = parse_instance(struct_buf, struct_len);
+    if (!inst) return std::nullopt;
+    const auto wb = world_bones(*inst, bones, bones_len);
+    if (wb.size() != std::size_t(inst->count)) return std::nullopt;
+    return to_14_joints(wb);
+}
+
 } // namespace baseline::skeleton
