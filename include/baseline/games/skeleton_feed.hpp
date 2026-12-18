@@ -111,46 +111,71 @@ struct Found {
 struct FeedState {
     std::vector<int> score; // per chunk: 3 when the last sweep found rigs there, decays to 0 (cold)
     std::vector<int> found; // per chunk: rigs accepted in the sweep in progress
-    std::vector<std::uint8_t> attempts; // failed reads of the chunk in the sweep in progress
-    std::vector<std::size_t> queue;     // chunk visit order of the current sweep
-    std::size_t queue_pos = 0;
+    std::vector<std::uint8_t> attempts; // failed reads of the chunk in the cycle in progress
+    std::vector<std::uint8_t> read_ok;  // chunk was read successfully in the cycle in progress
+    std::vector<int> skip;              // per chunk: cycles to skip after repeated/ cold failures
+    std::vector<int> fail_count;        // per chunk: consecutive failed reads
+    std::vector<std::size_t> queue;     // hot chunks first, then cold chunks of this cycle
+    std::size_t queue_pos = 0, hot_end = 0;
     std::size_t cold_cursor = 0;
-    int sweep = 0;
-    std::vector<Found> current;   // deduped skeletons of the sweep in progress
-    std::vector<Found> published; // last completed sweep (= snapshot entities)
+    int sweep = 0, cam_fail_events = 0, ticks_since_cam = 0;
+    bool cam_ok = false;
+    std::vector<Found> current;   // deduped skeletons collected since the last publish
+    std::vector<Found> published; // last published entity set (= snapshot entities)
     FeedState();
     std::size_t hot_chunks() const {
         return static_cast<std::size_t>(std::count_if(score.begin(), score.end(), [](int v) { return v > 0; }));
     }
 };
 
-// Cold chunks (no recent rigs) visited round-robin per sweep in addition to the hot chunks.
-inline constexpr int cold_chunks_per_sweep = 6;
+// Cold chunks (no recent rigs) kept rotated per cycle in addition to the hot chunks.
+inline constexpr int cold_chunks_per_queue = 3;
+// The camera chain is verified every few ticks (it costs several small reads; the world does not
+// vanish between ticks).
+inline constexpr int camera_check_every_ticks = 4;
+// A chunk whose read failed is skipped for this many cycles: uncommitted chunks time out for up
+// to ~0.5 s per read on the DMA (live probe: chunks 0, 61..67, 70), which is what stalled ticks.
+inline constexpr int bad_chunk_skip_sweeps = 48;
+// A failed read faster than this is treated as a cheap miss (retried later in the cycle); slower
+// ones are timeouts and the chunk is marked bad.
+inline constexpr double fast_fail_ms = 40.0;
 
-inline void begin_sweep(FeedState &st);
+inline void build_queue(FeedState &st, std::vector<std::size_t> carry);
 
-inline FeedState::FeedState() : score(actor_chunks, 0), found(actor_chunks, 0), attempts(actor_chunks, 0) {
-    begin_sweep(*this);
+inline FeedState::FeedState()
+    : score(actor_chunks, 0), found(actor_chunks, 0), attempts(actor_chunks, 0), read_ok(actor_chunks, 0),
+      skip(actor_chunks, 0), fail_count(actor_chunks, 0) {
+    build_queue(*this, {});
 }
 
-inline void begin_sweep(FeedState &st) {
+// Queue = hot chunks (visited every cycle, published as soon as they are all read) followed by
+// cold chunks carried over from the previous queue plus fresh ones from the rotation cursor.
+inline void build_queue(FeedState &st, std::vector<std::size_t> carry) {
     st.queue.clear();
     st.queue_pos = 0;
     std::fill(st.found.begin(), st.found.end(), 0);
     std::fill(st.attempts.begin(), st.attempts.end(), 0);
+    std::fill(st.read_ok.begin(), st.read_ok.end(), std::uint8_t{0});
+    auto queued = [&](std::size_t c) {
+        return std::find(st.queue.begin(), st.queue.end(), c) != st.queue.end();
+    };
     if (st.sweep == 0) {
-        // First sweep visits the whole actor window; afterwards only chunks that held rigs are
-        // visited every sweep and the rest rotates through the cold slice.
+        // Discovery pass: every chunk, budget-limited per tick; hot chunks are learnt as found.
         for (std::size_t i = 0; i < actor_chunks; ++i) st.queue.push_back(i);
+        st.hot_end = 0;
         return;
     }
     for (std::size_t i = 0; i < actor_chunks; ++i)
-        if (st.score[i] > 0) st.queue.push_back(i);
-    for (int guard = 0, want = cold_chunks_per_sweep; want > 0 && guard < static_cast<int>(actor_chunks); ++guard) {
+        if (st.score[i] > 0 && st.skip[i] == 0) st.queue.push_back(i);
+    st.hot_end = st.queue.size();
+    for (const std::size_t c : carry)
+        if (st.score[c] == 0 && st.skip[c] == 0 && !queued(c)) st.queue.push_back(c);
+    for (int guard = 0, cold = static_cast<int>(st.queue.size() - st.hot_end);
+         cold < cold_chunks_per_queue && guard < static_cast<int>(actor_chunks); ++guard) {
         const std::size_t c = st.cold_cursor++ % actor_chunks;
-        if (st.score[c] == 0) {
+        if (st.score[c] == 0 && st.skip[c] == 0 && !queued(c)) {
             st.queue.push_back(c);
-            --want;
+            ++cold;
         }
     }
 }
@@ -162,16 +187,23 @@ inline bool near_position(const std::vector<Found> &list, const Vec3 &p) {
     return false;
 }
 
-inline void finish_sweep(FeedState &st) {
-    for (std::size_t i = 0; i < actor_chunks; ++i)
-        st.score[i] = st.found[i] > 0 ? 3 : std::max(0, st.score[i] - 1);
+inline void finish_sweep(FeedState &st, std::vector<std::size_t> carry) {
+    // A hot chunk only cools down when it was actually read and held no rigs; a chunk that could
+    // not be read this cycle keeps its score (and stays hot) so a transient read failure does not
+    // make its players disappear.
+    for (std::size_t i = 0; i < actor_chunks; ++i) {
+        if (st.found[i] > 0) st.score[i] = 3;
+        else if (st.read_ok[i]) st.score[i] = std::max(0, st.score[i] - 1);
+    }
     st.published = std::move(st.current);
     st.current.clear();
     // Unique ids per slot so the live aim controller can lock a target (0x534B4500 + slot).
     for (std::size_t i = 0; i < st.published.size(); ++i)
         st.published[i].entity.id = 0x534B4500ULL + i;
     ++st.sweep;
-    begin_sweep(st);
+    for (auto &s : st.skip)
+        if (s > 0) --s;
+    build_queue(st, std::move(carry));
 }
 
 inline std::string feed_status(const FeedState &st, bool cam) {
@@ -183,36 +215,62 @@ inline std::string feed_status(const FeedState &st, bool cam) {
            " camfail=" + std::to_string(dbg_cam_fail);
 }
 
-// One acquisition tick: verify the camera chain (skip scanning outside a loaded world), then scan
-// at most `chunks_per_tick` chunks of the current sweep. A failed hot-chunk read is retried later
-// in the same sweep (twice) so one bad read does not drop a player's rig for a whole sweep.
-// Candidates are read (struct + bone array) the instant they match; the last completed sweep is
-// published as snapshot entities every tick.
+// One acquisition tick: verify the camera chain at the start of a cycle (skip scanning outside a
+// loaded world), read the hot chunks and at least two cold chunks (budget), and publish as soon as
+// every hot chunk of the cycle has been visited. A slow failed read (timeout on an uncommitted
+// chunk, up to ~0.5 s on the DMA) marks the chunk bad and skips it for bad_chunk_skip_sweeps; a
+// fast failure of a hot chunk is retried later in the same cycle so one bad read does not drop a
+// player's rig. Candidates are read (struct + bone array) the instant they match.
 inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address base, std::string &status,
-                      int chunks_per_tick = 4) {
+                      int chunks_per_tick = 8) {
     ++dbg_calls;
-    const auto cam = read_camera_point(backend, base, camera_root_rva);
-    if (!cam) ++dbg_cam_fail;
-    if (cam) {
+    // Hot chunks are always read in the tick they are queued, plus at least two cold chunks.
+    const int budget = std::max(chunks_per_tick, static_cast<int>(st.hot_end) + 2);
+    // Camera-chain check every few ticks (or right after a miss); the chain costs several small reads.
+    if (!st.cam_ok || st.ticks_since_cam >= camera_check_every_ticks) {
+        st.ticks_since_cam = 1;
+        st.cam_ok = read_camera_point(backend, base, camera_root_rva).has_value();
+        if (!st.cam_ok) {
+            ++dbg_cam_fail;
+            ++st.cam_fail_events;
+        }
+    } else {
+        ++st.ticks_since_cam;
+    }
+    if (st.cam_ok) {
         int ok_reads = 0;
-        while (st.queue_pos < st.queue.size() && ok_reads < chunks_per_tick) {
+        while (st.queue_pos < st.queue.size() && ok_reads < budget) {
             const std::size_t ci = st.queue[st.queue_pos++];
             const Address addr = actor_range_start + std::uint64_t(ci) * chunk_bytes;
             std::vector<Read> r;
             r.emplace_back(addr, chunk_bytes);
+            const auto read_start = std::chrono::steady_clock::now();
             bool ok = false;
             try { backend.read_many(r, Phase::Diagnostics); ok = r[0].ok(); } catch (...) { ok = false; }
+            const double read_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - read_start).count();
             if (!ok) {
                 ++dbg_reads_fail;
-                // Hot chunks are retried later in the same sweep; cold chunks wait for the rotation.
-                if (st.score[ci] > 0 && st.attempts[ci] < 2) {
-                    ++st.attempts[ci];
-                    st.queue.push_back(ci);
+                ++st.fail_count[ci];
+                if (st.score[ci] > 0) {
+                    // Hot chunk: keep it hot. Cheap misses are retried later in the same cycle; a slow
+                    // timeout waits for the next cycle. Only repeated failures park the chunk for a while.
+                    if (read_ms <= fast_fail_ms && st.attempts[ci] < 2) {
+                        ++st.attempts[ci];
+                        st.queue.push_back(ci);
+                    } else if (st.fail_count[ci] >= (read_ms > fast_fail_ms ? 3 : 6)) {
+                        st.skip[ci] = bad_chunk_skip_sweeps;
+                        st.fail_count[ci] = 0;
+                    }
+                } else {
+                    // Cold chunk: an uncommitted chunk times out (up to ~0.5 s on the DMA), so park it.
+                    st.skip[ci] = bad_chunk_skip_sweeps;
                 }
                 continue;
             }
             ++dbg_reads_ok;
             ++ok_reads;
+            st.read_ok[ci] = 1;
+            st.fail_count[ci] = 0;
             const auto *b = r[0].data.data();
             for (std::uint32_t p = 0x40; p + 16 <= chunk_bytes; p += 4) {
                 float f[4];
@@ -235,12 +293,19 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 st.current.push_back({make_entity(*joints, 0x534B4500ULL), inst->world_pos});
             }
         }
-        if (st.queue_pos >= st.queue.size()) finish_sweep(st);
+        // Publish as soon as every hot chunk has been visited this cycle. Cold chunks are read
+        // with whatever budget is left and carried over to the next queue otherwise.
+        if (st.queue_pos >= st.hot_end) {
+            const std::size_t cut = std::min(st.queue_pos, st.queue.size());
+            std::vector<std::size_t> carry(st.queue.begin() + static_cast<std::ptrdiff_t>(cut),
+                                           st.queue.end());
+            finish_sweep(st, std::move(carry));
+        }
     }
     snap.entities.clear();
     snap.entities.reserve(st.published.size());
     for (const auto &f : st.published) snap.entities.push_back(f.entity);
-    status = feed_status(st, cam.has_value());
+    status = feed_status(st, st.cam_ok);
 }
 
 } // namespace baseline::skeleton
