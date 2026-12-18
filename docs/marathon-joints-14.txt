@@ -1,0 +1,14 @@
+pelvis 6
+chest 12
+neck 17
+head 1
+left_shoulder 18
+left_elbow 21
+left_hand 2
+right_shoulder 14
+right_elbow 20
+right_hand 74
+left_knee 8
+left_foot 29
+right_knee 7
+right_foot 28
