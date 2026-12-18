@@ -75,13 +75,35 @@ inline std::vector<Vec3> world_bones(const InstanceView &inst, const std::uint8_
 
 // GojiWare 14-joint contract (order matches baseline::bone_parents / bone_names).
 // Indices derived from the snap9 local rig height/lateral heuristic (docs/marathon-joints-14.txt).
+// This is the base layout shared by the 81-, 88- and 103-bone rigs; the rig kinds differ only in
+// how many extra finger/prop bones are inserted at index 22..25 and after the hand chain.
 inline constexpr std::array<int, 14> joint_bone_index =
     {6, 12, 17, 1, 18, 21, 2, 14, 20, 74, 8, 29, 7, 28}; // pelvis, chest, neck, head, l_sh, l_el, l_hand, r_sh, r_el, r_hand, l_knee, l_foot, r_knee, r_foot
 
-inline std::array<Vec3, 14> to_14_joints(const std::vector<Vec3> &world) {
+// Per-rig-kind 14-joint table. Live and snap9 samples show the 85-bone rig carries 2 extra bones
+// at index 22..27 and the 96-bone rig 4 extra bones at 22..29; every bone index >= 26 (hips, feet,
+// arms, hands: r_hand, l_foot, r_foot ...) is shifted by that amount. Examples (85 / 96):
+//   r_hand 74 -> 76 / 78, l_foot 29 -> 31 / 33, r_foot 28 -> 30 / 32, while pelvis 6, chest 12,
+//   neck 17, head 1, shoulders 18/14, elbows 21/20, hands 2, knees 8/7 stay put.
+// 81 / 88 / 103 use the base table (verified: 88-bone 1.66 m live rigs have feet at 28/29, hand at
+// 74; 103-bone live rig matches the base table; 96-bone snap9 rigs under the base table put the
+// feet at 1.26-1.29 m instead of the ground). Unknown counts fall back to the base table and the
+// pose check in skeleton_feed.hpp rejects implausible results.
+inline std::array<int, 14> joint_bone_index_for(std::int64_t count) {
+    int shift = 0;
+    if (count == 85) shift = 2;
+    else if (count == 96) shift = 4;
+    std::array<int, 14> out{};
+    for (std::size_t j = 0; j < 14; ++j)
+        out[j] = joint_bone_index[j] < 26 ? joint_bone_index[j] : joint_bone_index[j] + shift;
+    return out;
+}
+
+inline std::array<Vec3, 14> to_14_joints(const std::vector<Vec3> &world, std::int64_t count = 0) {
+    const auto map = joint_bone_index_for(count > 0 ? count : static_cast<std::int64_t>(world.size()));
     std::array<Vec3, 14> out{};
     for (std::size_t j = 0; j < 14; ++j) {
-        const int idx = joint_bone_index[j];
+        const int idx = map[j];
         if (idx >= 0 && std::size_t(idx) < world.size()) out[j] = world[std::size_t(idx)];
     }
     return out;
@@ -96,7 +118,7 @@ inline std::optional<std::array<Vec3, 14>> compose_14_joints(const std::uint8_t 
     if (!inst) return std::nullopt;
     const auto wb = world_bones(*inst, bones, bones_len);
     if (wb.size() != std::size_t(inst->count)) return std::nullopt;
-    return to_14_joints(wb);
+    return to_14_joints(wb, inst->count);
 }
 
 } // namespace baseline::skeleton

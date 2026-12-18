@@ -1,7 +1,29 @@
 > **Next session: read `docs/NEXT-SESSION.md` first** — consolidated live-verified
 > facts, file map, what is still mock in the UI, and the open work list.
 
-## Latest checkpoint — 2026-12-18 trails fixed: nearest-track matching
+## Latest checkpoint — 2026-12-18 per-rig-kind joint tables + collapsed rigs accepted
+
+User: not every skeleton loads and some are mixed up. Snap9 + live probes
+(`rigs_snap9.pkl` 81/85/88/96/103 rigs, `rigs_live.pkl` 81/88/103):
+- Rig formats differ by how many extra bones are inserted before index 26:
+  85-bone rigs +2 (r_hand 76, l_foot 31, r_foot 30), 96-bone rigs +4 (r_hand 78,
+  l_foot 33, r_foot 32); 81 / 88 / 103 keep the base table. Under the old base
+  table 96-rig feet landed at 1.26-1.29 m (the "mixed up" skeletons). New
+  `joint_bone_index_for(count)` in `skeleton_scan.hpp`, used by
+  `compose_14_joints` and `humanoid_pose_ok`; docs/marathon-joints-14.txt
+  rewritten with the tables and evidence.
+- "2.2 m" rigs are collapsed/downed poses: torso joints on the ground
+  (pelvis 0.13-0.21, chest 0.17-0.31, neck 0.13-0.54) with the head bone
+  raised (1.48-1.67) and bone 3 at 2.23-2.30. `humanoid_rig` now accepts zmax
+  1.4..2.45 and `humanoid_pose_ok` has a collapsed branch (also note ~6 of 16
+  81-bone snap9 rigs were lying rigs that the old 0.40..1.15 pelvis bound
+  rejected as torn -> "not every skeleton loads"). Box height 2.27 m for
+  zmax > 1.9 (`entity_height`), 1.66 m otherwise.
+- Tests: skeleton_scan covers the 85/96/103 tables, collapsed 85/88 2.2 m rigs
+  in the feed, torn-pose rejection on the 96 layout. CTest 18/18, exe copied.
+- Live confirmation pending (user): restart GojiWare from GojiWare-LATEST.
+
+## Checkpoint — 2026-12-18 trails fixed: nearest-track matching
 
 User: boxes "all over the place", lag, and ESP trails behind running players.
 Debug: `ents=8 tracked=8 ... torn=685 sweep=510 ... tick_ms=61`, one sample
