@@ -1,5 +1,6 @@
 #include "baseline/aim/live_scene.hpp"
 #include "baseline/core/camera.hpp"
+#include "baseline/games/skeleton_feed.hpp"
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -51,6 +52,15 @@ int main() {
         const Cam cam{{10, 2, 3}, {0, 0, 1}, {0, 1, 0}, {1, 0, 0}};
         const double hfov = 100.0;
         auto snap = make_snapshot(cam, hfov);
+        // The camera eye is recoverable from the snapshot view-projection (used for the local-player filter).
+        {
+            baseline::Vec3 eye;
+            CHECK(skeleton::camera_eye_from_vp(snap.view_projection, eye));
+            CHECK(near(eye.x, cam.eye[0]) && near(eye.y, cam.eye[1]) && near(eye.z, cam.eye[2]));
+            baseline::Matrix ident;
+            baseline::Vec3 none;
+            CHECK(!skeleton::camera_eye_from_vp(ident, none));
+        }
         auto world = [&](double fwd, double r, double u) {
             return Vec3{cam.eye[0] + cam.forward[0] * fwd + cam.right[0] * r + cam.up[0] * u,
                         cam.eye[1] + cam.forward[1] * fwd + cam.right[1] * r + cam.up[1] * u,
