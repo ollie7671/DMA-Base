@@ -12,6 +12,10 @@
 #include "baseline/aim/presets.hpp"
 #include "baseline/aim/simulation.hpp"
 #include "baseline/motion/abcurves_motion.hpp"
+#if __has_include(<makcu/makcu_c.h>)
+#include "baseline/devices/makcu.hpp"
+#define GOJI_HAVE_MAKCU 1
+#endif
 #include "baseline/core/report.hpp"
 #include "baseline/games/fixture.hpp"
 #include "baseline/games/adapter.hpp"
@@ -195,6 +199,10 @@ struct Runtime {
     std::shared_ptr<const baseline::AbcurvesModel> abc_model;
     std::unique_ptr<baseline::AbcurvesMotion> abc_motion;
     baseline::DryRunMouse abc_dry;
+#ifdef GOJI_HAVE_MAKCU
+    baseline::MakcuMouse abc_makcu;
+    bool abc_makcu_tried = false, abc_use_makcu = false;
+#endif
     bool abc_ready = false;
     unsigned long long abc_seed = 0;
     int abc_last_dx = 0, abc_last_dy = 0;
@@ -424,7 +432,21 @@ struct Runtime {
                         const double k = cfg.abc_strength * (1.0 - 0.5 * cfg.abc_smoothing);
                         const double sx = (ix * std::cos(ang) - iy * std::sin(ang)) * k;
                         const double sy = (ix * std::sin(ang) + iy * std::cos(ang)) * k;
-                        const auto rep = abc_motion->step_and_send(abc_dry, baseline::MotionIntent{sx, sy});
+#ifdef GOJI_HAVE_MAKCU
+                        if (!abc_makcu_tried) {
+                            abc_makcu_tried = true;
+                            try {
+                                abc_use_makcu = abc_makcu.connect("") && abc_makcu.connected();
+                            } catch (...) {
+                                abc_use_makcu = false;
+                            }
+                        }
+                        baseline::Mouse &abc_out = abc_use_makcu ? static_cast<baseline::Mouse &>(abc_makcu)
+                                                                 : static_cast<baseline::Mouse &>(abc_dry);
+#else
+                        baseline::Mouse &abc_out = abc_dry;
+#endif
+                        const auto rep = abc_motion->step_and_send(abc_out, baseline::MotionIntent{sx, sy});
                         abc_last_dx = rep.dx;
                         abc_last_dy = rep.dy;
                     } catch (const std::exception &e) {
