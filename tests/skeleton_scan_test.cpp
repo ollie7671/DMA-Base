@@ -159,8 +159,8 @@ int main() {
         CHECK(near(snap.entities[1].head.z, 4.5 + 1.66 * 2.0 / 96.0, 1e-3));
         CHECK(st.hot_chunks() == 2 && st.score[1] == 0 && st.hot_end == 2); // chunk 1 only had rejected/duplicate rigs
 
-        // --- a failed hot-chunk read (chunk 2 erased) is retried twice later in the same cycle, the
-        // chunk stays hot (its score is kept), and the other rig is still published.
+        // --- a failed hot-chunk read (chunk 2 erased): retried twice later in the same cycle, the
+        // chunk stays hot (score kept), and its tracked entity is kept while it is not seen.
         map->blocks.erase(skeleton::actor_range_start + 2 * skeleton::chunk_bytes);
         const auto fail_before = skeleton::dbg_reads_fail;
         const auto sweeps_before = st.sweep;
@@ -169,18 +169,38 @@ int main() {
         CHECK(skeleton::dbg_reads_fail >= fail_before + 3); // chunk 2 tried 3 times
         CHECK(st.score[2] == 3 && st.fail_count[2] == 3);   // unread hot chunk keeps its score (stays hot)
         CHECK(st.hot_chunks() == 2);
-        CHECK(snap.entities.size() == 1 && near(snap.entities[0].head.z, expected(1).z, 1e-3));
+        CHECK(snap.entities.size() == 2);                   // tracker keeps the unseen rig within expire_ticks
+        CHECK(st.tracked.size() == 2 && st.tracked[0].entity.id == 0x534B4500ULL && st.tracked[1].entity.id == 0x534B4501ULL);
 
-        // --- camera failure: the chain is re-checked within camera_check_every_ticks ticks, then ticks
-        // are not scanned, camfail counts, and the last published entities stay in the snapshot.
+        // --- local player exclusion: a rig whose root is the camera ground point (cam XY, z-1.5) is
+        // skipped and never published.
+        const baseline::Vec3 cam_pos{-151.5, -41.25, 8.75};
+        CHECK(skeleton::is_local_rig({-151.5, -41.25, 7.25}, cam_pos));
+        CHECK(!skeleton::is_local_rig({-151.5, -41.25, 4.5}, cam_pos));
+        CHECK(!skeleton::is_local_rig({-147.71, -63.93, 12.22}, cam_pos));
+        {
+            auto local_driver = std::make_unique<MapDriver>();
+            put_camera(*local_driver, base);
+            put_instance(*local_driver, skeleton::actor_range_start, 0x800, 81, {-151.5f, -41.25f, 7.25f}, wq);
+            Backend local_backend(std::move(local_driver));
+            skeleton::FeedState local_state;
+            Snapshot local_snap;
+            std::string local_status;
+            skeleton::feed_step(local_snap, local_backend, local_state, base, local_status, 8);
+            CHECK(local_state.local_skipped == 1 && local_snap.entities.empty() && local_state.tracked.empty());
+            CHECK(local_status.find("local=1") != std::string::npos);
+        }
+
+        // --- camera failure: ticks are not scanned, camfail counts, tracked entities persist while
+        // within expire_ticks and are dropped afterwards.
         map->blocks.erase(0x400000);
         const auto camfail_before = skeleton::dbg_cam_fail;
-        for (int i = 0; i < skeleton::camera_check_every_ticks + 1; ++i)
-            skeleton::feed_step(snap, backend, st, base, status, 4);
-        CHECK(!st.cam_ok && st.cam_fail_events >= 1);
-        CHECK(skeleton::dbg_cam_fail >= camfail_before + 1);
-        CHECK(snap.entities.size() == 1); // published set is kept while the camera is unreadable
+        skeleton::feed_step(snap, backend, st, base, status, 4);
+        CHECK(!st.cam_ok && st.cam_fail_events >= 1 && skeleton::dbg_cam_fail == camfail_before + 1);
+        CHECK(snap.entities.size() == 2); // tracked set is kept while the camera is unreadable
         CHECK(status.find("cam=0") != std::string::npos && status.find("camfail=") != std::string::npos);
+        for (int i = 0; i <= st.expire_ticks; ++i) skeleton::feed_step(snap, backend, st, base, status, 4);
+        CHECK(snap.entities.empty() && st.tracked.empty()); // not seen for expire_ticks -> dropped
         std::cout << "PASS: skeleton instance parse (f32 world pos), quat world transform, 81->14 joints, hot-chunk feed cycle, retry, dedupe/rig filters, camera skip\n";
         return 0;
     } catch (const std::exception &e) {
