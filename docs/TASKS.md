@@ -225,3 +225,8 @@ no application build/test rerun was needed for this documentation-only change.
       + aim output monitor, Connection = live snapshot card, ABCurves Jitter applied - commit
       1738323.
 - [ ] User live verification of all five items (see HANDOFF latest checkpoint).
+- [x] Smoothness (from the shared Marathon_ESP_src.zip hint): player array 0x34F047C8 fast path
+      with encrypted coords (XOR key from Unicorn-evaluated stub at module+*(u32*)(slot+0x124),
+      cached per RVA) - exact positions every tick, rigs merged onto them, synthetic aim bones
+      for array-only players - commit 62f9cf6. unicorn.dll sits in GojiWare-LATEST.
+- [ ] User live check: busy lobby `arr=` in goji-debug.txt > 0, boxes smooth, `tick_ms` lower.
