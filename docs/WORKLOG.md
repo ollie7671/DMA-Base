@@ -623,3 +623,12 @@ No writes to the target, no input, no validated entity offsets yet.
 - read_slots decodes them per slot (cached keys); synthetic mannequin uses decoded head/torso so
   aim targets real head/chest before any pose descriptor read. Test updated. CTest 18/18.
   Exe copied; docs FINDINGS/HANDOFF updated.
+
+## 2026-12-18 - actor-id join: persistent entity pool #84 (stride 0xB50, id 0x2400014A)
+
+- snap9: 13 distinct actor ids across 15 occupied slots (2 duplicate ids).
+- handle-pool descriptor #84 (base 0x1BAF22F0300, stride 0xB50) holds embedded 0x40-byte
+  entity records [quat][enc pos block][16B][actor id][key stub RVA]; decoded world positions.
+- REA 7.2.0 + Node 26 + JDK 25 installed in temp; Ghidra provider healthy; rea analyze on
+  scout-out/marathon-249798.img fails at Ghidra PeLoader (mangled PE header dirs).
+- FINDINGS updated.
