@@ -1371,6 +1371,31 @@ scaled by exactly 0.1 (uniform scale 0.1); the other 85 are rigid.
 - Not resolved: how entity slot -> skeleton instance (no direct pointer from
   slot), and the world placement of the 0x1BAD quat+pos/3x4 pose arrays.
 
+### LOCAL PLAYER SKELETON FOUND in snap9 (2026-12-17, unverified live yet)
+- Whole-snap9 scan for the skeleton-instance layout (unit quat at -0x10 before a
+  pos float4 w=1, count 10..300 at -0x28, ptr at -0x18) -> 142 candidates, e.g.
+  `pos@0x1BAD3F9D630 (-147.71,-63.93,12.22) count=81` = camera XY, z-1.5 (the
+  local player ground point!) and duplicate `0x1BAD484EB50` (same pos).
+- Struct @0x1BAD3F9D5F0: +0x00 ptr 0x1BAD41529E0 | +0x18 count 0x51=81 |
+  +0x28 ptr 0x1BAD3F9D6C0 (array of 81 x 32-byte `[quat(4f), pos(x,y,z,1)]`
+  bone transforms, model space: pos bbox [-0.28,-0.29,0]..[0.37,0.39,1.66] =
+  1.66 m tall humanoid, bone1 head-ish z=1.658) | +0x30 world quat
+  (0,0,0.711,0.703) | +0x40 world pos (-147.713,-63.933,12.225,1.0) |
+  +0x50 ptr + count 0x4c=76 | +0x70 ptr 0x1BAD3F9D670 | +0x80 second
+  sub-struct: +0x98 count 81, +0xa0 ptr 0x1BAD3F9E4A0, +0xb0 quat
+  (0.008,-0.008,-0.730,-0.684), +0xc0 pos (0.002,-0.037,-1.660,1) (model space).
+- World bone = world_pos + qrot(world_quat, bone_local_pos) -> bbox
+  [-148.1,-64.21,12.22]..[-147.42,-63.57,13.88]. Projected with snap9 camera
+  (v @ view @ proj) -> ASCII plot shows a vertical humanoid centered near the
+  crosshair (bone0 ndc -0.006,-65.8 w=0.03 [at the eye], bone1 0.015,1.333
+  w=0.18 [head]). Player is first-person under the camera.
+- xrefs to the local skeleton structs: only 2 - @0x1BAD418B460 -> 0x1BAD484EB10
+  and @0x1BAD492BA60 -> 0x1BAD484EA90 (=struct-0x80). No link to the PlayerArray
+  entity slots yet (entity slots still at (-159.56,-64.80,15.24) z=15.24 - those
+  13 may be spawn markers; the live skeletons have positions at the floor z).
+- Other 141 candidates are other actors (positions on the floor z -7..22,
+  counts 10..103).
+
 ### Next
 - Make a page-granular salvaged snapshot pair while the user moves (~2 min of
   movement; batch `p.memory.read([[page,4096],...])` in 8192-page chunks as in
