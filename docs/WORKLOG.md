@@ -708,3 +708,55 @@ No writes to the target, no input, no validated entity offsets yet.
   descriptor-table pool: obj = base+idx*stride; header = obj - [obj+8]; skip if header byte & 2; calls
   callback(ctx + count*0x30, handle, header, [ctx+0xc00], [ctx+0xc18]); next handle = [obj+0x18];
   returns 1 when callback says ok and increments ctx+0xc04 count. Not skeleton-specific.
+
+## 2026-12-19 - pool-84 entry +0x58 checked (snap9): not a class pointer, resolver return site
+
+- All 126 occupied pool-84 entries (0x1BAF2230300, stride 0xB50) carry the same +0x58 value
+  `0x7FF75E2EB3A8` = RVA 0x30F8B3A8 - the instruction right after the callback `call 0x7FF75CC85D90`
+  (RVA 0x2F925D90) inside the handle-chain resolver at RVA 0x30F8B311. Pool-wide constant, not a
+  per-entity/class code pointer; +0x50 is 0x964F9FFFFF, +0x60 0x774EBE23876E for the same entries.
+- Resolver re-disassembled from snap9 (capstone, 0x30F8B311..0x30F8B3E3): pool global via
+  [rip+0x561035E] at RVA 0x30F8B34B = 0x3659B6B0 (HANDLE_POOL); desc index = ((h>>13)|0xFFC0000)>>18
+  & (h>>13); idx = h & 0x1FFF; obj = desc.base + idx*stride; header = obj - [obj+8];
+  skip header&2; next handle = [obj+0x18] (-1 ends); callback match -> return 1, count++.
+- Callback 0x2F925D90 (disassembled): type-check helper calls 0x2F33D3D0 and 0x30617BE0, uses
+  header dword [header+4] and a matcher against [ctx+0xc18]; on match fills ctx+0x18=handle,
+  ctx+0x28=header, ctx+0x20=header+0x10; walks header+0x10 list until ctx word count limit.
+- No direct E8/E9 rel32 xrefs from .text (853 MB scan) to the resolver 0x30F8B311 or callback
+  0x2F925D90 -> callers reach them indirectly (VMProtect-virtualized code / function pointers);
+  classic call-xref search will not find the callers, need pointer references or dynamic evidence.
+- Pool-84 entries also carry FNV-looking u32 tags at +0xAC (0x80B54A85, 0x80AA943C; also at
+  +0xAB4) with small counts at +0xB0 (0xE5 / 0x0A); no match yet against common bone names
+  (FNV-1 / FNV-1a 32). Unverified lead.
+
+## 2026-12-19 - ref payload DLL anchors + local (no-DMA) probe toolkit
+
+- `ref\~*.tmp` are the real ref payload: native x64 DLLs (~126.7 MB, newest
+  `~328448281.tmp`, compiled Dec 15 2026 14:09:46, exactly the log's DLL date).
+  Copied one to `%TEMP%\opencode\bones\ref_payload.dll`, Ghidra 12.2 project
+  `%TEMP%\opencode\bones\ghidra_ref` (10,194 functions).  Decompiled the anchor
+  resolver `FUN_18015de10`: three signatures scanned in game .text +
+  validation helpers (`FUN_1801725d0` PlayerArray header: ptr +8, stride u32
+  +0x10 0x40..0x2000, count u32 +0x14 1..0x40; `FUN_180172670` three separate
+  globals ptr/stride/count 1..50000; `FUN_180172530` handle-pool global).
+  Signatures and full details: docs/REF-PAYLOAD-ANCHORS.md.
+- Verified against snap9 through `local_probe.find_pattern`/`cmd_anchors`
+  (read shim): PlayerArray sig 23 hits, valid global RVA 0x34f047c0 -> ptr
+  0x1bbe160a600 stride 0x370 count 32 (two other loose candidates pass ref's
+  check: 0x35121260 stride 0x538 count 26, 0x34f35100 stride 0x270 count 3);
+  master-table sig 2 hits, globals 0x34600f28 (ptr) / 0x34600f30 (stride) /
+  0x34600f38 (count) -> ptr 0x1bbe22cee80 stride 0x150 count 4983;
+  poolB sig 3 hits -> 0x3659b6b0 -> pool 0x1bac959f000 desc table 0x1bac959f080.
+- ref entity debug JSON (FUN_1801c1e10): per-entity `pose_handle` u32 (+0x38),
+  `pose_entity` u64 (+0x48), `hull_entity` (+0x50); handle resolver
+  FUN_180151b10 (index h & 0x1fff, descriptor (h>>13)&0x3ff).  Health search
+  FUN_18016fb60 walks 0x3800-byte chunks (dword 0x778 at +0x6c8 = stat-table
+  signature); hull/shell list FUN_180160220.  Bone source still open.
+- User pivot: stop DMA for offset discovery; Marathon will be installed on
+  this PC later for direct probing.  Added `scripts/local_probe.py`
+  (read-only OpenProcess+ReadProcessMemory+VirtualQueryEx: info/regions/read/
+  sig/anchors/posedump/image) - no driver needed; WDK is NOT installed (only
+  Windows SDK 10.0.26100.0 user-mode), winget available.  Docs: LOCAL-PROBE.md.
+  Tested on notepad.exe and snap9 read shim.
+- DMA link state during session: FPGA reachable (236 procs, Steam running),
+  Marathon.exe not running on the target.

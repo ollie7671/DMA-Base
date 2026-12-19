@@ -1,6 +1,12 @@
 > **Next session: read `docs/NEXT-SESSION.md` first** — consolidated live-verified
 > facts, file map, what is still mock in the UI, and the open work list.
 > **Complete 2026-12-18 session report: `docs/FINDINGS-2026-12-18.md`.**
+> **2026-12-19 pivot: `docs/REF-PAYLOAD-ANCHORS.md` + `docs/LOCAL-PROBE.md`** -
+> ref payload DLL found in `ref\~*.tmp`; its three anchor signatures
+> (PlayerArray / master table / handle pool) verified on snap9; local no-DMA
+> probe `scripts/local_probe.py` added (anchors, pose heap sweep, region/read/
+> sig/image).  User wants local direct probing once Marathon is installed on
+> this PC.  Bone/skeleton owner chain still open.
 
 ## Latest checkpoint — 2026-12-18 player-array record carries more encoded body points (torso/head/top)
 
