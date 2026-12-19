@@ -760,3 +760,21 @@ No writes to the target, no input, no validated entity offsets yet.
   Tested on notepad.exe and snap9 read shim.
 - DMA link state during session: FPGA reachable (236 procs, Steam running),
   Marathon.exe not running on the target.
+
+## 2026-12-19 (cont.) - ref skeleton/pose path found in the payload decompile
+
+- Followed chams render queue: FUN_180182020 -> FUN_1801758f0 (bone matrix
+  builder, GPU skinning) -> FUN_18017c0f0 (pose lookup).  Skeleton object:
+  +0 u32 type id, +4 u32 bone count N, +0x10 ptr to N x 0x30-byte (3x4)
+  bone matrices, +0x18 end ptr (validation: (end-ptr)>>2 == N*12).  The ref
+  0x7a0 entity record holds the skeleton pointer at +0x110, refcount handle
+  +0x118, world position +0x120; copied from 0x180-byte source records
+  (+0xC8/+0xD0/+0xD8/+0xE0) at state+0x73..0x74 (producer still unknown).
+  Full write-up in docs/REF-PAYLOAD-ANCHORS.md.
+- snap9 exact-layout scan for skeleton objects: 1 coincidental hit only
+  (0x1bae8abf058, type 0x21a0, N=80, vtable 0x7ff760458288); the 3x4 runs
+  of 81/84/85/88/96/103/105 matrices exist in snap9 (runs3x4_snap9.txt).
+- Binary Ninja found running with its UI MCP at 127.0.0.1:24642; opened
+  %LOCALAPPDATA%\BinaryNinjaResearch\bn17\Marathon.exe.bndb (PE view_7, base
+  0x140000000, end 0x17acf0120, entry 0x15cc4ae19).  Helper bn_mcp.py in temp.
+- User asked to keep doing offline analysis (no game on PC yet).

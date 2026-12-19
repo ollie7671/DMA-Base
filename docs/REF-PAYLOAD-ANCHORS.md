@@ -52,11 +52,61 @@ different run/build than snap9 - its `.text` bytes at the same RVAs differ
 (payload `.text` is the same build as that file though: its own signature hits
 decode to sane globals there).  Scan snap9 directly for live values.
 
+## Skeleton / pose path (continued decompile, 2026-12-19)
+
+Following the render queue from the "render: wanted=%u no_pose=%u ..." stats
+string found the pose consumer chain:
+
+- `FUN_180182020` - queue one chams mesh: calls `FUN_1801758f0` (pose apply)
+  and on success pushes a 0x68-byte queue entry (mesh, colours, bounds).
+- `FUN_1801758f0` - **bone matrix builder** (GPU skinning): takes the pose
+  context (r8 from `FUN_18017c0f0`), mesh, root transform, world pos, out
+  buffer.  For each `ushort` in `ctx+8 .. ctx+0x10` (remap array) it does
+  `out[k] = mesh_bind_matrix[remap[k]] * ctx_matrix[k] * root`, then adds
+  `world_pos - entity+0x120` to the translation column.  `ctx` layout:
+  `+4` u32 mesh/type id, `+8`/`+0x10` begin/end of ushort remap array,
+  `+0x20` pointer to 0x30-byte matrices.  Mesh layout: `+0` u32 id,
+  `+4` u32 bone count, `+0x10` ptr / `+0x18` end of `count x 0x30` bind
+  matrices.
+- `FUN_18017c0f0` - **pose lookup** for one entity record (0x7a0 stride):
+  checks flags `+0x161` (set) and `+0x15a` (clear); `rcx = [rec+0x110]`
+  (the **skeleton object**); `N = [rcx+4]` must be nonzero;
+  `([rcx+0x18] - [rcx+0x10]) >> 2 == N*12` i.e. **N x 0x30-byte bone
+  matrices at [rcx+0x10]**, end pointer at [rcx+0x18]; `[rcx+0]` u32 type id
+  is looked up in ref's pose table `DAT_180bd48a0` (entry stride 0xa8, via
+  hash map `FUN_180176cf0`).  Output ctx = `{pose_entry, rcx, rec+0x120}`.
+- `FUN_180160220` copies the skeleton pointer into the 0x7a0 record:
+  `rec+0x110 = src+0xC8` (from 0x180-byte source records at state+0x73..0x74),
+  `rec+0x118 = src+0xD0` (refcount handle), `rec+0x120/0x128 = src+0xD8/0xE0`
+  (world position).
+
+So ref's skeleton bones are **3x4 (0x30-byte) matrices inside a skeleton
+object**: `{u32 type_id, u32 bone_count, ?, ptr, end}` at +0/+4/+0x10/+0x18.
+That is a different, more direct format than our quat+local-pos 0x20-byte
+records.  The snap9 3x4 runs (`runs3x4_snap9.txt`, lengths 81/84/85/88/96/
+103/105) are this matrix format; an exact-layout scan of snap9 for skeleton
+objects (`E-P == N*0x30` + count at +4) found only one coincidental hit
+(`0x1bae8abf058`, type 0x21a0, count 80, element 0 vtable `0x7ff760458288`),
+i.e. the skeleton objects are not in the captured snap9 pages or the count
+sits elsewhere in that build - needs a local/live check.
+
+## Binary Ninja (installed, used via its built-in MCP)
+
+- Binary Ninja 5.x at `C:\Users\ollie\AppData\Local\Programs\Vector35\BinaryNinja`
+  (GUI running).  Its UI MCP is HTTP JSON-RPC at `http://127.0.0.1:24642/mcp`
+  (helper: `%TEMP%\opencode\bones\bn_mcp.py`, `list | call <tool> <json> | open <path>`).
+- `C:\Users\ollie\AppData\Local\BinaryNinjaResearch\bn17\Marathon.exe.bndb`
+  (706 MB, saved Dec 18 18:03) opened via `bn_open_item_open`: PE view
+  `view_7`, base 0x140000000, end 0x17acf0120, entry 0x15cc4ae19 (packed
+  disk exe - remember file bytes != snap9 runtime bytes in ~45% of .text).
+- Caveat for BN tools: files opened from the UI are not MCP-active until
+  `bn_binary_view_list` + `bn_binary_view_set_active`; `bn_function_decompile`
+  gives pseudo-C for a function address.
+
 ## Still open
 
-- Where ref gets the bone/pose transforms for its skeleton ESP (the entity
-  records carry `pose_handle`; the heap-sweep pose descriptor is not in the
-  first 2 MB of any of the 375 valid handle-pool descriptors in snap9).
+- Where the 0x180-byte source records (with skeleton pointer at +0xC8) come
+  from in game memory / how ref enumerates them (hull list producer).
 - The master-table entries look obfuscated (XOR/hash-like); not decoded yet.
-- Live verification needs Marathon running on the target (DMA is live, PID
-  absent at time of writing).
+- Live verification needs Marathon running (DMA link was up but Marathon.exe
+  absent; user will install the game on this PC for direct local probing).
