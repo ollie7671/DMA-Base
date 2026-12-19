@@ -72,9 +72,19 @@ string found the pose consumer chain:
   checks flags `+0x161` (set) and `+0x15a` (clear); `rcx = [rec+0x110]`
   (the **skeleton object**); `N = [rcx+4]` must be nonzero;
   `([rcx+0x18] - [rcx+0x10]) >> 2 == N*12` i.e. **N x 0x30-byte bone
-  matrices at [rcx+0x10]**, end pointer at [rcx+0x18]; `[rcx+0]` u32 type id
-  is looked up in ref's pose table `DAT_180bd48a0` (entry stride 0xa8, via
-  hash map `FUN_180176cf0`).  Output ctx = `{pose_entry, rcx, rec+0x120}`.
+  matrices at [rcx+0x10]**, end pointer at [rcx+0x18]; `[rcx+0]` u32 rig id
+  is looked up in ref's rig table `DAT_180bd48a0` (entry stride 0xa8, loaded
+  from the baked chams files by `FUN_180177130` - "loaded %s: %zu meshes,
+  %zu rigs, %zu cosmetic bodies").  Output ctx = `{rig_entry, rcx, rec+0x120}`.
+- **Which matrices are whose** (corrected 2026-12-19 evening): in
+  `FUN_1801758f0(param_1 = rig_entry, param_2 = skeleton object, ...)`:
+  `*param_2 == *(uint *)(rig_entry+4)` (rig id match); `param_2[1]` = N
+  (game side), `[param_2+0x10]`/`[param_2+0x18]` = game-side N x 0x30 matrix
+  array.  `rig_entry+8..+0x10` = ushort remap array, `rig_entry+0x20` =
+  baked 0x30-byte matrix array.  Per bone: `out[i] = M_skel[remap[i]] *
+  M_rig[i] * root`, then `world_pos - [rec+0x120]` added to the translation
+  column.  So `SKEL+0x10` holds the **live bone matrices** from the game;
+  the remap/bind data comes from ref's `marathon_chams_hd.bin`.
 - `FUN_180160220` copies the skeleton pointer into the 0x7a0 record:
   `rec+0x110 = src+0xC8` (from 0x180-byte source records at state+0x73..0x74),
   `rec+0x118 = src+0xD0` (refcount handle), `rec+0x120/0x128 = src+0xD8/0xE0`

@@ -778,3 +778,12 @@ No writes to the target, no input, no validated entity offsets yet.
   %LOCALAPPDATA%\BinaryNinjaResearch\bn17\Marathon.exe.bndb (PE view_7, base
   0x140000000, end 0x17acf0120, entry 0x15cc4ae19).  Helper bn_mcp.py in temp.
 - User asked to keep doing offline analysis (no game on PC yet).
+- (evening) Corrected role split in FUN_1801758f0: param_1 = baked rig entry
+  (ref's chams file: rig id +4, ushort remap +8..+0x10, baked matrices +0x20),
+  param_2 = game skeleton object (live N x 0x30 matrices +0x10..+0x18).
+  Rig table DAT_180bd48a0 (stride 0xa8) is loaded from the chams files by
+  FUN_180177130 ("loaded %s: %zu meshes, %zu rigs, %zu cosmetic bodies");
+  helpers FUN_180176cf0/180176a80/180176b40/180179e20 are hash-map getters.
+  Published docs/21-skeleton-object-and-pose-chain.md to the Astra notes repo
+  https://github.com/ollie7671/marathon-layout-notes (rebased over docs 09-20,
+  commit ac4ddc4; README anchors + docs/05 open-questions updated).
