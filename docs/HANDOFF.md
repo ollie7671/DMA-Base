@@ -6,7 +6,35 @@
 > (PlayerArray / master table / handle pool) verified on snap9; local no-DMA
 > probe `scripts/local_probe.py` added (anchors, pose heap sweep, region/read/
 > sig/image).  User wants local direct probing once Marathon is installed on
-> this PC.  Bone/skeleton owner chain still open.
+> this PC.  **Skeleton pointer found live (evening):** ref state
+> `DAT_180bcf980+0xe8` (payload RVA `0xbcf980`) holds 0x180-stride records
+> with `+0x110` -> SKEL `{type_id, N=81, vertex_count, ptr@+0x10, end@+0x18
+> == ptr+N*0x30}` (3x4 f32 bone matrices); verified on all 6 live hub
+> records with `scripts/ref_skel_finder.py`.  Game-side DMA source for a
+> standalone (no-ref) ESP still open.  See REF-PAYLOAD-ANCHORS.md.
+
+## Checkpoint - 2026-12-19 evening: live skeleton pointer confirmed (ref side)
+
+- Enabled ref chams (`Marathon.ini` chams flags; backup in
+  `%TEMP%\opencode\bones\Marathon.ini.bak`), restarted ref (PID 2620,
+  payload `~80483765.tmp` base `0x7FFBBB4A0000`, game PID 31080). Log showed
+  `no_pose=0`, `implausible_bones>0` (pose lookup running).
+- Decompiled `FUN_1800252a0` (render loop) / `FUN_180035f10` /
+  `FUN_1800397e0`: state `DAT_180bcf980` (`+0xd0` = 0x7a0 entity vector,
+  `+0xe8` = **0x180-byte animated-skeleton record vector**).  Chams
+  (`FUN_1801a5830` -> `FUN_18017c0f0`) reads `rec+0x110` = SKEL from the
+  0x180 records (gate +0x161 set / +0x15a clear).
+- Live: 6 records (handles 0x2CF87219, 0x18F89F84, 0x7FF89F1F, 0x6AF89F8A,
+  0x07F89EBF, 0x27F89FB7) -> SKEL type `0x80AA0D7A`, N=81, vertex_count 26,
+  ptr/end diff `0xf30 = N*0x30`, 3x4 float matrices (e.g. bone[1]
+  translation ~`(0.18, 0, 1.66)`).  SKELs are in ref's own heap (cached
+  copies, re-allocated per tick).
+- New script `scripts/ref_skel_finder.py` (direct ReadProcessMemory of the ref
+  process, no ref HTTP API, no DMA).  Docs: REF-PAYLOAD-ANCHORS.md "Live
+  confirmation" section; notes repo docs/21 updated.
+- Open: game-memory (DMA) source pointer for the SKEL (needed for
+  GojiWare standalone ESP); full `/dump` scans of game heap
+  0x1B9D0000000..0x1C500000000 saw no exact SKEL shape yet.
 
 ## Latest checkpoint — 2026-12-18 player-array record carries more encoded body points (torso/head/top)
 

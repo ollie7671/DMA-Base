@@ -68,7 +68,9 @@ string found the pose consumer chain:
   `+0x20` pointer to 0x30-byte matrices.  Mesh layout: `+0` u32 id,
   `+4` u32 bone count, `+0x10` ptr / `+0x18` end of `count x 0x30` bind
   matrices.
-- `FUN_18017c0f0` - **pose lookup** for one entity record (0x7a0 stride):
+- `FUN_18017c0f0` - **pose lookup** for one record (0x180 stride - see live
+  confirmation below; the caller `FUN_1801a5830` indexes `*param_3 +
+  idx*0x180` where `param_3` is the vector at state `DAT_180bcf980+0xe8`):
   checks flags `+0x161` (set) and `+0x15a` (clear); `rcx = [rec+0x110]`
   (the **skeleton object**); `N = [rcx+4]` must be nonzero;
   `([rcx+0x18] - [rcx+0x10]) >> 2 == N*12` i.e. **N x 0x30-byte bone
@@ -85,10 +87,12 @@ string found the pose consumer chain:
   M_rig[i] * root`, then `world_pos - [rec+0x120]` added to the translation
   column.  So `SKEL+0x10` holds the **live bone matrices** from the game;
   the remap/bind data comes from ref's `marathon_chams_hd.bin`.
-- `FUN_180160220` copies the skeleton pointer into the 0x7a0 record:
-  `rec+0x110 = src+0xC8` (from 0x180-byte source records at state+0x73..0x74),
-  `rec+0x118 = src+0xD0` (refcount handle), `rec+0x120/0x128 = src+0xD8/0xE0`
-  (world position).
+- `FUN_180160220` copies the skeleton pointer into a client record of a
+  different table: `rec+0x110 = src+0xC8`, `rec+0x118 = src+0xD0` (refcount
+  handle), `rec+0x120/0x128 = src+0xD8/0xE0` (world position).  Note the
+  source record here is 0x180-stride too but with the skeleton pointer at
+  +0xC8; the animated-skeleton records used by chams (below) carry it at
+  +0x110 instead.
 
 So ref's skeleton bones are **3x4 (0x30-byte) matrices inside a skeleton
 object**: `{u32 type_id, u32 bone_count, ?, ptr, end}` at +0/+4/+0x10/+0x18.
@@ -99,6 +103,47 @@ objects (`E-P == N*0x30` + count at +4) found only one coincidental hit
 (`0x1bae8abf058`, type 0x21a0, count 80, element 0 vtable `0x7ff760458288`),
 i.e. the skeleton objects are not in the captured snap9 pages or the count
 sits elsewhere in that build - needs a local/live check.
+
+## Live confirmation of the skeleton pointer (2026-12-19 17:20, ref PID 2620)
+
+Chams were enabled (`Marathon.ini`: `chams_enabled / team_chams_enabled /
+ai_chams_enabled = true`, backup at `%TEMP%\opencode\bones\Marathon.ini.bak`)
+and ref restarted; log then showed `no_pose=0` and `implausible_bones>0`
+(pose lookup running).  By decompiling the render loop caller
+`FUN_1800252a0` (called from `FUN_18021afd0`), its helper
+`FUN_180035f10` and `FUN_1800397e0`, the chams pose path was traced to the
+global state struct `DAT_180bcf980` (payload RVA `0xbcf980`):
+
+- `state+0xd0` vector {begin,end,cap}: 0x7a0-byte entity-info records
+  (`/entities`).  Live: 6 entries (slots 9,19,21,24,25,29); their `+0x110`
+  was 0 in this hub session.
+- `state+0xe8` vector {begin,end,cap}: **0x180-byte animated-skeleton
+  records** - this is the array chams iterates (`FUN_1801a5830` param_3).
+  `FUN_180035f10` returns both vector pointers as out-params; `FUN_1800252a0`
+  feeds `+0xe8` to `FUN_1800397e0` (filter snapshot into
+  `DAT_180bcf820+0x40`, empty at rest) and then to `FUN_1801a5830`.
+  Record layout (observed): `+0x00` f32 x,y,z (world pos), `+0x10` u32
+  handle (matches `/skeletons` handle), `+0x110` u64 **SKEL pointer**,
+  `+0x120` u64 pose entity (0), `+0x130..+0x138` f32 (velocity),
+  `+0x140` f64 timestamp/time, `+0x159`/`+0x15a` 0, `+0x161` 1 (gate).
+- **SKEL object** (read from the `+0x110` pointer): `+0x00` u32 type_id
+  (rig key, e.g. `0x80AA0D7A`), `+0x04` u32 bone_count N (81), `+0x08` u32
+  vertex_count (26), `+0x0c` pad, `+0x10` u64 ptr, `+0x18` u64 end
+  (`end - ptr == N*0x30`), `+0x20` u64 cap.  Bone array: N rows of 12 f32 =
+  3x4 row-major affine matrices (orthonormal rows; translation in
+  elements 3/7/11).  All 6 live records validated (`end-ptr=0xf30`,
+  `N*0x30=0xf30`), e.g. rec0: handle `0x2CF87219`, SKEL `0x1DEAF294CD0`,
+  type `0x80AA0D7A`, N=81, ptr `0x1DEACE66310`, bone[1] translation
+  `(0.1793, 0, 1.6600)`.
+- Both SKEL headers/bone arrays and the record vector live in ref's own
+  heap (ref's cached copy of DMA-read skeleton data); they are re-allocated
+  across ticks (pointer values rotate within the same heap).  `ref` payload
+  base in that run was `0x7FFBBB4A0000` (module `~80483765.tmp`); RVAs are
+  stable (`state = base + 0xbcf980`).
+- Reproduce with `scripts/ref_skel_finder.py` (reads ref process memory via
+  ReadProcessMemory, no ref HTTP API, no DMA): prints each record's handle,
+  world pos, SKEL pointer, type/N/ptr/end and first bone matrices, optional
+  `--json`.
 
 ## Binary Ninja (installed, used via its built-in MCP)
 
@@ -115,6 +160,12 @@ sits elsewhere in that build - needs a local/live check.
 
 ## Still open
 
+- The live SKEL objects found are ref-side copies in ref's heap; the
+  game-memory pointer/offset ref reads through DMA to build them (for a
+  standalone ESP without ref) is not identified yet.  Game-memory `/dump`
+  scans over `0x1B9D0000000..0x1C500000000` found no exact SKEL shape (the
+  0x180 records' handles are ref-side handles; the game-side source struct is
+  still unknown).
 - Where the 0x180-byte source records (with skeleton pointer at +0xC8) come
   from in game memory / how ref enumerates them (hull list producer).
 - The master-table entries look obfuscated (XOR/hash-like); not decoded yet.

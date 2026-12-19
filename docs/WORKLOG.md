@@ -787,3 +787,31 @@ No writes to the target, no input, no validated entity offsets yet.
   Published docs/21-skeleton-object-and-pose-chain.md to the Astra notes repo
   https://github.com/ollie7671/marathon-layout-notes (rebased over docs 09-20,
   commit ac4ddc4; README anchors + docs/05 open-questions updated).
+
+## 2026-12-19 (late) - live skeleton pointer confirmed via ref state vector
+
+- Enabled chams in ref\Marathon Configs\Marathon.ini (backup
+  %TEMP%\opencode\bones\Marathon.ini.bak), restarted ref (PID 2620).  Log
+  `[chams] render: wanted=.. no_pose=0 .. implausible_bones=..` shows the
+  pose path running.
+- Decompiled the chams caller FUN_1800252a0 (caller FUN_18021afd0), helper
+  FUN_180035f10 and filter FUN_1800397e0: global state DAT_180bcf980 has
+  +0xd0 = vector of 0x7a0 entity records, +0xe8 = vector of 0x180-byte
+  animated-skeleton records (out-params of FUN_180035f10).  FUN_1801a5830
+  iterates +0xe8 by 0x180, calls FUN_18017c0f0(rec) which reads SKEL =
+  [rec+0x110] when byte +0x161 != 0 and +0x15a == 0.
+- Live ref memory: +0xe8 vector 6 records; each +0x10 handle matches
+  /skeletons handles; +0x110 -> SKEL {type 0x80AA0D7A, N=81, vc=26,
+  ptr@+0x10, end@+0x18, cap@+0x20}, end-ptr = 0xf30 = 81*0x30.  Bone array
+  is N x 0x30 bytes of 12 f32 (3x4 row-major affine); bone[1] translation
+  ~(0.18, 0, 1.66).  SKEL/bones live in ref heap (cached copies) and rotate
+  between ticks.  The 0x7a0 entity records in +0xd0 still had +0x110 = 0.
+- Added scripts/ref_skel_finder.py (ReadProcessMemory of ref pid; optional
+  --json; prints handle/pos/SKEL/type/N/ptr/end + first bones).  No ref HTTP
+  API used.
+- Updated docs/REF-PAYLOAD-ANCHORS.md (Live confirmation section + Still
+  open) and notes repo docs/21-skeleton-object-and-pose-chain.md.
+- Open: game-side (DMA) source of these SKEL objects for a standalone
+  no-ref ESP; game-heap /dump scans 0x1B9D0000000..0x1C500000000 found no
+  exact SKEL shape; matrix runs at 0x1bc5e569850 (106) / 0x1bc62569140 (105)
+  are the closest candidates yet.
