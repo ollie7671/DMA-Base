@@ -152,11 +152,16 @@ public:
                                 smooth_vp = snapshot.view_projection;
                                 have_vp = true;
                             } else {
+                                // Compare relative change: the projection difference scales the translation
+                                // column of the VP (e.g. m[3] = view.x * proj[0] ~ 124 changes by ~5.4), so an
+                                // absolute threshold looked like a huge camera move and never smoothed.
                                 double d = 0;
-                                for (int i = 0; i < 16; ++i)
-                                    d = std::max(d, std::abs(double(snapshot.view_projection.m[i]) - double(smooth_vp.m[i])));
-                                if (d < 0.2) {
-                                    const float a = 0.35f;
+                                for (int i = 0; i < 16; ++i) {
+                                    const double a0 = snapshot.view_projection.m[i], b0 = smooth_vp.m[i];
+                                    d = std::max(d, std::abs(a0 - b0) / std::max(1.0, std::max(std::abs(a0), std::abs(b0))));
+                                }
+                                if (d < 0.15) {
+                                    const float a = 0.2f;
                                     for (int i = 0; i < 16; ++i)
                                         smooth_vp.m[i] += (snapshot.view_projection.m[i] - smooth_vp.m[i]) * a;
                                     snapshot.view_projection = smooth_vp;
@@ -221,6 +226,21 @@ public:
                         }
                         snapshot.telemetry = backend.telemetry();
                         if (demo) snapshot.status = "DEMO | " + snapshot.status;
+                        if (std::getenv("GOJI_TRACE")) {
+                            const char *tmp = std::getenv("TEMP");
+                            std::string path = std::string(tmp ? tmp : ".") + "\\goji-trace.txt";
+                            if (FILE *tf = nullptr; fopen_s(&tf, path.c_str(), "a") == 0 && tf) {
+                                const auto &vp = snapshot.view_projection.m;
+                                std::fprintf(tf, "t=%llu wr=%d vp=%.5f,%.5f,%.5f,%.5f n=%zu", (unsigned long long)snapshot.sequence,
+                                             int(snapshot.world_ready), vp[0], vp[5], vp[10], vp[15], snapshot.entities.size());
+                                for (const auto &e : snapshot.entities) {
+                                    std::fprintf(tf, " | %llx %.3f,%.3f,%.3f", (unsigned long long)e.id, e.feet.x, e.feet.y, e.feet.z);
+                                    if (e.bones.size() >= 14) std::fprintf(tf, " b3=%.3f,%.3f,%.3f", e.bones[3].x, e.bones[3].y, e.bones[3].z);
+                                }
+                                std::fprintf(tf, "\n");
+                                std::fclose(tf);
+                            }
+                        }
                         mailbox.publish(std::move(snapshot));
                         std::this_thread::sleep_until(tick + std::chrono::milliseconds(16));
                     }
