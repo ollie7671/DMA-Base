@@ -91,10 +91,17 @@ inline bool camera_eye_from_vp(const baseline::Matrix &m, baseline::Vec3 &eye) {
 // exact C++ constants to paste here); see docs/MARATHON-OFFSETS.md.
 // Swept in 1 MiB chunks; the first sweep visits all 71 chunks, later sweeps visit the chunks
 // that recently produced rigs plus a small round-robin slice of the rest.
-inline constexpr std::uint64_t actor_range_start = 0x1B9DB400000ULL; // session 2026-12-19 (PID 31080)
+inline constexpr std::uint64_t actor_range_start = 0x1B9DB400000ULL; // session 2026-12-19 (PID 31080); stale windows are auto-hunted
 inline constexpr std::uint32_t actor_range_size = 0x4700000u; // 71 MiB
 inline constexpr std::uint32_t chunk_bytes = 0x100000u;
 inline constexpr std::size_t actor_chunks = actor_range_size / chunk_bytes;
+// Auto window hunt: the 0x50 pose-descriptor arena is a per-session heap allocation.  When the
+// configured window is stale (full sweep found no rigs while player-array actors exist) the feed
+// scans this heap-arena range (covers every observed window: 0x1BAD38.. old, 0x1B9DB4.. new), a few
+// 1 MiB chunks per tick, for a humanoid pose descriptor; the first hit becomes the new window.
+inline constexpr std::uint64_t hunt_range_start = 0x1B9C0000000ULL;
+inline constexpr std::uint64_t hunt_range_end = 0x1BB40000000ULL;
+inline constexpr int hunt_chunks_per_tick = 6;
 
 // Player rigs seen in snap9/live: 81 / 85 / 88 / 96 / 103 bones; 10..59 bone instances are props/weapons.
 inline bool humanoid_count(std::int64_t n) { return n >= 75 && n <= 160; }
@@ -210,6 +217,9 @@ struct FeedState {
     bool have_cam = false;
     baseline::Vec3 cam{}; // last camera position (the local player's rig root is at cam.x, cam.y, cam.z - 1.5)
     std::uint64_t tick = 0, next_id = 0;
+    std::uint64_t window_start = actor_range_start; // live pose-descriptor heap window (auto-relocated)
+    std::uint64_t hunt_cursor = 0; // next 1 MiB chunk address to test in the auto hunt; 0 = idle
+    int auto_window = 0;           // window relocations performed by the auto hunt
     int expire_ticks = 12;          // drop an entity not seen for this many ticks (~0.4 s)
     int local_skipped = 0;          // candidates skipped as the local player's own rig
     int model_skipped = 0;          // candidates skipped as model-space copies at the origin
@@ -375,7 +385,9 @@ inline void finish_sweep(FeedState &st, std::vector<std::size_t> carry) {
     // A hot chunk only cools down when it was actually read and held no rigs; a chunk that could
     // not be read this cycle keeps its score (and stays hot) so a transient read failure does not
     // make its players disappear.
+    bool any_found = false;
     for (std::size_t i = 0; i < actor_chunks; ++i) {
+        if (st.found[i] > 0) any_found = true;
         if (st.found[i] > 0) st.score[i] = 3;
         else if (st.read_ok[i]) st.score[i] = std::max(0, st.score[i] - 1);
     }
@@ -383,6 +395,14 @@ inline void finish_sweep(FeedState &st, std::vector<std::size_t> carry) {
     for (auto &s : st.skip)
         if (s > 0) --s;
     build_queue(st, std::move(carry));
+    // Stale window: a full sweep found no rig at all while player-array actors exist -> start
+    // the auto window hunt over the heap arena (the window moves with every game session).
+    if (!any_found && st.tracked.empty() && st.hunt_cursor == 0) {
+        std::size_t nonlocal = 0;
+        for (const auto &p : st.arr.players)
+            if (!p.local) ++nonlocal;
+        if (nonlocal > 0) st.hunt_cursor = hunt_range_start;
+    }
 }
 
 inline std::string hex_str(int v) {
@@ -601,7 +621,10 @@ inline std::string feed_status(const FeedState &st, bool cam) {
                                     (st.probe.inner_off ? "+" + hex_str(st.probe.inner_off) : std::string()) + ":" +
                                     std::to_string(st.probe.skel_layout) + "(" + std::to_string(st.probe.confirm) + ")"
                               : std::string("-")) +
-           " hpc=" + (st.probe.hp_off >= 0 ? hex_str(st.probe.hp_off) + ":" + std::to_string(int(st.probe.hp_val)) : std::string("-"));
+           " hpc=" + (st.probe.hp_off >= 0 ? hex_str(st.probe.hp_off) + ":" + std::to_string(int(st.probe.hp_val)) : std::string("-")) +
+           " win=" + [&] { char wb[24]; std::snprintf(wb, sizeof wb, "0x%llx", static_cast<unsigned long long>(st.window_start)); return std::string(wb); }() +
+           " autowin=" + std::to_string(st.auto_window) +
+           " hunt=" + (st.hunt_cursor ? [&] { char hb[24]; std::snprintf(hb, sizeof hb, "0x%llx", static_cast<unsigned long long>(st.hunt_cursor)); return std::string(hb); }() : std::string("-"));
 }
 
 // One acquisition tick: verify the camera chain at the start of a cycle (skip scanning outside a
@@ -681,7 +704,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             if (cold && cold_attempts >= cold_attempts_per_tick) break;
             ++st.queue_pos;
             if (cold) ++cold_attempts;
-            const Address addr = actor_range_start + std::uint64_t(ci) * chunk_bytes;
+            const Address addr = st.window_start + std::uint64_t(ci) * chunk_bytes;
             std::vector<Read> r;
             r.emplace_back(addr, chunk_bytes);
             const auto read_start = std::chrono::steady_clock::now();
@@ -965,6 +988,47 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                                            st.queue.end());
             finish_sweep(st, std::move(carry));
         }
+    }
+    // Auto window hunt: when the configured heap window is stale (a full sweep found no rigs while
+    // player-array actors exist) scan the heap arena a few 1 MiB chunks per tick for a humanoid
+    // 0x50 pose descriptor; the first hit becomes the new sweep window.
+    if (st.cam_ok && st.hunt_cursor != 0) {
+        int budget_h = hunt_chunks_per_tick;
+        while (budget_h-- > 0 && st.hunt_cursor < hunt_range_end) {
+            const Address addr = st.hunt_cursor;
+            st.hunt_cursor += chunk_bytes;
+            std::vector<Read> r;
+            r.emplace_back(addr, chunk_bytes);
+            bool ok = false;
+            try { backend.read_many(r, Phase::Diagnostics); ok = r[0].ok(); } catch (...) { ok = false; }
+            if (!ok) continue;
+            const auto *b = r[0].data.data();
+            bool hit = false;
+            for (std::uint32_t p = 0x40; p + 16 <= chunk_bytes; p += 4) {
+                float f[4];
+                std::memcpy(f, b + p, 16);
+                if (f[3] != 1.0f || !(std::abs(f[0]) < 2000) || !(std::abs(f[1]) < 2000) || !(std::abs(f[2]) < 2000))
+                    continue;
+                const auto inst = parse_instance(b + p - 0x40, 0x50);
+                if (!inst || !humanoid_count(inst->count)) continue;
+                if (is_model_space(inst->world_pos)) continue;
+                hit = true;
+                break;
+            }
+            if (hit) {
+                st.window_start = addr;
+                st.hunt_cursor = 0;
+                ++st.auto_window;
+                st.sweep = 0;
+                std::fill(st.score.begin(), st.score.end(), 0);
+                std::fill(st.skip.begin(), st.skip.end(), 0);
+                std::fill(st.fail_count.begin(), st.fail_count.end(), 0);
+                std::fill(st.strikes.begin(), st.strikes.end(), 0);
+                build_queue(st, {});
+                break;
+            }
+        }
+        if (st.hunt_cursor >= hunt_range_end) st.hunt_cursor = 0;
     }
     // Drop tracks not seen for expire_ticks, then publish the rest every tick.
     st.tracked.erase(std::remove_if(st.tracked.begin(), st.tracked.end(),

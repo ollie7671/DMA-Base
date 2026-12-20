@@ -105,11 +105,18 @@ chunks that rotate every tick; the window is *not* a module global:
 | 2026-12-19 (current) | 31080 | `0x1B9DB400000 .. 0x1B9DFB00000` (71 MiB) | 4 MiB blocks `0x1b9db4..`, `0x1b9dbc..`, `0x1b9dc4..`, `0x1b9dcc..`, `0x1b9dd4..`, `0x1b9ddc..`, one stray at `0x1b9df4..`; 104 descriptors with non-zero position |
 | 2026-12-18 | 21520 | `0x1BAD3800000 .. 0x1BAD7F00000` (71 MiB) | see NEXT-SESSION |
 
-After a game update / relaunch run `python scripts/marathon_offsets.py scan-window`
-(it prints the exact `actor_range_start` / `actor_range_size` constants and fails
-in ~2 min if the window is wrong: zero hits) and paste them into
-`include/baseline/games/skeleton_feed.hpp` (currently `0x1B9DB400000` /
-`0x4700000`). GojiWare `goji-debug.txt` then shows `skelfeed ... tracked>0 hits>0`.
+**Auto-hunt (no manual step needed):** `skeleton_feed.hpp` now carries the last
+known window as `actor_range_start` (`0x1B9DB400000` / `0x4700000`) and, when a
+full sweep finds no rig while player-array actors exist, automatically hunts
+`hunt_range_start..hunt_range_end` (`0x1B9C0000000..0x1BB40000000`, 6 MiB per
+tick in 1 MiB chunks) for the first humanoid 0x50 pose descriptor and relocates
+`window_start` there (`auto_window++`, re-runs discovery). `goji-debug.txt`
+status now shows `win=0x… autowin=N hunt=0x…|-`. The hunt range covers every
+observed arena (0x1BAD38.. old, 0x1B9DB4.. new); if a future session puts it
+outside, widen `hunt_range_start/end` in `skeleton_feed.hpp`.
+Manual fallback is still available: `python scripts/marathon_offsets.py
+scan-window` prints the exact constants. Recovery step 3 is therefore optional
+(verify only).
 
 ## 5. What GojiWare uses (all self-contained, no ref)
 

@@ -72,6 +72,10 @@
   actor_range_start = `0x1B9DB400000` (size `0x4700000`); rebuilt GojiWare.exe
   (ctest 18/18, live ref-closed run: tracked=17..29, rig=81 real bones,
   hits=1705..2573); copied to GojiWare-LATEST/GojiWare.exe (old .exe.bak).
+  Auto skeleton-window hunt added: dry sweep + array actors -> scan
+  0x1B9C0000000..0x1BB40000000 (6 MiB/tick) for a humanoid 0x50 descriptor and
+  relocate `window_start` (status `win= autowin= hunt=`); unit test added
+  (ctest 18/18); old exe keeps `.exe.bak`.
 
 ## Latest checkpoint — 2026-12-18 player-array record carries more encoded body points (torso/head/top)
 

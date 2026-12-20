@@ -924,6 +924,18 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   spawned a fresh track each tick.  Merge now keeps the rig-derived kind/label.
   Live re-run: `ents=4 players=2 ai=2 arr=1 tracked=4 hits=2488` (no dupes).
   Rebuilt, ctest 18/18, exe copied to GojiWare-LATEST.
+- Auto skeleton-window hunt (2026-12-19 late): `skeleton_feed.hpp` no longer
+  needs a manual rerun after a relaunch.  A dry full sweep with array actors
+  present starts `hunt_cursor` over `hunt_range_start..hunt_range_end`
+  (0x1B9C0000000..0x1BB40000000), 6 x 1 MiB chunks/tick; the first humanoid
+  0x50 pose descriptor chunk becomes `window_start` (fields `window_start`,
+  `hunt_cursor`, `auto_window`; feed status `win=`/`autowin=`/`hunt=`).
+  New unit test in tests/skeleton_scan_test.cpp (stale window + one array
+  actor + rig 3 chunks into the hunt range -> relocated, rig tracked);
+  ctest 18/18.  Live stale-window run (actor_range_start forced to the old
+  0x1BAD3800000): sweep found 0 rigs; hunt is gated on non-local array actors
+  and the hub was empty at test time (arr=0), so live relocation was verified
+  by the unit test rather than in-session.
 - New `docs/MARATHON-OFFSETS.md`: anchor table with live values, validation
   and .text signatures, handle bit layout, player slot layout, 0x50 pose
   descriptor / 0x20 bone record, session-dependent heap window table, update

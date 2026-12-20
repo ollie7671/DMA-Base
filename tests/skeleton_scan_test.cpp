@@ -773,6 +773,52 @@ int main() {
             CHECK(psnap.entities.size() == 1 && psnap.entities[0].bones.size() == 14 && psnap.entities[0].rig_bones == 81);
             CHECK(near(psnap.entities[0].bones[0].z, 0.97, 1e-3) && near(psnap.entities[0].feet.x, 20.0, 1e-3));
         }
+        // --- auto window hunt: when a full sweep finds no rigs while a player-array actor exists,
+        // the feed hunts the heap arena and relocates the sweep window to the first chunk holding
+        // a humanoid 0x50 pose descriptor (the skeleton heap moves with every game session).
+        {
+            auto hd = std::make_unique<MapDriver>();
+            auto *hm = hd.get();
+            put_camera(*hm, base);
+            const Address list = 0x1BAD9100000ULL;
+            std::vector<std::uint8_t> arr(player_array::stride * player_array::slots, 0);
+            auto slotp = [&](std::uint32_t i) { return arr.data() + std::size_t(i) * player_array::stride; };
+            const float lp[4] = {-151.5f, -41.25f, 7.25f, 1.0f};
+            std::memcpy(slotp(3) + player_array::off_plain, lp, 16);
+            const std::uint64_t key = 0x1122334455667788ULL;
+            const float ep[4] = {-150.5f, -40.5f, 0.0f, 1.f};
+            std::uint64_t q[2];
+            std::memcpy(q, ep, 16);
+            q[0] ^= key;
+            q[1] ^= key;
+            std::memcpy(slotp(5) + player_array::off_enc, q, 16);
+            const std::uint32_t krva = 0x20000;
+            std::memcpy(slotp(5) + player_array::off_key_rva, &krva, 4);
+            hm->blocks[list] = arr;
+            auto put_at = [&](Address addr, const void *src, std::size_t n) {
+                const Address page = addr & ~0xFFFULL;
+                if (!hm->blocks.count(page)) hm->blocks[page] = std::vector<std::uint8_t>(0x1000, 0);
+                std::memcpy(hm->blocks[page].data() + (addr - page), src, n);
+            };
+            const std::uint64_t lv = list;
+            put_at(base + player_array::rva_player_list, &lv, 8);
+            put_at(base + player_array::rva_local_pos, lp, 16);
+            // the stale window (default actor_range_start) is empty; the rig sits 3 chunks into
+            // the hunt range instead.
+            const Address hchunk = skeleton::hunt_range_start + 3 * skeleton::chunk_bytes;
+            put_instance(*hm, hchunk, 0x2000, 81, {-150.5f, -40.5f, 0.0f}, {0, 0, 0, 1});
+            Backend hb(std::move(hd));
+            skeleton::FeedState hs;
+            hs.arr.keys[krva] = key;
+            Snapshot hsnap;
+            std::string hstatus;
+            skeleton::feed_step(hsnap, hb, hs, base, hstatus, 8); // dry sweep -> hunt -> relocate
+            CHECK(hs.hunt_cursor == 0 && hs.auto_window == 1);
+            CHECK(hs.window_start == hchunk && hs.sweep == 0);
+            CHECK(hstatus.find("autowin=1") != std::string::npos);
+            for (int i = 0; i < 12 && hs.tracked.empty(); ++i) skeleton::feed_step(hsnap, hb, hs, base, hstatus, 8);
+            CHECK(!hs.tracked.empty() && hs.tracked[0].entity.rig_bones == 81 && hs.tracked[0].entity.bones.size() == 14);
+        }
         std::cout << "PASS: skeleton instance parse (f32 world pos), quat world transform, per-rig-kind 14-joint tables (81/88/103 base, 85 +2, 96 +4), collapsed 2.2 m rigs, hot-chunk feed cycle, retry, dedupe/rig filters, camera skip, player array decrypt, feed merge, component probe (inline, pointer, nested)\n";
         return 0;
     } catch (const std::exception &e) {
