@@ -54,6 +54,12 @@ public:
         if(static_cast<unsigned>(b)>=5) { error_="Invalid button"; return false; }
         return result(makcu_mouse_button_state(device_,native(b),&pressed));
     }
+    // Cached physical button mask from the SDK button monitor (bit i = button i pressed).
+    std::uint8_t get_mask() const {
+        uint8_t m=0;
+        if(!device_ || makcu_get_button_mask(device_,&m)!=MAKCU_SUCCESS) return 0;
+        return m;
+    }
     // Latched physical press since the previous call (SDK km.catch_* command, blocking serial
     // round trip up to ~50 ms).  Returns 1 = pressed since last call, 0 = not pressed, -1 = error.
     int catch_press(Button b) {

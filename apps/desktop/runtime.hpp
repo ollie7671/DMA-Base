@@ -353,9 +353,15 @@ struct Runtime {
     void makcu_disconnect() { abc_makcu.disconnect(); abc_use_makcu = false; abc_makcu_tried = false; makcu_status = "disconnected"; }
     // Try once (auto-detect or the manual COM port) to bring the MAKCU output online; the UI
     // connect button / disconnect resets the one-shot so it can be retried at any time.
+    // Bring the MAKCU output online (auto-detect or the manual COM port).  A failed attempt (e.g.
+    // the COM port temporarily held by another program) is retried every 2 s instead of latching
+    // the failure for the rest of the session.
     void makcu_auto_connect() {
         if (abc_makcu.connected()) { abc_use_makcu = true; return; }
-        if (abc_makcu_tried) return;
+        static Clock::time_point last_try{};
+        const auto now = Clock::now();
+        if (abc_makcu_tried && now - last_try < std::chrono::seconds(2)) return;
+        last_try = now;
         makcu_connect(makcu_port);
     }
     unsigned long long makcu_moves = 0, makcu_move_fail = 0;

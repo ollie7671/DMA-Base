@@ -34,13 +34,14 @@ int main(int argc,char** argv) {
             const auto t0=std::chrono::steady_clock::now();
             std::array<bool,5> prev{};
             bool first=true;
+            int catch_err=0, catch_ok=0;
             while(std::chrono::duration<double>(std::chrono::steady_clock::now()-t0).count() < seconds) {
                 for(int i=0;i<5;++i) {
                     bool st=false;
                     const bool ok=mouse.state(btn[i],st);
                     if(first || st!=prev[i]) {
                         const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count();
-                        std::cout<<ms<<" ms  state("<<name[i]<<")="<<(ok?(st?"pressed":"released"):"ERR")<<std::endl;
+                        std::cout<<ms<<" ms  state("<<name[i]<<")="<<(ok?(st?"pressed":"released"):"ERR")<<" mask="<<int(mouse.get_mask())<<std::endl;
                         prev[i]=st;
                     }
                 }
@@ -52,9 +53,11 @@ int main(int argc,char** argv) {
                         const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count();
                         std::cout<<ms<<" ms  catch("<<name[i]<<")=pressed"<<std::endl;
                     }
+                    if(c<0) ++catch_err; else ++catch_ok;
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(15));
             }
+            std::cout<<"catch ok="<<catch_ok<<" err="<<catch_err<<" final mask="<<int(mouse.get_mask())<<std::endl;
         }
         mouse.disconnect(); return 0;
     } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }
