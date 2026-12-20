@@ -562,6 +562,8 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
         ImGui_ImplWin32_NewFrame();
         io.DeltaTime = static_cast<float>(frame_ms / 1000.0);
         ImGui::NewFrame();
+        if (io.DisplaySize.x > 1.f && io.DisplaySize.y > 1.f)
+            runtime.acquisition.display_aspect.store(static_cast<double>(io.DisplaySize.x) / static_cast<double>(io.DisplaySize.y));
         // Aim runs every frame (not only on the lab page) so the live aimbot and the fuser overlay keep ticking.
         runtime.tick_aim(frame_ms, state.profile, runtime.window_focused, !io.WantTextInput, key_down, key_edges);
 

@@ -224,8 +224,10 @@ int main(int argc,char** argv) {
         { auto d=document(); d["world"]["root_rva"]="0x100000000"; rejects_doc(d); }
         { auto d=document(); d["world"]["position"].erase("offset"); rejects_doc(d); }
 
-        // VpStabilizer: the two alternating camera projections (same view, different focal scale)
-        // are debounced on the projection only; camera motion (view change) is adopted every tick.
+        // VpStabilizer: the rendered camera is identified by its focal ratio (fy/fx == screen
+        // aspect, 16:9 live = 0.82727/1.47071); the alternating secondary camera (ratio 1.758 =
+        // 0.79117/1.39095) must not drive the projection.  View rows are adopted every tick, the
+        // rendered camera's dynamic FOV focal is followed every tick.
         {
             auto vp = [](float fx, float fy, float angle, float tx, float ty, float tz) {
                 CameraMatrices c;
@@ -234,72 +236,72 @@ int main(int argc,char** argv) {
                 c.view = {co, si, 0, 0, -si, co, 0, 0, 0, 0, 1, 0, tx, ty, tz, 1};
                 return column_view_projection(c);
             };
-            const float fx1 = 0.79117f, fy1 = 1.39095f, fx2 = 0.82727f, fy2 = 1.47071f;
-            const Matrix A = vp(fx1, fy1, 0.f, -10, -20, -30);
-            const Matrix B = vp(fx2, fy2, 0.f, -10, -20, -30);
+            const float fxR = 0.82727f, fyR = 1.47071f; // rendered camera: fy/fx = 1.7778 (16:9)
+            const float fxS = 0.79117f, fyS = 1.39095f; // secondary camera: fy/fx = 1.7581
             VpStabilizer st;
-            CHECK(std::abs(VpStabilizer::fx(st.update(A)) - fx1) < 1e-4);
-            // projection flip: stays on the held scale for 7 ticks, adopted on the 8th.
-            for (int i = 0; i < 7; ++i) {
-                const Matrix o = st.update(B);
-                CHECK(std::abs(VpStabilizer::fx(o) - fx1) < 1e-4 && std::abs(VpStabilizer::fy(o) - fy1) < 1e-4);
+            CHECK(std::abs(VpStabilizer::fx(st.update(vp(fxR, fyR, 0.f, -10, -20, -30))) - fxR) < 1e-4);
+            // 10 secondary-camera ticks in a row: focal stays on the rendered camera.
+            for (int i = 0; i < 10; ++i) {
+                const Matrix o = st.update(vp(fxS, fyS, 0.f, -10, -20, -30));
+                CHECK(std::abs(VpStabilizer::fx(o) - fxR) < 1e-4 && std::abs(VpStabilizer::fy(o) - fyR) < 1e-4);
             }
-            {
-                const Matrix o = st.update(B);
-                CHECK(std::abs(VpStabilizer::fx(o) - fx2) < 1e-4 && std::abs(VpStabilizer::fy(o) - fy2) < 1e-4);
-            }
-            // camera turns: view adopted in the same tick (no 8-tick freeze), projection held.
+            // secondary camera with a new view: view adopted immediately, rendered focal held.
             const float ang = 0.05f;
-            const Matrix C = vp(fx1, fy1, ang, -10, -20, -30); // other camera object, new view
             {
-                const Matrix o = st.update(C);
-                CHECK(std::abs(VpStabilizer::fx(o) - fx2) < 1e-4); // projection scale still the held one
-                CHECK(std::abs(o.m[0] - fx2 * std::cos(ang)) < 1e-4 && std::abs(o.m[1] + fx2 * std::sin(ang)) < 1e-4);
+                const Matrix o = st.update(vp(fxS, fyS, ang, -10, -20, -30));
+                CHECK(std::abs(VpStabilizer::fx(o) - fxR) < 1e-4);
+                CHECK(std::abs(o.m[0] - fxR * std::cos(ang)) < 1e-4 && std::abs(o.m[1] + fxR * std::sin(ang)) < 1e-4);
             }
+            // rendered-camera tick with a new view: view + focal adopted in the same tick.
             const float ang2 = 0.11f;
-            const Matrix D = vp(fx2, fy2, ang2, -10, -20, -30);
             {
-                const Matrix o = st.update(D);
-                CHECK(std::abs(VpStabilizer::fx(o) - fx2) < 1e-4);
-                CHECK(std::abs(o.m[0] - fx2 * std::cos(ang2)) < 1e-4 && std::abs(o.m[1] + fx2 * std::sin(ang2)) < 1e-4);
+                const Matrix o = st.update(vp(fxR, fyR, ang2, 5, 6, 7));
+                CHECK(std::abs(VpStabilizer::fx(o) - fxR) < 1e-4);
+                CHECK(std::abs(o.m[0] - fxR * std::cos(ang2)) < 1e-4 && std::abs(o.m[1] + fxR * std::sin(ang2)) < 1e-4);
+                CHECK(std::abs(o.m[3] - fxR * 5.f) < 1e-3 && std::abs(o.m[7] - fyR * 6.f) < 1e-3);
             }
-            // camera translates: row 0/1 translation terms follow immediately too.
-            const Matrix E = vp(fx2, fy2, ang2, 5, 6, 7);
-            {
-                const Matrix o = st.update(E);
-                CHECK(std::abs(o.m[3] - fx2 * 5.f) < 1e-3 && std::abs(o.m[7] - fy2 * 6.f) < 1e-3);
-            }
-            // Dynamic FOV: the world camera's focal animates smoothly while moving (~1%/tick here,
-            // 0.03-0.3%/tick live).  The focal must be followed every tick; the alternating second
-            // camera (4.5%/5.7% higher focal) must not disturb it.
+            // Dynamic FOV of the rendered camera (focal animates smoothly, ~1%/tick here) is
+            // followed every tick while the view turns; interleaved secondary-camera ticks (same
+            // view, 0.9565x focal) must not disturb it.
             {
                 VpStabilizer fs;
-                fs.update(vp(fx1, fy1, 0.f, -10, -20, -30));
-                float f = fx1, fycur = fy1, ang3 = 0.f;
+                fs.update(vp(fxR, fyR, 0.f, -10, -20, -30));
+                float f = fxR, fycur = fyR, ang3 = 0.f;
                 for (int i = 0; i < 40; ++i) {
-                    f *= 0.99f;
-                    fycur *= 0.99f;
-                    ang3 += 0.01f;
-                    const Matrix n = vp(f, fycur, ang3, -10, -20, -30);
-                    const Matrix o = fs.update(n);
+                    f *= 0.99f; fycur *= 0.99f; ang3 += 0.01f;
+                    const Matrix o = fs.update(vp(f, fycur, ang3, -10, -20, -30));
                     CHECK(std::abs(VpStabilizer::fx(o) - f) < 1e-3 * f && std::abs(VpStabilizer::fy(o) - fycur) < 1e-3 * fycur);
                     CHECK(std::abs(o.m[0] - f * std::cos(ang3)) < 1e-4 && std::abs(o.m[1] + f * std::sin(ang3)) < 1e-4);
-                    const Matrix alt = vp(f * 1.045f, fycur * 1.057f, ang3, -10, -20, -30);
-                    const Matrix o2 = fs.update(alt);
+                    const Matrix sec = vp(f * (fxS / fxR), fycur * (fyS / fyR), ang3, -10, -20, -30);
+                    const Matrix o2 = fs.update(sec);
                     CHECK(std::abs(VpStabilizer::fx(o2) - f) < 1e-3 * f && std::abs(VpStabilizer::fy(o2) - fycur) < 1e-3 * fycur);
                 }
             }
-            // Dynamic FOV while the camera is still (zoom animation): same-view focal drift followed.
+            // Same-view focal drift on the rendered camera (zoom animation while standing still).
             {
                 VpStabilizer fz;
-                fz.update(vp(fx1, fy1, 0.f, -10, -20, -30));
-                float f = fx1, fycur = fy1;
+                fz.update(vp(fxR, fyR, 0.f, -10, -20, -30));
+                float f = fxR, fycur = fyR;
                 for (int i = 0; i < 20; ++i) {
-                    f *= 1.01f;
-                    fycur *= 1.01f;
+                    f *= 1.01f; fycur *= 1.01f;
                     const Matrix o = fz.update(vp(f, fycur, 0.f, -10, -20, -30));
                     CHECK(std::abs(VpStabilizer::fx(o) - f) < 1e-3 * f && std::abs(VpStabilizer::fy(o) - fycur) < 1e-3 * fycur);
                 }
+            }
+            // Fallback when no tick ever matches the aspect (e.g. overlay window aspect differs):
+            // focal drift within 2.5% is followed; a persistent different focal is adopted after 8.
+            {
+                VpStabilizer fb;
+                fb.aspect = 2.0; // neither camera matches
+                fb.update(vp(0.80f, 0.80f * 1.7778f, 0.f, -10, -20, -30));
+                float f = 0.80f;
+                for (int i = 0; i < 10; ++i) {
+                    f *= 1.01f;
+                    const Matrix o = fb.update(vp(f, f * 1.7778f, 0.f, -10, -20, -30));
+                    CHECK(std::abs(VpStabilizer::fx(o) - f) < 1e-3 * f);
+                }
+                for (int i = 0; i < 7; ++i) CHECK(std::abs(VpStabilizer::fx(fb.update(vp(1.2f, 1.2f * 1.7778f, 0.f, -10, -20, -30))) - f) < 1e-3 * f);
+                CHECK(std::abs(VpStabilizer::fx(fb.update(vp(1.2f, 1.2f * 1.7778f, 0.f, -10, -20, -30))) - 1.2f) < 1e-3);
             }
         }
 

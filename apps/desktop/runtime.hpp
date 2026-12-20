@@ -68,6 +68,9 @@ class Acquisition {
     std::thread thread_;
     std::uint64_t generation_{};
 public:
+    // Aspect ratio of the overlay/display the snapshot is drawn into (W/H, 16:9 default).  The
+    // rendered world camera is the one whose focal ratio fy/fx equals this aspect (VpStabilizer).
+    std::atomic<double> display_aspect{16.0 / 9.0};
     baseline::Mailbox mailbox;
     diag::InspectionChannel inspections, camera_inspections;
     diag::GuidedCapture guided;
@@ -146,15 +149,17 @@ public:
                         }
                         raw_vp = snapshot.view_projection;
                         // Camera VP stabiliser (baseline/core/vp_stabilize.hpp): the camera root
-                        // alternates between two camera objects with the same view/eye but different
-                        // focal scale (live rest values 0.79117/1.39095 = world camera, FOV 105 vs
-                        // 0.82727/1.47071 = secondary camera), and the world camera's focal animates
-                        // dynamically while moving (live trace: 0.79117 -> 0.60600 -> 0.79117 over ~1 s).
-                        // VpStabilizer adopts the view rows every tick immediately, follows smooth focal
-                        // changes every tick (FOV animation), and ignores the alternating secondary
-                        // camera's focal unless it persists for 8 ticks.
+                        // alternates between two camera objects with the same view/eye.  The rendered
+                        // world camera has fy/fx == screen aspect (16:9 live: 0.82727/1.47071) and its
+                        // focal animates dynamically while moving (live trace: 0.82727 -> 0.63623 ->
+                        // 0.82727); the secondary camera has ratio ~1.758 (0.79117/1.39095) and sits
+                        // ~4.5% closer to the screen centre when used.  VpStabilizer adopts the rendered
+                        // camera every tick (view + focal), uses the secondary camera's view with the
+                        // held rendered focal, and adopts the secondary focal only if it persists 8 ticks.
                         if (snapshot.world_ready) {
                             static VpStabilizer vp_stab;
+                            const double asp = display_aspect.load(std::memory_order_relaxed);
+                            if (asp > 0.1) vp_stab.aspect = asp;
                             snapshot.view_projection = vp_stab.update(snapshot.view_projection);
                         }
                         if (adapter) {

@@ -5,21 +5,22 @@
 
 namespace baseline {
 // Stabiliser for Marathon's view-projection input (live trace 2026-12-20, 250 Hz):
-//  - The camera root alternates between two camera objects that share the same view/eye but
-//    differ in focal scale: the world camera the user sees (p00/p11 0.79117/1.39095 at rest,
-//    FOV setting 105) and a second camera (+4.5% / +5.7% focal, 0.82727/1.47070).  The flip is
-//    near-random tick to tick.
-//  - The world camera's focal is NOT constant while the player moves: the game applies a smooth
-//    dynamic FOV animation (live trace: fx 0.79117 -> 0.60600 -> 0.79117 over ~1 s of
-//    movement/stop, ~0.03-0.25% per tick).
+//  - The camera root alternates between two camera objects that share the same view/eye:
+//      * the rendered world camera: focal ratio fy/fx equals the screen aspect (live 16:9:
+//        0.82727/1.47071, ratio 1.7778) and its focal animates with the dynamic FOV while the
+//        player moves (0.82727 -> 0.63623 -> 0.82727);
+//      * a secondary camera object with a different aspect (live 1.7581 = 0.79117/1.39095,
+//        1.7708 at widest FOV) and ~4.5% smaller focal.  Using it drew off-centre bones ~4.5%
+//        closer to the screen centre than the rendered models.
+//    The two flip near-random tick to tick.
 // Rules:
-//  - View rows (0, 1, 3 normalised by the focal terms) are adopted from every fresh tick at once
-//    (no latency while turning/translating).
-//  - The held (primary) camera's focal is followed every tick when the incoming focal is within
-//    follow_eps of it, so smooth FOV animation is tracked without lag.
-//  - A focal further away (the alternating secondary camera, or a real FOV jump such as ADS) is
-//    ignored for rendering and adopted only when it persists for adopt_ticks consecutive ticks;
-//    its fresh view is still used with the held projection in the meantime.
+//  - A tick from the rendered camera (fy/fx == screen aspect) is always adopted: its view rows
+//    immediately and its focal every tick (dynamic FOV animation followed without lag).
+//  - A tick from the other camera still contributes its fresh view rows (scaled to the held
+//    projection) but its focal is never adopted once the rendered camera has been seen.
+//  - Fallback when the aspect never matches any tick (overlay window aspect differs from the
+//    game's render aspect): the first focal is held, small focal drift (<= follow_eps) is
+//    followed every tick, and a persistent different focal is adopted after adopt_ticks ticks.
 class VpStabilizer {
 public:
     static double fx(const Matrix &m) {
@@ -47,17 +48,19 @@ public:
             fx_ = nfx;
             fy_ = nfy;
             have_ = true;
+            seen_render_ = aspect > 0.1 && std::fabs((nfy / nfx) / aspect - 1.0) <= aspect_eps;
             return cur_;
         }
         const double rfx = nfx / fx_, rfy = nfy / fy_;
         const bool view_changed = view_diff(n, nfx, nfy, cur_, fx_, fy_) > view_eps;
-        const bool same_camera = std::fabs(rfx - 1.0) <= follow_eps && std::fabs(rfy - 1.0) <= follow_eps;
-        if (same_camera) {
+        const bool n_render = aspect > 0.1 && std::fabs((nfy / nfx) / aspect - 1.0) <= aspect_eps;
+        const bool follow = n_render ||
+                            (!seen_render_ && std::fabs(rfx - 1.0) <= follow_eps && std::fabs(rfy - 1.0) <= follow_eps);
+        if (follow) {
+            // Rendered camera (or fallback drift): adopt the fresh view and the incoming focal.
             if (view_changed) {
-                cur_ = n; // fresh view and focal
+                cur_ = n;
             } else {
-                // Same view with a small focal drift (FOV animation while the camera is still):
-                // follow the focal by scaling the held focal rows.
                 for (int i = 0; i < 4; ++i) {
                     cur_.m[i] = static_cast<float>(double(cur_.m[i]) * rfx);
                     cur_.m[4 + i] = static_cast<float>(double(cur_.m[4 + i]) * rfy);
@@ -66,10 +69,11 @@ public:
             fx_ = nfx;
             fy_ = nfy;
             cand_count_ = 0;
+            if (n_render) seen_render_ = true;
             return cur_;
         }
-        // Different focal: the alternating secondary camera or a real focal jump.  Keep the held
-        // projection on this tick's fresh view; adopt the new focal only if it persists.
+        // Other camera object (or an aspect-less fallback).  Keep the held projection on this
+        // tick's fresh view; adopt the incoming focal only in fallback mode if it persists.
         if (cand_count_ > 0 && std::fabs(nfx - cand_fx_) <= cand_eps * nfx && std::fabs(nfy - cand_fy_) <= cand_eps * nfy)
             ++cand_count_;
         else {
@@ -77,7 +81,7 @@ public:
             cand_fy_ = nfy;
             cand_count_ = 1;
         }
-        if (cand_count_ >= adopt_ticks) {
+        if (cand_count_ >= adopt_ticks && !seen_render_) {
             cur_ = n;
             fx_ = nfx;
             fy_ = nfy;
@@ -96,14 +100,17 @@ public:
     }
     void reset() {
         have_ = false;
+        seen_render_ = false;
         cand_count_ = 0;
     }
     int adopt_ticks = 8;
-    double view_eps = 2e-4;  // normalised-view change above noise: real camera motion
-    double follow_eps = 2.5e-2; // relative focal change followed immediately (FOV animation)
+    double aspect = 16.0 / 9.0; // screen / overlay aspect ratio (fy/fx of the rendered camera)
+    double aspect_eps = 2e-3;   // relative tolerance for "this tick is the rendered camera"
+    double view_eps = 2e-4;     // normalised-view change above noise: real camera motion
+    double follow_eps = 2.5e-2; // fallback (no aspect match): focal drift followed immediately
     double cand_eps = 1.5e-3;   // tolerance for consecutive ticks to count as the same candidate
 private:
-    bool have_ = false;
+    bool have_ = false, seen_render_ = false;
     Matrix cur_{};
     double fx_ = 0, fy_ = 0, cand_fx_ = 0, cand_fy_ = 0;
     int cand_count_ = 0;
