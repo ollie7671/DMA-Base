@@ -83,11 +83,15 @@ inline bool camera_eye_from_vp(const baseline::Matrix &m, baseline::Vec3 &eye) {
     return std::isfinite(eye.x) && std::isfinite(eye.y) && std::isfinite(eye.z) && std::abs(eye.x) < 5000 &&
            std::abs(eye.y) < 5000 && std::abs(eye.z) < 5000;
 }
-// Live heap window that holds the skeleton instances: snap9 rigs sat in 0x1BAD38..-0x1BAD7E..,
-// live hits were 0x1BAD3F..-0x1BAD46.. and 0x1BAD3B..-0x1BAD64.. (a few 1 MiB chunks hold every
-// instance). Swept in 1 MiB chunks; the first sweep visits all 71 chunks, later sweeps visit the
-// chunks that recently produced rigs plus a small round-robin slice of the rest.
-inline constexpr std::uint64_t actor_range_start = 0x1BAD3800000ULL;
+// Live heap window that holds the skeleton (0x50 pose descriptor) instances.
+// The window is a per-session heap allocation: the 2026-12-18 session (PID 21520) held the
+// descriptors in 0x1BAD3800000..0x1BAD7F00000, while the 2026-12-19 session (PID 31080, build
+// 249798.26.12.10.2300.gol_retail.rc) held them in 0x1B9DB400000..0x1B9DFB00000.  Re-locate it
+// after a game update / relaunch with scripts/marathon_offsets.py --scan-window (it reports the
+// exact C++ constants to paste here); see docs/MARATHON-OFFSETS.md.
+// Swept in 1 MiB chunks; the first sweep visits all 71 chunks, later sweeps visit the chunks
+// that recently produced rigs plus a small round-robin slice of the rest.
+inline constexpr std::uint64_t actor_range_start = 0x1B9DB400000ULL; // session 2026-12-19 (PID 31080)
 inline constexpr std::uint32_t actor_range_size = 0x4700000u; // 71 MiB
 inline constexpr std::uint32_t chunk_bytes = 0x100000u;
 inline constexpr std::size_t actor_chunks = actor_range_size / chunk_bytes;

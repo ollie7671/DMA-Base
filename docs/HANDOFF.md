@@ -61,6 +61,17 @@
   0x1b9d0d3f000; 7 players pose_handle->desc972->+0x4c skeleton handle).
   ref DMA read plan for bone records = data-state+0x1020 (20 entries:
   handle tag, game src ptr, count<<5, dst offset), filling +0x1090 buffer.
+- **Self-contained GojiWare (2026-12-19 late):** `docs/MARATHON-OFFSETS.md`
+  documents every offset/pointer (RVAs, live values, validation, .text
+  signatures to re-find them, handle bit layout, player slot layout, 0x50 pose
+  descriptor, session-dependent skeleton heap window, update checklist) and
+  `scripts/marathon_offsets.py` validates / re-derives them ref-free
+  (`check` = PASS, `sig` -> 0x34F047C0 & 0x3659B6B0, `edges` -> pose_handle ->
+  desc 972 -> +0x4C skeleton handle, `scan-window` prints new window).
+  Skeleton heap window moved this session -> `skeleton_feed.hpp`
+  actor_range_start = `0x1B9DB400000` (size `0x4700000`); rebuilt GojiWare.exe
+  (ctest 18/18, live ref-closed run: tracked=17..29, rig=81 real bones,
+  hits=1705..2573); copied to GojiWare-LATEST/GojiWare.exe (old .exe.bak).
 
 ## Latest checkpoint — 2026-12-18 player-array record carries more encoded body points (torso/head/top)
 

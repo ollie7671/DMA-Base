@@ -892,3 +892,33 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   own reads: 7 live players, every pose_handle -> desc 972 -> object
   `0x1bae4ae5b00` etc -> +0x4c skeleton handle (e.g. 0x30f89e01).
   Helper: %TEMP%\opencode\bones\vmm_probe.py (vmm read/hexdump/module_base).
+
+## 2026-12-19 (late) - GojiWare self-contained offsets + update-recovery doc/tool
+
+- Goal from user: finish the pointers, document where they are/what they look
+  like for game updates, make GojiWare self-contained (no ref info needed).
+- Found the live skeleton 0x50 pose-descriptor heap window moved with the
+  session: 2026-12-18 (PID 21520) `0x1BAD3800000..0x1BAD7F00000`; 2026-12-19
+  (PID 31080) descriptors in 4 MiB blocks 0x1b9db4..-0x1b9ddc.. + stray
+  0x1b9df4.. -> window `0x1B9DB400000`, size `0x4700000` (104 non-zero-pos
+  descriptors; old window has 0 hits now).  Updated
+  `include/baseline/games/skeleton_feed.hpp` actor_range_start.
+- Rebuilt `build/Release/GojiWare.exe` (cmake from C:\BuildTools), ctest
+  18/18 pass; live run (ref closed, own MemProcFS FPGA):
+  `skelfeed cam=1 ents=17..29 players=15..27 ai=2 arr=4 keys=25/25
+  tracked=17..29 hits=1705..2573 rig=81 bones=14` and `world_ready: 1`
+  (real bones, no synthetic mannequins).  Copied new exe to GojiWare-LATEST.
+- New `scripts/marathon_offsets.py` (MemProcFS python, read-only, ref-free):
+  `check` validates PlayerArray 0x34F047C0 (ptr 0x1bae3daa600/0x370/0x20),
+  master table 0x34600F20 (ptr 0x1bae4a6ee80/0x150/0x2000), pool 0x3659B6B0
+  (0x1b9d0d3f000 -> table 0x1b9d0d3f080, desc 972 base 0x1bae4a6ee80 stride
+  0x150 id 0x80872, desc 964 base 0x1bae4f11b00 stride 0x20 id 0x209087a),
+  camera chain 0x36AE5358 (ok=True proj[0,5]=(0.7912,1.391) pos=(-151.31,
+  -68.93,13.72)); `edges` pose_handle->desc972->+0x4C skeleton handle
+  (5-11 players); `sig` re-derives RVAs from game .text signatures
+  (PlayerArray -> 0x34F047C0 5 hits, poolB -> 0x3659B6B0 6 hits);
+  `scan-window` prints replacement constants.
+- New `docs/MARATHON-OFFSETS.md`: anchor table with live values, validation
+  and .text signatures, handle bit layout, player slot layout, 0x50 pose
+  descriptor / 0x20 bone record, session-dependent heap window table, update
+  recovery checklist.
