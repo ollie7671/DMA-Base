@@ -140,6 +140,31 @@ public:
                                 snapshot.world_ready = true;
                             }
                         }
+                        // Camera VP jitter: the camera root slot toggles between two camera objects whose
+                        // projections differ slightly (measured live: proj[0]/proj[5] 0.79117/1.39095 vs
+                        // 0.82727/1.47071, same view/position) - using whichever the root offered each tick
+                        // made the whole overlay wobble between two cameras.  Low-pass small frame-to-frame
+                        // VP changes and snap on large ones (real camera turn/teleport).
+                        if (snapshot.world_ready) {
+                            static bool have_vp = false;
+                            static Matrix smooth_vp{};
+                            if (!have_vp) {
+                                smooth_vp = snapshot.view_projection;
+                                have_vp = true;
+                            } else {
+                                double d = 0;
+                                for (int i = 0; i < 16; ++i)
+                                    d = std::max(d, std::abs(double(snapshot.view_projection.m[i]) - double(smooth_vp.m[i])));
+                                if (d < 0.2) {
+                                    const float a = 0.35f;
+                                    for (int i = 0; i < 16; ++i)
+                                        smooth_vp.m[i] += (snapshot.view_projection.m[i] - smooth_vp.m[i]) * a;
+                                    snapshot.view_projection = smooth_vp;
+                                } else {
+                                    smooth_vp = snapshot.view_projection;
+                                }
+                            }
+                        }
                         if (adapter) {
                             // Skeleton feed: verify the camera chain (root 0x36AE5358 -> +0x10 -> +0x8, pos +0xBE0),
                             // sweep the actor heap window a slice per tick and publish every humanoid skeleton

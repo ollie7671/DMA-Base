@@ -949,6 +949,16 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   Live (busy hub, new exe): `tracked=15..16 players=10 ai=5..6 arr=10 keys=39/39
   hot=1..2 tick_ms=25..63 tick_max_ms=70..71 autowin=0 hunt=-` (no hunt loop).
   Unit test updated (hunt chunk within one tick's budget); ctest 18/18.
+- Camera VP wobble ("looking between two cameras ever so slightly", user
+  2026-12-20): sampling the camera root chain (root 0x36AE5358 -> +0x10 -> +8)
+  showed the root toggles between two camera objects with the SAME view and
+  eye position but slightly different projections - proj[0]/proj[5]
+  0.79117/1.39095 (104 deg) vs 0.82727/1.47071 (101 deg) - and the camera
+  object itself rotates (~new object every ~1.6 s).  The adapter using whichever
+  root value a tick sees makes the whole overlay scale-wobble.  Fix: in
+  runtime.hpp acquisition loop low-pass the VP (alpha 0.35) when the frame to
+  frame max element diff < 0.2, snap when larger (real camera turn).  Built,
+  ctest 18/18, exe copied to GojiWare-LATEST.
   and .text signatures, handle bit layout, player slot layout, 0x50 pose
   descriptor / 0x20 bone record, session-dependent heap window table, update
   recovery checklist.
