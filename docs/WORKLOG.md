@@ -1144,3 +1144,14 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   overlay" toggle on the Aim page (Cones & filters card extended, Response card shifted).
 - Build + ctest 18/18, exe copied to GojiWare-LATEST (includes the patched makcu-cpp
   button-event parser in this relink).
+
+## 2026-12-20 - GojiWare.exe no-arg launch now defaults to live
+
+- Plain GojiWare.exe (double-click / no arguments) used to start in synthetic fixture
+  (demo) mode.  parse_options now defaults no-arg launches to live mode:
+  profile profiles\marathon-camera-test.json (fallback marathon.template.json) and
+  MemProcFS folder auto-detected (MARATHON_MEMPROFS / GOJI_MEMPROFS env, exe dir,
+  exe_dir\MemProcFS, exe parent, %USERPROFILE%\Downloads\MemProcFS* containing
+  vmm.dll + leechcore.dll).  Falls back to demo only if profile or vmm.dll folder is
+  missing.  --demo / --preview / --live / --inspect unchanged.  ctest 18/18, exe
+  copied to GojiWare-LATEST.
