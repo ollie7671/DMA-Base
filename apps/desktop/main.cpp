@@ -311,11 +311,54 @@ struct Options {
     std::string process, module, runtime_dir;
 };
 
+// Locate a MemProcFS runtime folder (the one holding vmm.dll / leechcore.dll) so the plain
+// GojiWare.exe launch can connect to the FPGA card without command-line arguments.
+std::filesystem::path find_memprocfs_dir() {
+    auto ok = [](const std::filesystem::path &d) {
+        std::error_code ec;
+        return !d.empty() && std::filesystem::exists(d / "vmm.dll", ec) &&
+               std::filesystem::exists(d / "leechcore.dll", ec);
+    };
+    for (const char *env : {"MARATHON_MEMPROFS", "GOJI_MEMPROFS"})
+        if (const char *v = std::getenv(env)) {
+            std::filesystem::path p(v);
+            if (ok(p)) return p;
+        }
+    wchar_t exe[32768];
+    const DWORD n = GetModuleFileNameW(nullptr, exe, 32768);
+    std::filesystem::path exe_dir;
+    if (n && n < 32768) exe_dir = std::filesystem::path(exe).parent_path();
+    std::vector<std::filesystem::path> cands;
+    if (!exe_dir.empty()) {
+        cands.push_back(exe_dir);
+        cands.push_back(exe_dir / "MemProcFS");
+        cands.push_back(exe_dir.parent_path() / "MemProcFS_files_and_binaries-win_x64-latest");
+    }
+    std::error_code ec;
+    const std::filesystem::path home = std::getenv("USERPROFILE") ? std::filesystem::path(std::getenv("USERPROFILE")) : std::filesystem::path();
+    if (!home.empty()) {
+        const auto downloads = home / "Downloads";
+        if (std::filesystem::exists(downloads, ec)) {
+            try {
+                for (const auto &e : std::filesystem::directory_iterator(downloads, ec)) {
+                    const auto name = e.path().filename().string();
+                    if (e.is_directory(ec) && name.rfind("MemProcFS", 0) == 0) cands.push_back(e.path());
+                }
+            } catch (...) {
+            }
+        }
+    }
+    for (const auto &c : cands)
+        if (ok(c)) return c;
+    return {};
+}
+
 Options parse_options(Surface &s) {
     Options o;
     int argc = 0;
     auto argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv) throw std::runtime_error("Cannot read command line");
+    const bool no_args = argc <= 1;
     auto arg = [&](int i) { return i < argc && argv[i] ? std::wstring(argv[i]) : std::wstring(); };
     try {
         for (int i = 1; i < argc; ++i) {
@@ -381,6 +424,21 @@ Options parse_options(Surface &s) {
     auto *file = std::wcsrchr(path, L'\\');
     if (file) file[1] = L'\0';
     if (!SetCurrentDirectoryW(path)) throw std::runtime_error("Unable to open application folder");
+    // Plain double-click / no arguments: default to the live FPGA/MemProcFS connection (the
+    // synthetic fixture demo was the old default).  --demo / --preview still start the demo.
+    if (no_args) {
+        std::error_code ec;
+        std::filesystem::path prof = "profiles\\marathon-camera-test.json";
+        if (!std::filesystem::exists(prof, ec)) prof = "profiles\\marathon.template.json";
+        const auto mp = find_memprocfs_dir();
+        if (std::filesystem::exists(prof, ec) && !mp.empty()) {
+            o.demo = false;
+            o.preview = false;
+            o.profile_path = prof;
+            o.profile_given = true;
+            o.runtime_dir = mp.u8string();
+        }
+    }
     return o;
 }
 
