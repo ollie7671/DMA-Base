@@ -119,6 +119,7 @@ public:
                         auto tick = Clock::now();
                         if (fixture) seed_demo(*fixture, std::chrono::duration<double>(tick - start).count());
                         Snapshot snapshot;
+                        Matrix raw_vp{}; // raw adapter VP before the stabiliser (GOJI_TRACE diagnostics)
                         if (adapter) { snapshot = adapter->sample(backend, base);
                         // The camera root slot is transient with fresh reads; a failed sample (world_ready false)
                         // is usually a single zero root read, so retry immediately (a yield, not a sleep: on
@@ -143,6 +144,7 @@ public:
                                 snapshot.world_ready = true;
                             }
                         }
+                        raw_vp = snapshot.view_projection;
                         // Camera VP jitter: the camera root alternates between two camera objects that
                         // share the same view/eye but differ in projection scale (live: p00/p11 0.79117/
                         // 1.39095 vs 0.82727/1.47071, FOV ~104 vs ~101 deg), flipping near-randomly tick
@@ -215,11 +217,17 @@ public:
                             std::string path = std::string(tmp ? tmp : ".") + "\\goji-trace.txt";
                             if (FILE *tf = nullptr; fopen_s(&tf, path.c_str(), "a") == 0 && tf) {
                                 const auto &vp = snapshot.view_projection.m;
-                                std::fprintf(tf, "t=%llu wr=%d vp=%.5f,%.5f,%.5f,%.5f n=%zu", (unsigned long long)snapshot.sequence,
-                                             int(snapshot.world_ready), vp[0], vp[5], vp[10], vp[15], snapshot.entities.size());
+                                const double tms = std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
+                                std::fprintf(tf, "t=%llu wr=%d ms=%.1f vp=%.5f,%.5f,%.5f,%.5f raw=", (unsigned long long)snapshot.sequence,
+                                             int(snapshot.world_ready), tms, vp[0], vp[5], vp[10], vp[15]);
+                                for (int i = 0; i < 16; ++i) std::fprintf(tf, "%s%.5f", i ? "," : "", raw_vp.m[i]);
+                                std::fprintf(tf, " stb=");
+                                for (int i = 0; i < 16; ++i) std::fprintf(tf, "%s%.5f", i ? "," : "", vp[i]);
+                                std::fprintf(tf, " n=%zu", snapshot.entities.size());
                                 for (const auto &e : snapshot.entities) {
                                     std::fprintf(tf, " | %llx %.3f,%.3f,%.3f", (unsigned long long)e.id, e.feet.x, e.feet.y, e.feet.z);
-                                    if (e.bones.size() >= 14) std::fprintf(tf, " b3=%.3f,%.3f,%.3f", e.bones[3].x, e.bones[3].y, e.bones[3].z);
+                                    for (const std::size_t b : {std::size_t{0}, std::size_t{3}, std::size_t{6}}) if (e.bones.size() > b)
+                                        std::fprintf(tf, " b%zu=%.3f,%.3f,%.3f", b, e.bones[b].x, e.bones[b].y, e.bones[b].z);
                                 }
                                 std::fprintf(tf, "\n");
                                 std::fclose(tf);
