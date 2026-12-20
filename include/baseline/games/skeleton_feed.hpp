@@ -690,10 +690,16 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
         // are encrypted, decrypted with the cached per-RVA stub key); independent of the bone sweep.
         player_array::read_slots(backend, base, st.arr);
         st.arr_used.assign(st.arr.players.size(), 0);
+        // Direct chain first: PlayerArray slot +0x90 SObject handle -> SObject (self/skeleton
+        // handle + entity quaternion) -> skeleton component back-pointer -> pose counts -> local
+        // bone array, each stage one scatter batch, descriptor metadata cached for 1 s. While it
+        // returns skeletons for the live array actors the 1 MiB heap-chunk sweep is skipped.
+        direct::step(backend, base, st.arr, st.direct);
+        direct_healthy = !st.direct.entities.empty();
         // Skeleton-component probe (Tiger / Destiny 2 style: pointer in the 0x370 array entry):
-        // tried on the first ticks and then once every 60 ticks until a pointer is found; once
-        // found the component is read every tick (batched) and its bones override the heap rigs.
-        {
+        // fallback only, skipped while the direct chain is healthy (it is a 32 x 4 KiB batch every
+        // 60 ticks and cost a tick spike).
+        if (!direct_healthy) {
             std::size_t nonlocal = 0;
             for (const auto &p : st.arr.players)
                 if (!p.local) ++nonlocal;
@@ -701,12 +707,6 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 probe_components(backend, st);
         }
         read_components(backend, st);
-        // Direct chain first: PlayerArray slot +0x90 SObject handle -> SObject (self/skeleton
-        // handle + entity quaternion) -> skeleton component back-pointer -> pose counts -> local
-        // bone array, each stage one scatter batch, descriptor metadata cached for 1 s. While it
-        // returns skeletons for the live array actors the 1 MiB heap-chunk sweep is skipped.
-        direct::step(backend, base, st.arr, st.direct);
-        direct_healthy = !st.direct.entities.empty();
         if (!direct_healthy) {
         // Phase 1: read the chunk slice and collect candidate rigs. Bone-array reads are deferred.
         struct Candidate {

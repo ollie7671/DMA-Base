@@ -1027,3 +1027,32 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   actors: the same chain was verified live by scripts only.
 - Also carried in the working tree: GOJI_CACHE env toggle in memprocfs.hpp
   (cache mode on -> no VMMDLL_FLAG_NOCACHE; GOJI_CACHE_TICKS / GOJI_CACHE_TICK_MS).
+
+## 2026-12-20 - ESP motion smoothness: view-adopted-every-tick VP stabilizer + high-rate acquisition
+
+- Live run with the direct chain worked (goji-debug 13:01: dir=11/0 dirents=11
+  entities=11 rig=26/30/40 14 joints, cam=1 world_ready=1), but tick_ms was 19
+  (tick_max_ms 33, sample_ms 2.1, feedms 1).
+- Root cause of "ESP freezes when the mouse moves / bones must stay on the
+  entity while the camera moves":
+  1. The whole-VP debounce (bea8610) held any change under rel 0.15 until 8
+     *identical* candidate frames (1e-5); while the camera turns the VP changes
+     every tick, so the candidate never repeated -> cur_vp stayed at the old view
+     until the mouse stopped. Replaced with `include/baseline/core/vp_stabilize.hpp`
+     (VpStabilizer): view rows (row0/fx, row1/fy, row3) are adopted from every
+     fresh tick immediately (zero latency while turning/translating); only the
+     projection scale p00/p11 is debounced (adopt after 8 consecutive ticks) so
+     the two alternating camera objects (0.79117/1.39095 vs 0.82727/1.47071) still
+     do not wobble.
+  2. Camera-root retry used sleep_for(6 ms): Windows default timer granularity
+     (15.6 ms) turns that into a ~16 ms stall whenever a single root read misses.
+     Retries now yield() (no sleep, 24 attempts) -> tick is the DMA work only.
+  3. Acquisition loop paced with sleep_until(tick+16 ms) -> <=62 Hz and rounded to
+     the 15.6 ms tick. Now paces to 3 ms with yield-spin -> back-to-back ticks
+     (~200-300 Hz) when DMA work is slower, no timer quantization.
+  Also: probe_components (32 x 4 KiB Tiger/D2 probe every 60 ticks) and the heap
+  sweep are skipped while the direct chain is healthy (removed the tick_max_ms
+  spikes).
+- Tests: VpStabilizer unit test added to tests/chained_adapter_test.cpp (flip
+  debounced 8 ticks; turn/translation adopted same tick with held projection
+  scale). ctest 18/18; exe copied to GojiWare-LATEST.

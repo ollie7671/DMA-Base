@@ -18,6 +18,7 @@
 #define GOJI_HAVE_MAKCU 1
 #endif
 #include "baseline/core/report.hpp"
+#include "baseline/core/vp_stabilize.hpp"
 #include "baseline/games/fixture.hpp"
 #include "baseline/games/adapter.hpp"
 #include "baseline/games/skeleton_feed.hpp"
@@ -120,9 +121,11 @@ public:
                         Snapshot snapshot;
                         if (adapter) { snapshot = adapter->sample(backend, base);
                         // The camera root slot is transient with fresh reads; a failed sample (world_ready false)
-                        // is usually a single zero root read, so retry briefly before publishing an empty frame.
-                        for (int attempt = 0; attempt < 14 && running_ && !snapshot.world_ready; ++attempt) {
-                            std::this_thread::sleep_for(std::chrono::milliseconds(6));
+                        // is usually a single zero root read, so retry immediately (a yield, not a sleep: on
+                        // Windows a 6 ms sleep_for actually stalls ~15.6 ms at default timer resolution, which
+                        // halved the acquisition rate whenever the root read missed) before publishing an empty frame.
+                        for (int attempt = 0; attempt < 24 && running_ && !snapshot.world_ready; ++attempt) {
+                            if (attempt) std::this_thread::yield();
                             snapshot = adapter->sample(backend, base);
                         }
                         // The root slot can still miss after the retries: reuse the last good view-projection
@@ -140,49 +143,16 @@ public:
                                 snapshot.world_ready = true;
                             }
                         }
-                        // Camera VP jitter: the camera root slot toggles between two camera objects whose
-                        // projections differ slightly (measured live: proj[0]/proj[5] 0.79117/1.39095 vs
-                        // 0.82727/1.47071, same view/position) and the flip is near-random tick to tick
-                        // (trace: 135 flips in 261 ticks, mostly single-tick bursts).  Averaging both (low
-                        // pass) still left a +/-1% wobble; instead debounce: keep the current VP and only
-                        // adopt a slightly different one after it has persisted for several consecutive
-                        // ticks; snap immediately on a large change (real camera turn/teleport).
+                        // Camera VP jitter: the camera root alternates between two camera objects that
+                        // share the same view/eye but differ in projection scale (live: p00/p11 0.79117/
+                        // 1.39095 vs 0.82727/1.47071, FOV ~104 vs ~101 deg), flipping near-randomly tick
+                        // to tick.  VpStabilizer adopts the view rows from every fresh tick immediately
+                        // (so boxes/bones stay on the entities while the camera turns; the old whole-VP
+                        // debounce kept the old view until 8 identical frames, which froze the ESP during
+                        // mouse motion) and debounces only the projection scale (adopt after 8 ticks).
                         if (snapshot.world_ready) {
-                            static bool have_vp = false;
-                            static Matrix cur_vp{}, cand_vp{};
-                            static int cand_count = 0;
-                            auto rel_diff = [](const Matrix &a, const Matrix &b) {
-                                double d = 0;
-                                for (int i = 0; i < 16; ++i) {
-                                    const double x = a.m[i], y = b.m[i];
-                                    d = std::max(d, std::abs(x - y) / std::max(1.0, std::max(std::abs(x), std::abs(y))));
-                                }
-                                return d;
-                            };
-                            if (!have_vp) {
-                                cur_vp = snapshot.view_projection;
-                                have_vp = true;
-                            } else {
-                                const double d = rel_diff(snapshot.view_projection, cur_vp);
-                                if (d < 1e-6) {
-                                    cand_count = 0;
-                                } else if (d < 0.15) {
-                                    if (cand_count > 0 && rel_diff(snapshot.view_projection, cand_vp) < 1e-5)
-                                        ++cand_count;
-                                    else {
-                                        cand_vp = snapshot.view_projection;
-                                        cand_count = 1;
-                                    }
-                                    if (cand_count >= 8) {
-                                        cur_vp = cand_vp;
-                                        cand_count = 0;
-                                    }
-                                } else {
-                                    cur_vp = snapshot.view_projection; // large change: snap
-                                    cand_count = 0;
-                                }
-                            }
-                            snapshot.view_projection = cur_vp;
+                            static VpStabilizer vp_stab;
+                            snapshot.view_projection = vp_stab.update(snapshot.view_projection);
                         }
                         if (adapter) {
                             // Skeleton feed: verify the camera chain (root 0x36AE5358 -> +0x10 -> +0x8, pos +0xBE0),
@@ -256,7 +226,12 @@ public:
                             }
                         }
                         mailbox.publish(std::move(snapshot));
-                        std::this_thread::sleep_until(tick + std::chrono::milliseconds(16));
+                        // High-rate acquisition: the camera + direct-skeleton tick takes ~3-4 ms of DMA
+                        // round trips; no 16 ms floor (sleep_until/sleep_for round up to the 15.6 ms system
+                        // timer tick on Windows, which capped the ESP feed at ~50 Hz and made motion
+                        // step).  Yield-spin only if a tick finished early.
+                        const auto next = tick + std::chrono::milliseconds(3);
+                        while (running_ && Clock::now() < next) std::this_thread::yield();
                     }
                 } catch (const std::exception& e) {
                     guided.stop(std::string("acquisition error: ") + e.what());

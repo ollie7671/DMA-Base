@@ -1119,3 +1119,23 @@ post-run note. Keep further capture work on owned fixtures or application teleme
   and `entities` with `rig=26/30/40`; verify the skeleton drawing visually.
 - Also in the tree: memprocfs.hpp `GOJI_CACHE` (MemProcFS read cache on, no
   NOCACHE; GOJI_CACHE_TICKS / GOJI_CACHE_TICK_MS).
+
+## 2026-12-20 (later) ESP motion smoothness fix (pending live check)
+
+- Direct chain live-verified in the GojiWare feed: `arr=11 dir=11/0 dirents=11
+  drej=0`, entities rig=26/30/40 14 joints, cam=1 world_ready=1.
+- Freeze while moving the mouse was the whole-VP debounce: it required 8
+  *identical* candidate VPs, which never happens while the camera turns, so the
+  old view stayed until the mouse stopped. New `baseline/core/vp_stabilize.hpp`
+  (VpStabilizer) adopts the projection-normalised view rows every tick and only
+  debounces the focal scale (two alternating camera objects).
+- Retry sleep_for(6ms) -> yield() (Windows sleeps ~15.6 ms for 6 ms) and
+  acquisition pacing 16 ms -> 3 ms yield target; probe_components/sweep skipped
+  while direct chain healthy. Expected tick ~3-4 ms (~200-300 Hz feed).
+- ctest 18/18 (VpStabilizer test added to chained_adapter_test.cpp); exe copied
+  to GojiWare-LATEST. Verify live: tick_ms in goji-debug should be ~3-5 and
+  boxes/bones must follow the camera during mouse motion.
+- Health/shield/name offsets from the colleague (+0x7688/+0x77C0 handles,
+  +0x1058/+0xF78/+0xDC8, name +0x253A) documented in docs/MARATHON-OFFSETS.md 4d
+  and probeable with `python scripts/marathon_offsets.py direct` - not yet wired
+  into the overlay. Items/containers/NPCs still to probe.

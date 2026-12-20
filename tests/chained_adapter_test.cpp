@@ -1,6 +1,7 @@
 #include "baseline/games/adapter.hpp"
 #include "baseline/games/fixture.hpp"
 #include "baseline/core/camera.hpp"
+#include "baseline/core/vp_stabilize.hpp"
 #include "baseline/diagnostics/camera_alignment.hpp"
 #include <cmath>
 #include <filesystem>
@@ -223,7 +224,54 @@ int main(int argc,char** argv) {
         { auto d=document(); d["world"]["root_rva"]="0x100000000"; rejects_doc(d); }
         { auto d=document(); d["world"]["position"].erase("offset"); rejects_doc(d); }
 
-        std::cout<<"PASS: chained profile parsing, camera conversion, pointer chains, component indirection, caps, malformed data\n";
+        // VpStabilizer: the two alternating camera projections (same view, different focal scale)
+        // are debounced on the projection only; camera motion (view change) is adopted every tick.
+        {
+            auto vp = [](float fx, float fy, float angle, float tx, float ty, float tz) {
+                CameraMatrices c;
+                c.projection = {fx, 0, 0, 0, 0, fy, 0, 0, 0, 0, -1.0000026, -1, 0, 0, -0.1500004, 0};
+                const float co = std::cos(angle), si = std::sin(angle);
+                c.view = {co, si, 0, 0, -si, co, 0, 0, 0, 0, 1, 0, tx, ty, tz, 1};
+                return column_view_projection(c);
+            };
+            const float fx1 = 0.79117f, fy1 = 1.39095f, fx2 = 0.82727f, fy2 = 1.47071f;
+            const Matrix A = vp(fx1, fy1, 0.f, -10, -20, -30);
+            const Matrix B = vp(fx2, fy2, 0.f, -10, -20, -30);
+            VpStabilizer st;
+            CHECK(std::abs(VpStabilizer::fx(st.update(A)) - fx1) < 1e-4);
+            // projection flip: stays on the held scale for 7 ticks, adopted on the 8th.
+            for (int i = 0; i < 7; ++i) {
+                const Matrix o = st.update(B);
+                CHECK(std::abs(VpStabilizer::fx(o) - fx1) < 1e-4 && std::abs(VpStabilizer::fy(o) - fy1) < 1e-4);
+            }
+            {
+                const Matrix o = st.update(B);
+                CHECK(std::abs(VpStabilizer::fx(o) - fx2) < 1e-4 && std::abs(VpStabilizer::fy(o) - fy2) < 1e-4);
+            }
+            // camera turns: view adopted in the same tick (no 8-tick freeze), projection held.
+            const float ang = 0.05f;
+            const Matrix C = vp(fx1, fy1, ang, -10, -20, -30); // other camera object, new view
+            {
+                const Matrix o = st.update(C);
+                CHECK(std::abs(VpStabilizer::fx(o) - fx2) < 1e-4); // projection scale still the held one
+                CHECK(std::abs(o.m[0] - fx2 * std::cos(ang)) < 1e-4 && std::abs(o.m[1] + fx2 * std::sin(ang)) < 1e-4);
+            }
+            const float ang2 = 0.11f;
+            const Matrix D = vp(fx2, fy2, ang2, -10, -20, -30);
+            {
+                const Matrix o = st.update(D);
+                CHECK(std::abs(VpStabilizer::fx(o) - fx2) < 1e-4);
+                CHECK(std::abs(o.m[0] - fx2 * std::cos(ang2)) < 1e-4 && std::abs(o.m[1] + fx2 * std::sin(ang2)) < 1e-4);
+            }
+            // camera translates: row 0/1 translation terms follow immediately too.
+            const Matrix E = vp(fx2, fy2, ang2, 5, 6, 7);
+            {
+                const Matrix o = st.update(E);
+                CHECK(std::abs(o.m[3] - fx2 * 5.f) < 1e-3 && std::abs(o.m[7] - fy2 * 6.f) < 1e-3);
+            }
+        }
+
+        std::cout<<"PASS: chained profile parsing, camera conversion, pointer chains, component indirection, caps, malformed data, VP stabilizer\n";
         return 0;
     } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }
 }
