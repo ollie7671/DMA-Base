@@ -212,7 +212,13 @@ public:
                         }
                         snapshot.telemetry = backend.telemetry();
                         if (demo) snapshot.status = "DEMO | " + snapshot.status;
-                        if (std::getenv("GOJI_TRACE")) {
+                        static const bool trace_on = [] {
+                            if (std::getenv("GOJI_TRACE")) return true;
+                            const char *tmp = std::getenv("TEMP");
+                            std::error_code ec;
+                            return std::filesystem::exists(std::string(tmp ? tmp : ".") + "\\goji-trace.on", ec);
+                        }();
+                        if (trace_on) {
                             const char *tmp = std::getenv("TEMP");
                             std::string path = std::string(tmp ? tmp : ".") + "\\goji-trace.txt";
                             if (FILE *tf = nullptr; fopen_s(&tf, path.c_str(), "a") == 0 && tf) {
@@ -790,14 +796,34 @@ struct Runtime {
         const bool capturing = key_capture.target != nullptr;
         bool allow = allow_input && !capturing && (focused || cfg.live_aim);
         if (!allow) aim_latched = false;
-        const int key = std::clamp(cfg.key, 0, 255);
-        if (allow && cfg.activation == 1 && pressed[key]) aim_latched = !aim_latched;
-        bool active = allow && (cfg.activation == 2 || (cfg.activation == 1 ? aim_latched : down[key]));
+        std::array<bool, 256> key_down = down, key_pressed = pressed;
 #ifdef GOJI_HAVE_MAKCU
         // Live aim: bring the MAKCU output online as soon as the aimbot is enabled so the Aim
         // page shows the real connection state (never a silent dry-run).
         if (cfg.live_aim && cfg.aim.enabled && !capturing) makcu_auto_connect();
+        // MAKCU hardware buttons: the mouse used on the game PC is plugged into the MAKCU device
+        // and its five buttons are reported through the SDK's serial button monitor
+        // (km.buttons(1), cached in the button mask).  GetAsyncKeyState only sees this PC's
+        // mouse, so the aim activation key (e.g. Mouse 1 = VK_LBUTTON) never fired from the
+        // MAKCU mouse; merge the MAKCU button edges into the VK state used for activation.
+        if (cfg.live_aim && abc_makcu.connected()) {
+            static std::array<bool, 5> prev{};
+            constexpr baseline::Button btn[5] = {baseline::Button::Left, baseline::Button::Right, baseline::Button::Middle,
+                                                 baseline::Button::Side1, baseline::Button::Side2};
+            constexpr int vk[5] = {0x01, 0x02, 0x04, 0x05, 0x06}; // VK_LBUTTON, RBUTTON, MBUTTON, XBUTTON1/2
+            for (int i = 0; i < 5; ++i) {
+                bool st = false;
+                const bool ok = abc_makcu.state(btn[i], st);
+                const bool now_down = ok && st;
+                if (now_down) key_down[vk[i]] = true;
+                if (now_down && !prev[i]) key_pressed[vk[i]] = true;
+                prev[i] = now_down;
+            }
+        }
 #endif
+        const int key = std::clamp(cfg.key, 0, 255);
+        if (allow && cfg.activation == 1 && key_pressed[key]) aim_latched = !aim_latched;
+        bool active = allow && (cfg.activation == 2 || (cfg.activation == 1 ? aim_latched : key_down[key]));
         aim_sim.camera.horizontal_fov = ads ? cfg.ads_fov : cfg.hip_fov;
         aim_sim.camera.width = 389;
         aim_sim.camera.height = 205;
