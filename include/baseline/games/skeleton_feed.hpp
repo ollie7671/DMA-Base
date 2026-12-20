@@ -194,6 +194,7 @@ struct Found {
     std::uint64_t last_seen = 0; // tick at which the rig was last read
     Vec3 disp{};                 // smoothed world root position used for the published entity
     std::size_t chunk = static_cast<std::size_t>(-1); // chunk the last accepted pose came from
+    int arr_slot = -1;           // PlayerArray slot this track was last glued to (even when stale)
 };
 
 // The game's skeleton instances rotate through heap pool slots: a run of ticks can show a copy in
@@ -221,7 +222,7 @@ struct FeedState {
     std::uint64_t hunt_cursor = 0; // next 1 MiB chunk address to test in the auto hunt; 0 = idle
     std::uint64_t hunt_resume = hunt_range_start; // where the next hunt resumes after a failed relocation
     int auto_window = 0;           // window relocations performed by the auto hunt
-    int expire_ticks = 30;          // drop an entity not seen for this many ticks (bridges the cold rotation)
+    int expire_ticks = 60;          // drop an entity not seen for this many ticks (bridges the cold rotation)
     int local_skipped = 0;          // candidates skipped as the local player's own rig
     int model_skipped = 0;          // candidates skipped as model-space copies at the origin
     int pose_rejected = 0;          // bone arrays rejected as torn / implausible poses
@@ -261,11 +262,11 @@ inline constexpr int cold_attempts_per_tick = 4;
 // Pose-buffer copies jitter (world roots of copies 0.3-1 m apart; hand bones 0.48 vs 1.22 m): the
 // published entity position is smoothed toward the freshly matched copy, and a track prefers the
 // copy from the chunk it was last read in (pose continuity) over another chunk's copy.
-inline constexpr double track_pos_smoothing = 0.6;
+inline constexpr double track_pos_smoothing = 0.8;
 // Joint smoothing: the pose-buffer copies of the same actor differ (hand bone local z 0.48 vs
 // 1.22 m, root quat differs) and the game rewrites them every frame, so switching copies made
 // the skeleton jump/size-change every tick.  Blend the accepted pose toward the previous one.
-inline constexpr double joint_smoothing = 0.5;
+inline constexpr double joint_smoothing = 0.75;
 // Track matching: a candidate within this distance of an unclaimed track (nearest first) is the
 // same actor (running players move well beyond the old 0.35 m key -> the old key spawned a new
 // track every step and left a trail of stale boxes). Additional candidates within the copy radius
@@ -961,19 +962,33 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
         // array position exactly (fresh every tick, no pose-buffer smoothing/lag) and its joints
         // are shifted so the skeleton stays glued to the box. The slot is marked as represented.
         for (auto &f : st.tracked) {
-            if (f.last_seen != st.tick) continue;
+            const bool fresh = f.last_seen == st.tick;
             int best = -1;
-            double best_d2 = 1.5 * 1.5;
-            for (std::size_t i = 0; i < st.arr.players.size(); ++i) {
-                const auto &p = st.arr.players[i];
-                if (p.local) continue;
-                const double d2 = sq_dist(f.pos, Vec3{p.pos[0], p.pos[1], p.pos[2]});
-                if (d2 < best_d2) {
-                    best_d2 = d2;
-                    best = static_cast<int>(i);
+            if (fresh) {
+                double best_d2 = 1.5 * 1.5;
+                for (std::size_t i = 0; i < st.arr.players.size(); ++i) {
+                    const auto &p = st.arr.players[i];
+                    if (p.local) continue;
+                    const double d2 = sq_dist(f.pos, Vec3{p.pos[0], p.pos[1], p.pos[2]});
+                    if (d2 < best_d2) {
+                        best_d2 = d2;
+                        best = static_cast<int>(i);
+                    }
+                }
+            } else if (f.arr_slot >= 0) {
+                // Not refreshed this tick (rig copy not read / torn): keep the last bones glued to the
+                // exact PlayerArray position of the slot this track already represents, so the bones
+                // do not trail behind the player's box while the copy rotates.
+                for (std::size_t i = 0; i < st.arr.players.size(); ++i) {
+                    const auto &p = st.arr.players[i];
+                    if (!p.local && p.index == f.arr_slot) {
+                        best = static_cast<int>(i);
+                        break;
+                    }
                 }
             }
             if (best < 0) continue;
+            const int slot_index = st.arr.players[static_cast<std::size_t>(best)].index;
             const auto &p = st.arr.players[static_cast<std::size_t>(best)];
             const Vec3 ap{p.pos[0], p.pos[1], p.pos[2]};
             // Skeleton component found (Tiger / D2 style pointer field): its bones are fresher
@@ -989,6 +1004,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 f.entity.head = baseline::Vec3{ap.x, ap.y, ap.z + st.comp_height[bi]};
                 f.pos = ap;
                 f.disp = ap;
+                f.arr_slot = slot_index;
                 st.arr_used[bi] = 1;
                 continue;
             }
@@ -1005,6 +1021,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             // track keeps matching its own candidates next tick.
             f.pos = ap;
             f.disp = ap;
+            f.arr_slot = slot_index;
             st.arr_used[static_cast<std::size_t>(best)] = 1;
         }
         // Close the cycle as soon as every hot chunk has been visited. Cold chunks are read with

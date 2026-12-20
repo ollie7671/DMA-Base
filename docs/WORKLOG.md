@@ -970,6 +970,19 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   (30 frames, 50 ms apart, window 238,122 1060x666): isolated boxes' cyan
   centroids now identical in all 30 frames (previously moved 2-5 px/frame).
   Rebuilt GojiWare.exe copied to GojiWare-LATEST; relaunched (menu hidden).
+- Bones trailing / vanishing fix (2026-12-20): (1) stale tracked rigs (not refreshed
+  this tick because the copy chunk was not read or torn) are now kept glued to
+  the PlayerArray slot they were last merged on (`Found::arr_slot`): bones are
+  shifted to the exact array position every tick until the rig refreshes or the
+  track expires, so they no longer trail the box / no synthetic duplicate while
+  the copy rotates; (2) smoothing lag cut: joint_smoothing 0.5 -> 0.75,
+  track_pos_smoothing 0.6 -> 0.8; expire_ticks 30 -> 60.  Tests updated to use
+  the smoothing constants; ctest 18/18.  Live trace (208 ticks): most tracked
+  ids live 196-207 ticks (was 36-77 for many).  ref for comparison: its ESP
+  skeleton is the hull-layout 16-joint solver at 136 Hz with an optional
+  `esp_smooth_extra_ms` playback delay (interpolation over 145 Hz entity / 250 Hz
+  camera data) - we keep our 14-joint bones but now glued to the 145-250 Hz-equivalent
+  array positions with less smoothing lag.
   and .text signatures, handle bit layout, player slot layout, 0x50 pose
   descriptor / 0x20 bone record, session-dependent heap window table, update
   recovery checklist.

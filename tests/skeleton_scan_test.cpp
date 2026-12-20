@@ -393,15 +393,18 @@ int main() {
             cm->blocks.erase(c0); // copy A gone: the track moves to copy B; the published root moves 60% of the way
             skeleton::feed_step(csnap, cback, cs, base, cstatus, 8);
             CHECK(cs.tracked.size() == 1 && cs.tracked[0].chunk == 1 && near(cs.tracked[0].pos.x, -139.3, 1e-3));
-            CHECK(near(cs.tracked[0].disp.x, -140.0 + 0.6 * 0.7, 1e-3));
-            CHECK(csnap.entities.size() == 1 && near(csnap.entities[0].feet.x, -139.58, 1e-3) &&
-                  near(csnap.entities[0].head.x, -139.58, 1e-3));
+            CHECK(near(cs.tracked[0].disp.x, -140.0 + skeleton::track_pos_smoothing * 0.7, 1e-3));
+            CHECK(csnap.entities.size() == 1 && near(csnap.entities[0].feet.x, -140.0 + skeleton::track_pos_smoothing * 0.7, 1e-3) &&
+                  near(csnap.entities[0].head.x, -140.0 + skeleton::track_pos_smoothing * 0.7, 1e-3));
             // copy A is back next to copy B (B nudged 0.05 m): the track stays on B's chunk, one track only.
             put_instance(*cm, c0, 0x800, 81, {-140.0f, -30.0f, 0.0f}, {0, 0, 0, 1});
             put_instance(*cm, c1, 0x800, 81, {-139.25f, -30.0f, 0.0f}, {0, 0, 0, 1});
             skeleton::feed_step(csnap, cback, cs, base, cstatus, 8);
             CHECK(cs.tracked.size() == 1 && cs.tracked[0].chunk == 1 && near(cs.tracked[0].pos.x, -139.25, 1e-3));
-            CHECK(near(cs.tracked[0].disp.x, -139.58 + 0.6 * (-139.25 + 139.58), 1e-3));
+            {
+                const double disp1 = -140.0 + skeleton::track_pos_smoothing * 0.7;
+                CHECK(near(cs.tracked[0].disp.x, disp1 + skeleton::track_pos_smoothing * (-139.25 - disp1), 1e-3));
+            }
         }
 
         // --- camera failure: ticks are not scanned, camfail counts, tracked entities persist while
