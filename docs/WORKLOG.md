@@ -918,6 +918,12 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   (5-11 players); `sig` re-derives RVAs from game .text signatures
   (PlayerArray -> 0x34F047C0 5 hits, poolB -> 0x3659B6B0 6 hits);
   `scan-window` prints replacement constants.
+- Duplicate-track fix after the live run showed rig-103 AI actors repeated 10+
+  times: the array-merge overwrote `entity.kind/label` to Player, so next tick
+  the AI rig candidate (rig_kind(103)=AI) could not match its own track and
+  spawned a fresh track each tick.  Merge now keeps the rig-derived kind/label.
+  Live re-run: `ents=4 players=2 ai=2 arr=1 tracked=4 hits=2488` (no dupes).
+  Rebuilt, ctest 18/18, exe copied to GojiWare-LATEST.
 - New `docs/MARATHON-OFFSETS.md`: anchor table with live values, validation
   and .text signatures, handle bit layout, player slot layout, 0x50 pose
   descriptor / 0x20 bone record, session-dependent heap window table, update

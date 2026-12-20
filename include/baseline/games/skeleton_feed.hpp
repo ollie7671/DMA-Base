@@ -933,8 +933,8 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 f.entity.bones.clear();
                 for (const auto &q : st.comp_joints[bi]) f.entity.bones.push_back(baseline::Vec3{q.x, q.y, q.z});
                 f.entity.rig_bones = st.comp_count[bi];
-                f.entity.kind = EntityKind::Player;
-                f.entity.label = "player";
+                // Keep the rig-derived kind/label: overwriting it to Player here made AI rigs
+                // (85/96/103) mismatch their own track on the next tick and spawn a duplicate.
                 f.entity.feet = baseline::Vec3{ap.x, ap.y, ap.z};
                 f.entity.head = baseline::Vec3{ap.x, ap.y, ap.z + st.comp_height[bi]};
                 f.pos = ap;
@@ -951,8 +951,8 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             const double height = f.entity.head.z - f.entity.feet.z;
             f.entity.feet = baseline::Vec3{ap.x, ap.y, ap.z};
             f.entity.head = baseline::Vec3{ap.x, ap.y, ap.z + height};
-            f.entity.kind = EntityKind::Player;
-            f.entity.label = "player";
+            // Keep the rig-derived kind/label (Player = 81-bone rig, AI = 85/88/96/103) so the
+            // track keeps matching its own candidates next tick.
             f.pos = ap;
             f.disp = ap;
             st.arr_used[static_cast<std::size_t>(best)] = 1;
