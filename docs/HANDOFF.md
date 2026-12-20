@@ -35,6 +35,16 @@
 - Open: game-memory (DMA) source pointer for the SKEL (needed for
   GojiWare standalone ESP); full `/dump` scans of game heap
   0x1B9D0000000..0x1C500000000 saw no exact SKEL shape yet.
+- (night) User in social hub: game-side handle graph mapped:
+  PlayerArray slot +0x90 = pose_handle -> handle-pool desc 972 (stride 0x150,
+  base 0x1bae4a6ee80, id 0x80872) -> pose entity (== shell_pose_entity);
+  pose entity +0x4c = skeleton handle (== /skeletons handle, verified all 11
+  players) -> desc 964/963 (stride 0x20) -> 0x20-byte record with handle
+  back-references (pose_handle @+0x10), no bone pointer yet.  ref process
+  has 193 SKEL-shaped objects (rigs 0x80AA0D7A/81, 0x80AA154A/103,
+  0x80AA1425/96, 0x80AA1278/105) = per-tick copies.  Pose-descriptor 0x50
+  heap scan over 0x1B900000000..0x1C500000000: 137 candidates in transient
+  regions (0x1b9d0.. / 0x1b9db.. / 0x1b9dc.. / 0x1b9dd.. / 0x1bb35..).
 
 ## Latest checkpoint — 2026-12-18 player-array record carries more encoded body points (torso/head/top)
 

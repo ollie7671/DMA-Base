@@ -815,3 +815,37 @@ No writes to the target, no input, no validated entity offsets yet.
   no-ref ESP; game-heap /dump scans 0x1B9D0000000..0x1C500000000 found no
   exact SKEL shape; matrix runs at 0x1bc5e569850 (106) / 0x1bc62569140 (105)
   are the closest candidates yet.
+
+## 2026-12-19 (night) - game-side handle graph for skeletons (targeting no-ref ESP)
+
+User wants full ESP without ref running.  In live social hub (12 players, 17
+skeletons) the game-side chain was followed through the handle pool (module
+base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
+0x1b9d0d3f080):
+
+- PlayerArray (RVA 0x34f047c0 -> ptr 0x1bae3daa600, stride 0x370, count 32):
+  slot record `+0x90` u32 = pose_handle (e.g. Cabbage 0x61f98498) - matches
+  ref /entities pose_handle.
+- pose_handle resolves via **descriptor 972** (idx=handle&0x1fff,
+  desc=(handle>>13)&0x3ff; base 0x1bae4a6ee80, stride 0x150, id 0x80872) to
+  the game "pose entity" object == ref's shell_pose_entity.  0x150 bytes.
+- pose entity `+0x4c` u32 = skeleton handle (== /skeletons "handle").  Verified
+  on all 11 live players (handle found at +0x4c in every object).
+- skeleton handle resolves via **descriptor 964** (base 0x1bae4f11b00,
+  stride 0x20, id 0x209087a) / descriptor 963 (id 0x209087b) to a 0x20-byte
+  record `{dword, dword, dword, -1, handle, handle, handle, 0}` which
+  contains the pose_handle at +0x10 back-reference; no direct bone pointer.
+- ref-side SKEL scan of ref process (payload base + 0xbcf980 state): 193
+  SKEL-shaped objects, four rig types live: 0x80AA0D7A/81 (vc26),
+  0x80AA154A/103 (vc26), 0x80AA1425/96 (vc30), 0x80AA1278/105 (vc40).
+  These are ref per-tick copies (type ids match /skeletons types); not in
+  game heap (earlier /dump scans).
+- Game-heap /dump scan 0x1B900000000..0x1C500000000 (128MB chunks) for 0x50
+  pose-descriptor candidates (qword count at +0x18 in rig bone-counts,
+  heap pointer at +0x28, float4 pos w=1.0 at +0x40): 137 hits in
+  0x1b9d0.., 0x1b9db.., 0x1b9dc.., 0x1b9dd.., 0x1bb35.. regions - these are
+  the transient per-tick pose descriptors (doc 03); contents change between
+  reads.  Full scan result file: %TEMP%\opencode\bones\pose_desc_scan.txt.
+- Also confirmed ref memsearch is fast: pattern 7A0DAA80 (rig type 0x80AA0D7A)
+  hits 200+ in 0x1BAE57... (hull entities +0x20).  Position float memsearch
+  for /entities x,y,z gave 0 hits (values rounded or encoded).
