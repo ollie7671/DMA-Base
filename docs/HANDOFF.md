@@ -45,6 +45,16 @@
   0x80AA1425/96, 0x80AA1278/105) = per-tick copies.  Pose-descriptor 0x50
   heap scan over 0x1B900000000..0x1C500000000: 137 candidates in transient
   regions (0x1b9d0.. / 0x1b9db.. / 0x1b9dc.. / 0x1b9dd.. / 0x1bb35..).
+- (night, cont.) ref's SKEL builder located: data-state `DAT_180bcd6e0`
+  (RVA 0xbcd6e0) +0x3f0 = 0x158 skeleton records (17 live, /skeletons list);
+  rec+0xC8 = SKEL (shared_ptr<chams_skin::Pose>), all 17 valid.  Builder
+  `FUN_1801790f0` (rig remap+bind * quat pose -> 3x4 matrices, N*0x30).
+  Bone records (0x20-byte quat+xyz+1.0) are copied by `FUN_180160220` from
+  buffer at data-state+0x1090; count @+0x3c / offset @+0x18 of the 0x50
+  hull descriptor.  This is the same 0x20-byte bone-record format as doc 03
+  pose descriptors - so the standalone ESP can rebuild the full 81+ bone
+  matrices itself with the same math (needs rig remap/bind tables, e.g. from
+  ref's marathon_chams_hd.bin or own parse).
 
 ## Latest checkpoint — 2026-12-18 player-array record carries more encoded body points (torso/head/top)
 

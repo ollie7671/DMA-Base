@@ -849,3 +849,33 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
 - Also confirmed ref memsearch is fast: pattern 7A0DAA80 (rig type 0x80AA0D7A)
   hits 200+ in 0x1BAE57... (hull entities +0x20).  Position float memsearch
   for /entities x,y,z gave 0 hits (values rounded or encoded).
+
+## 2026-12-19 (night, cont.) - ref's own pose/SKEL builder located
+
+- Data worker state is a second global `DAT_180bcd6e0` (payload RVA 0xbcd6e0),
+  separate from the chams state `DAT_180bcf980`:
+  +0x368 vector of 0x7a0 records, +0x398 vector of 0x180 hull-skeleton
+  records, **+0x3f0 vector of 0x158 skeleton records = the /skeletons list**
+  (17 live entries).  Record fields: +0x110 handle u32, +0x114 type_id,
+  +0x118 player_id, +0x11c schema_handle, +0x120 pose_entity, +0x128
+  hull_entity, +0x130 vertex_count, +0x134 name, +0x154 is_player,
+  +0x155 valid, **+0xC8 = SKEL pointer (qword)**, +0xD0 = shared_ptr control
+  block, +0xD8 = world pos.  All 17 live records resolved to valid SKEL
+  (end-ptr == N*0x30): types 0x80AA0D7A/81 (vc26), 0x80AA1C89→0x80AA0D7A/81,
+  0x80AA1278/105 (vc40), 0x80AA1425/96 (vc30), 0x80AA154A/103 (vc26).
+- `FUN_1801790f0` = the **chams_skin::Pose (SKEL) builder**: param_1 = rig
+  entry (type @+0, ushort remap @+8..+0x10, bind matrices @+0x20), param_2 =
+  bone records pointer (0x20-byte records at param_2+0x18: quat4 + xyz +
+  1.0), param_3 = count, param_5 = Pose/SKEL object -> writes +0 type id,
+  +4 N, +8 count, +0x10 matrix vector (N*0x30); per bone: normalize quat,
+  rotation matrix * bind[remap[i]] -> 3x4 model matrix (fallback bind copy).
+  SKEL is a shared_ptr<chams_skin::Pose> (object = ctrl+0x10).
+- Bone-record source: `FUN_180160220` (hull/skeleton update, called from
+  `FUN_18016af80(&DAT_180bcd6e0,...)`) does
+  `FUN_1802f3570(dst, st[0x212] + *(long long*)(hull_rec+0x18), count*0x20)`
+  - bone records copied from buffer at data-state+0x1090; count from the
+  0x50-byte hull descriptor +0x3c, offset +0x18.  Same function computes the
+  16-joint hull skeletons from hull vertex data and copies SKEL ptr
+  src+0xC8 -> 0x180 rec +0x110.
+- The /skeletons JSON `pose_entity` populated for players (equals
+  shell_pose_entity) once chams path active.
