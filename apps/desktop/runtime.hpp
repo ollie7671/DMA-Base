@@ -142,33 +142,47 @@ public:
                         }
                         // Camera VP jitter: the camera root slot toggles between two camera objects whose
                         // projections differ slightly (measured live: proj[0]/proj[5] 0.79117/1.39095 vs
-                        // 0.82727/1.47071, same view/position) - using whichever the root offered each tick
-                        // made the whole overlay wobble between two cameras.  Low-pass small frame-to-frame
-                        // VP changes and snap on large ones (real camera turn/teleport).
+                        // 0.82727/1.47071, same view/position) and the flip is near-random tick to tick
+                        // (trace: 135 flips in 261 ticks, mostly single-tick bursts).  Averaging both (low
+                        // pass) still left a +/-1% wobble; instead debounce: keep the current VP and only
+                        // adopt a slightly different one after it has persisted for several consecutive
+                        // ticks; snap immediately on a large change (real camera turn/teleport).
                         if (snapshot.world_ready) {
                             static bool have_vp = false;
-                            static Matrix smooth_vp{};
-                            if (!have_vp) {
-                                smooth_vp = snapshot.view_projection;
-                                have_vp = true;
-                            } else {
-                                // Compare relative change: the projection difference scales the translation
-                                // column of the VP (e.g. m[3] = view.x * proj[0] ~ 124 changes by ~5.4), so an
-                                // absolute threshold looked like a huge camera move and never smoothed.
+                            static Matrix cur_vp{}, cand_vp{};
+                            static int cand_count = 0;
+                            auto rel_diff = [](const Matrix &a, const Matrix &b) {
                                 double d = 0;
                                 for (int i = 0; i < 16; ++i) {
-                                    const double a0 = snapshot.view_projection.m[i], b0 = smooth_vp.m[i];
-                                    d = std::max(d, std::abs(a0 - b0) / std::max(1.0, std::max(std::abs(a0), std::abs(b0))));
+                                    const double x = a.m[i], y = b.m[i];
+                                    d = std::max(d, std::abs(x - y) / std::max(1.0, std::max(std::abs(x), std::abs(y))));
                                 }
-                                if (d < 0.15) {
-                                    const float a = 0.2f;
-                                    for (int i = 0; i < 16; ++i)
-                                        smooth_vp.m[i] += (snapshot.view_projection.m[i] - smooth_vp.m[i]) * a;
-                                    snapshot.view_projection = smooth_vp;
+                                return d;
+                            };
+                            if (!have_vp) {
+                                cur_vp = snapshot.view_projection;
+                                have_vp = true;
+                            } else {
+                                const double d = rel_diff(snapshot.view_projection, cur_vp);
+                                if (d < 1e-6) {
+                                    cand_count = 0;
+                                } else if (d < 0.15) {
+                                    if (cand_count > 0 && rel_diff(snapshot.view_projection, cand_vp) < 1e-5)
+                                        ++cand_count;
+                                    else {
+                                        cand_vp = snapshot.view_projection;
+                                        cand_count = 1;
+                                    }
+                                    if (cand_count >= 8) {
+                                        cur_vp = cand_vp;
+                                        cand_count = 0;
+                                    }
                                 } else {
-                                    smooth_vp = snapshot.view_projection;
+                                    cur_vp = snapshot.view_projection; // large change: snap
+                                    cand_count = 0;
                                 }
                             }
+                            snapshot.view_projection = cur_vp;
                         }
                         if (adapter) {
                             // Skeleton feed: verify the camera chain (root 0x36AE5358 -> +0x10 -> +0x8, pos +0xBE0),

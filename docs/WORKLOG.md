@@ -959,6 +959,17 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   runtime.hpp acquisition loop low-pass the VP (alpha 0.35) when the frame to
   frame max element diff < 0.2, snap when larger (real camera turn).  Built,
   ctest 18/18, exe copied to GojiWare-LATEST.
+  Follow-up (2026-12-20 07:30): that absolute-threshold compare never smoothed
+  because the translation column of VP scales with proj (m[3] diff ~5.4 > 0.2),
+  so every tick snapped.  Relative compare + low pass still left +/-1% wobble
+  because the flip is random tick-to-tick (GOJI_TRACE: 135 flips in 261 ticks).
+  Final fix: debounce - keep the current VP, adopt a slightly different one
+  (rel diff < 0.15) only after it persists 8 consecutive ticks, snap on larger
+  changes.  Verified with per-tick trace: `vp0` constant 0.82638 x60 ticks then
+  one switch to 0.79032 (1 transition in 193 ticks).  Fuser frame capture
+  (30 frames, 50 ms apart, window 238,122 1060x666): isolated boxes' cyan
+  centroids now identical in all 30 frames (previously moved 2-5 px/frame).
+  Rebuilt GojiWare.exe copied to GojiWare-LATEST; relaunched (menu hidden).
   and .text signatures, handle bit layout, player slot layout, 0x50 pose
   descriptor / 0x20 bone record, session-dependent heap window table, update
   recovery checklist.
