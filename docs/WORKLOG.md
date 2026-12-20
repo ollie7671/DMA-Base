@@ -1134,3 +1134,13 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   retries every 2 s so it connects once the port is free.
 - makcu_test `buttons <sec>` probe (state + mask + latched catch) and `presstest` mode
   added for verification; catch_press() added to MakcuMouse as a fallback.
+
+## 2026-12-20 - aimbot FOV circle on the overlay (fuser display)
+
+- main.cpp draws the live aimbot cones around the screen centre before the ESP: radius =
+  (display width/2) * p00 * tan(cone) (same focal convention as scene_from_snapshot /
+  Controller::step), acquire cone solid + translucent fill, release cone faint ring.
+  Controlled by the aim preset's existing `fov_circle` flag; added a "FOV circle on
+  overlay" toggle on the Aim page (Cones & filters card extended, Response card shifted).
+- Build + ctest 18/18, exe copied to GojiWare-LATEST (includes the patched makcu-cpp
+  button-event parser in this relink).

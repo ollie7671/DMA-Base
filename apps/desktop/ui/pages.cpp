@@ -30,7 +30,7 @@ std::vector<std::string> json_presets(const std::filesystem::path &dir) {
 
 float page_scroll_max(int page) {
     // Bottom logical y of the content on each page (content region ends at 666).
-    constexpr float bottom[] = {640, 1258, 640, 640};
+    constexpr float bottom[] = {640, 1298, 640, 640};
     const float b = bottom[std::clamp(page, 0, page_count - 1)];
     return b > 666 ? b - 666 + 14 : 0.f;
 }
@@ -253,25 +253,28 @@ void UI::aim() {
           {"Head", "Chest", "Pelvis", "Neck", "Right shoulder", "Left shoulder", "Closest"}, lx, 422, lw);
     c.bone = static_cast<baseline::aim::Bone>(bone);
 
-    card(102, 487, 485, 336, "Cones & filters", Icon::Sliders);
+    card(102, 487, 485, 380, "Cones & filters", Icon::Sliders);
     dslider_at("Cone (deg)", c.acquire_deg, 1, 45, 0.1f, "%.1f", lx, 568, lw);
     c.release_deg = std::max(c.release_deg, c.acquire_deg);
+    c.deadzone_deg = std::min(c.deadzone_deg, c.acquire_deg);
     dslider_at("Release cone (deg)", c.release_deg, static_cast<float>(c.acquire_deg), 60, 0.5f, "%.1f", lx, 612, lw);
     dslider_at("Max distance", c.max_distance, 1, 200, 1.f, "%.0f", lx, 656, lw);
     toggle("Keep target lock", c.lock_target, lx, 700, lw);
     toggle("Visible only", c.require_visible, lx, 736, lw);
     toggle("Skip friendly", c.skip_friendly, lx, 772, lw);
     toggle("Invert vertical", c.invert_y, lx, 808, lw);
+    toggle("FOV circle on overlay", lab.fov_circle, lx, 844, lw);
+    tip("Draw the aimbot acquire / release cones around the screen centre on the overlay");
 
-    card(102, 837, 485, 407, "Response", Icon::Pulse);
-    dslider_at("Half-life X (ms)", c.half_life_ms, 0, 500, 1.f, "%.0f", lx, 918, lw);
-    dslider_at("Half-life Y (ms)", c.half_life_y_ms, 0, 500, 1.f, "%.0f", lx, 962, lw);
-    dslider_at("Strength", c.strength, 0, 1, 0.01f, "%.2f", lx, 1006, lw);
-    dslider_at("Speed X (deg/s)", c.max_speed_deg_s, 1, 720, 1.f, "%.0f", lx, 1050, lw);
-    dslider_at("Speed Y (deg/s)", c.max_speed_y_deg_s, 1, 720, 1.f, "%.0f", lx, 1094, lw);
-    dslider_at("Accel limit (deg/s2)", c.max_accel_deg_s2, 1, 10000, 10.f, "%.0f", lx, 1138, lw);
-    islider_at("Counts / tick", c.max_counts, 1, 512, lx, 1182, lw);
-    dslider_at("Stale threshold (ms)", c.stale_ms, 1, 1000, 1.f, "%.0f", lx, 1226, lw);
+    card(102, 877, 485, 407, "Response", Icon::Pulse);
+    dslider_at("Half-life X (ms)", c.half_life_ms, 0, 500, 1.f, "%.0f", lx, 958, lw);
+    dslider_at("Half-life Y (ms)", c.half_life_y_ms, 0, 500, 1.f, "%.0f", lx, 1002, lw);
+    dslider_at("Strength", c.strength, 0, 1, 0.01f, "%.2f", lx, 1046, lw);
+    dslider_at("Speed X (deg/s)", c.max_speed_deg_s, 1, 720, 1.f, "%.0f", lx, 1090, lw);
+    dslider_at("Speed Y (deg/s)", c.max_speed_y_deg_s, 1, 720, 1.f, "%.0f", lx, 1134, lw);
+    dslider_at("Accel limit (deg/s2)", c.max_accel_deg_s2, 1, 10000, 10.f, "%.0f", lx, 1178, lw);
+    islider_at("Counts / tick", c.max_counts, 1, 512, lx, 1222, lw);
+    dslider_at("Stale threshold (ms)", c.stale_ms, 1, 1000, 1.f, "%.0f", lx, 1266, lw);
 
     card(605, 151, 429, 260, "Live scene & status", Icon::Scan);
     auto live_status = [&]() -> std::pair<const char *, Color> {

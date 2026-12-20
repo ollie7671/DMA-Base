@@ -571,6 +571,32 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
         const auto &settings = state.cfg().settings;
         if (surface.fullscreen || !runtime.menu_visible)
             bg->AddRectFilled({0, 0}, io.DisplaySize, IM_COL32(0, 0, 0, 255));
+        // Aimbot FOV circles on the overlay/fuser display: the live controller measures targets
+        // in the camera frame with focal = width/2 * p00 and accepts angle <= acquire_deg
+        // (scene_from_snapshot / Controller::step), so the cone is a screen-centred circle of
+        // radius (width/2) * p00 * tan(cone).  Acquire cone solid, release cone faint.
+        if (runtime.snapshot && runtime.snapshot->world_ready) {
+            const auto &aim = state.cfg().aim;
+            const auto &m = runtime.snapshot->view_projection.m;
+            const double p00 = std::sqrt(double(m[0]) * m[0] + double(m[1]) * m[1] + double(m[2]) * m[2]);
+            if (aim.fov_circle && p00 > 0.05 && std::isfinite(p00)) {
+                constexpr double kDeg = 3.14159265358979323846 / 180.0;
+                const double half = double(io.DisplaySize.x) * 0.5;
+                const double r_acq = half * p00 * std::tan(std::clamp(aim.aim.acquire_deg, 0.1, 60.0) * kDeg);
+                const double r_rel = half * p00 *
+                                     std::tan(std::clamp(aim.aim.release_deg, aim.aim.acquire_deg, 60.0) * kDeg);
+                if (r_acq > 1.0 && r_acq < 20000.0) {
+                    const ImVec2 c(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
+                    const ImU32 col = state.cfg().settings.evolved ? IM_COL32(255, 94, 172, 255)
+                                                                   : IM_COL32(58, 199, 255, 255);
+                    const ImU32 rgb = col & 0x00FFFFFFu;
+                    if (r_rel > r_acq + 1.0 && r_rel < 20000.0)
+                        bg->AddCircle(c, static_cast<float>(r_rel), rgb | (70u << 24), 96, 1.0f);
+                    bg->AddCircleFilled(c, static_cast<float>(r_acq), rgb | (18u << 24), 96);
+                    bg->AddCircle(c, static_cast<float>(r_acq), rgb | (200u << 24), 96, 1.5f);
+                }
+            }
+        }
         if (runtime.show_entities && runtime.snapshot)
             goji_app::draw_entities(bg, runtime.snapshot.get(), settings, &state.cfg().visuals, true, {0, 0},
                                     io.DisplaySize, 1.f);
