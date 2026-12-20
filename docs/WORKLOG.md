@@ -1155,3 +1155,14 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   vmm.dll + leechcore.dll).  Falls back to demo only if profile or vmm.dll folder is
   missing.  --demo / --preview / --live / --inspect unchanged.  ctest 18/18, exe
   copied to GojiWare-LATEST.
+
+## 2026-12-20 - marathon_offsets.py recover (one-command game-update recovery)
+
+- New `python scripts/marathon_offsets.py recover`: validates the anchor RVAs (PlayerArray,
+  handle pool, camera root) from live memory, then from the live pose handles re-derives
+  every direct-chain constant by pattern: pose/skeleton descriptor rows/strides/masks/ids,
+  SObject self-handle offset (handle equality), skeleton-handle offset (descriptor type +
+  back-pointer resolve + unit-quat bone-record run), entity quaternion offset, component
+  count fields and bone-array offset (longest 0x20-byte [unit quat][pos w=1] run), and
+  prints the C++ lines to paste into direct_skeleton.hpp / player_array.hpp plus a
+  PASS/CHANGED table.  Verified against a synthetic fake-VMM fixture (PASS).

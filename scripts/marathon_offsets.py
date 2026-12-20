@@ -8,6 +8,8 @@ Usage (from the DMA-Base/scripts folder):
   python marathon_offsets.py sig                 # re-derive anchor RVAs from game .text signatures
   python marathon_offsets.py edges               # pose_handle -> pose entity -> skeleton handle graph
   python marathon_offsets.py scan-window [LO HI] # locate the 0x50 pose-descriptor heap window
+  python marathon_offsets.py direct              # verify the direct skeleton chain + health/shield/name leads
+  python marathon_offsets.py recover             # re-derive every direct-chain constant (game-update recovery)
 
 MemProcFS python folder (vmm.dll, vmmpyc.pyd, memprocfs.py):
   default C:\\Users\\ollie\\Downloads\\MemProcFS_files_and_binaries-win_x64-latest
@@ -366,6 +368,210 @@ def cmd_direct(v, args):
     print("RESULT:", "PASS" if found else "CHECK")
 
 
+def cmd_recover(v, args):
+    """One-command game-update recovery: from live memory, validate/re-derive every constant the
+    direct skeleton chain uses (docs/MARATHON-OFFSETS.md 4b) and print the C++ values to paste.
+    Works from live pose handles; when a documented offset shifted, the field is located by
+    pattern (handle equality / descriptor type / 0x20-byte unit-quat bone-record run)."""
+    base = v.base
+    changed = []
+    print("== anchors ==")
+    hdr = v.rd(base + RVA_PLAYER_ARRAY, 0x20)
+    pa_ptr = pa_stride = pa_count = 0
+    if hdr:
+        pa_ptr = struct.unpack_from("<Q", hdr, 8)[0]
+        pa_stride, pa_count = struct.unpack_from("<II", hdr, 0x10)
+    pa_ok = 0x10000 < pa_ptr < 0x800000000000 and 0x40 <= pa_stride <= 0x2000 and 1 <= pa_count <= 0x40
+    print("PlayerArray header RVA %#x: ptr=%#x stride=%#x count=%d -> %s" % (
+        RVA_PLAYER_ARRAY, pa_ptr, pa_stride, pa_count, "OK" if pa_ok else "BAD -> run `sig` and update RVA_PLAYER_ARRAY"))
+    pool = v.u64(base + RVA_HANDLE_POOL)
+    dt = v.u64(pool) if pool else None
+    pool_ok = bool(pool) and 0x10000 < (pool or 0) < 0x800000000000 and bool(dt) and 0x10000 < (dt or 0) < 0x800000000000
+    print("Handle pool RVA %#x: pool=%#x desc_table=%#x -> %s" % (
+        RVA_HANDLE_POOL, pool or 0, dt or 0, "OK" if pool_ok else "BAD -> run `sig` and update RVA_HANDLE_POOL"))
+    cam_ok_flag, cam_root, cam_proj, cam_pos = camera_ok(v)
+    print("Camera root RVA %#x: ok=%s root=%#x proj=%s pos=%s" % (
+        RVA_CAMERA_ROOT, cam_ok_flag, cam_root or 0, cam_proj, cam_pos))
+    if not cam_ok_flag:
+        print("   camera root invalid -> re-derive via docs/MARATHON-CAMERA-NOTES.md code anchors; update")
+        print("   profile camera.root_rva and skeleton_feed.hpp camera_root_rva")
+    if not (pa_ok and pool_ok):
+        print("RESULT: CHECK (update the anchor RVAs above first)")
+        return
+
+    def desc_of(h):
+        row = (h >> 13) & 0x3FF
+        idx = h & 0x1FFF
+        b = v.rd(dt + row * 0x40, 0x40)
+        if not b:
+            return None
+        return {"row": row, "idx": idx, "base": struct.unpack_from("<Q", b, 8)[0],
+                "stride": struct.unpack_from("<I", b, 0x30)[0], "mask": struct.unpack_from("<I", b, 0x34)[0],
+                "id": struct.unpack_from("<I", b, 0x38)[0]}
+
+    def sext32(x):
+        return struct.unpack("<i", struct.pack("<I", x & 0xFFFFFFFF))[0]
+
+    def comp_of(h):
+        d = desc_of(h)
+        if not d or not d["base"] or not d["stride"]:
+            return None, None
+        raw = d["base"] + d["idx"] * d["stride"]
+        if d["mask"] == 0:
+            return d, raw
+        bp = v.u64(raw + 0x08)
+        if bp is None:
+            return d, None
+        return d, (raw - sext32(bp & d["mask"])) & 0xFFFFFFFFFFFFFFFF
+
+    def rec_ok(buf, o):
+        q = struct.unpack_from("<4f", buf, o)
+        n = sum(x * x for x in q)
+        if not (0.9 < n < 1.1) or any(abs(x) > 1.01 or x != x for x in q):
+            return False
+        p = struct.unpack_from("<4f", buf, o + 0x10)
+        if any(x != x or abs(x) > 5000 for x in p[:3]):
+            return False
+        return abs(p[3] - 1.0) <= 0.02
+
+    def find_bone_run(buf):
+        best = (0, 0)
+        n = len(buf)
+        o = 0
+        while o + 0x20 <= n:
+            if rec_ok(buf, o):
+                j = o
+                while j + 0x20 <= n and rec_ok(buf, j):
+                    j += 0x20
+                if (j - o) // 0x20 > best[1]:
+                    best = (o, (j - o) // 0x20)
+                o = j
+            else:
+                o += 16
+        return best
+
+    pose_info = {}
+    skel_info = {}
+    self_offs = set()
+    skel_offs = set()
+    quat_offs = set()
+    bones_off = 0
+    bones_run = 0
+    comps_ok = 0
+    count_hits = {}
+    slots_live = 0
+    for s in range(PLAYER_SLOTS):
+        r = v.rd(pa_ptr + s * pa_stride, 0x130)
+        if not r:
+            continue
+        ph = struct.unpack_from("<I", r, OFF_SLOT_POSE_HANDLE)[0]
+        if ph in (0, 0xFFFFFFFF):
+            continue
+        pd = desc_of(ph)
+        if not pd or not pd["base"] or not pd["stride"]:
+            continue
+        so = pd["base"] + pd["idx"] * pd["stride"]
+        o = v.rd(so, 0xD0)
+        if not o:
+            continue
+        pose_info[(pd["row"], pd["stride"], pd["mask"], pd["id"])] = pose_info.get(
+            (pd["row"], pd["stride"], pd["mask"], pd["id"]), 0) + 1
+        for off in range(0, 0xD0, 4):
+            if struct.unpack_from("<I", o, off)[0] == ph:
+                self_offs.add(off)
+        for off in range(0, 0xD0 - 16 + 1, 4):
+            q = struct.unpack_from("<4f", o, off)
+            n = sum(x * x for x in q)
+            if 0.9 < n < 1.1 and all(abs(x) <= 1.001 and x == x for x in q):
+                quat_offs.add(off)
+        # skeleton handle: documented +0x4C first, then any dword whose desc/back-pointer resolves
+        # to a component holding a unit-quat bone-record run
+        cand_offs = [OFF_POSE_ENTITY_SKELETON] + [off for off in range(0, 0xD0, 4) if off != OFF_POSE_ENTITY_SKELETON]
+        found = False
+        for off in cand_offs:
+            if found:
+                break
+            h = struct.unpack_from("<I", o, off)[0]
+            if h in (0, 0xFFFFFFFF):
+                continue
+            sd, comp = comp_of(h)
+            if not sd or not comp:
+                continue
+            buf = v.rd(comp, 0x1000) or v.rd(comp, 0x800)
+            if not buf:
+                continue
+            bo, bn = find_bone_run(buf)
+            if bn < 10:
+                continue
+            skel_info[(sd["row"], sd["stride"], sd["mask"], sd["id"])] = skel_info.get(
+                (sd["row"], sd["stride"], sd["mask"], sd["id"]), 0) + 1
+            skel_offs.add(off)
+            bones_off = bo
+            bones_run = max(bones_run, bn)
+            comps_ok += 1
+            # count candidates before the bone run
+            hits = []
+            for co in range(max(0, bo - 0x80), bo, 4):
+                u = struct.unpack_from("<I", buf, co)[0]
+                if 1 <= u <= 512:
+                    hits.append((hex(co), u))
+            for co, u in hits:
+                count_hits[co] = u
+            found = True
+    slots_live = sum(pose_info.values())
+    print("\n== direct chain (live slots with pose handle: %d) ==" % slots_live)
+    if not pose_info:
+        print("no live pose handle found (empty lobby/array?) -> run again in a populated lobby")
+        print("RESULT: CHECK")
+        return
+    print("pose descriptor rows/strides/masks/ids (count):", {k: n for k, n in pose_info.items()})
+    print("skeleton descriptor rows/strides/masks/ids (count):", {k: n for k, n in skel_info.items()})
+    print("SObject self-handle offsets:", sorted(hex(x) for x in self_offs))
+    print("SObject skeleton-handle offsets:", sorted(hex(x) for x in skel_offs))
+    print("SObject unit-quat offsets:", sorted(hex(x) for x in quat_offs))
+    print("pose component: %d resolved, bone-record run at +%#x, run length %d" % (comps_ok, bones_off, bones_run))
+    print("count candidates before bone run:", dict(sorted(count_hits.items())))
+    pose_ids = sorted({k[3] for k in pose_info})
+    pose_strides = sorted({k[1] for k in pose_info})
+    skel_ids = sorted({k[3] for k in skel_info})
+    skel_strides = sorted({k[1] for k in skel_info})
+    skel_rows = sorted({k[0] for k in skel_info})
+    self_off = min(self_offs) if self_offs else 0x0C
+    skel_off = OFF_POSE_ENTITY_SKELETON if OFF_POSE_ENTITY_SKELETON in skel_offs else (min(skel_offs) if skel_offs else 0x4C)
+    quat_off = 0xC0 if 0xC0 in quat_offs else (min(quat_offs) if quat_offs else 0xC0)
+    print("\n== C++ constants (direct_skeleton.hpp) ==")
+    print("inline constexpr std::uint64_t rva_handle_pool = %#xULL;" % RVA_HANDLE_POOL)
+    print("inline constexpr std::uint32_t type_pose_entity = %#x;" % (pose_ids[0] if pose_ids else 0))
+    print("inline constexpr std::uint32_t type_skeleton_a = %#x, type_skeleton_b = %#x; // observed %s" % (
+        skel_ids[0] if len(skel_ids) > 0 else 0, skel_ids[1] if len(skel_ids) > 1 else (skel_ids[0] if skel_ids else 0),
+        [hex(x) for x in skel_ids]))
+    print("inline constexpr std::uint32_t pose_desc_stride = %#x, skel_desc_stride = %#x;" % (
+        pose_strides[0] if pose_strides else 0, skel_strides[0] if skel_strides else 0))
+    print("inline constexpr std::uint32_t slot_off_pose_handle = %#x;" % OFF_SLOT_POSE_HANDLE)
+    print("inline constexpr std::uint32_t sobject_off_self = %#x, sobject_off_skeleton = %#x, sobject_off_quat = %#x;" % (
+        self_off, skel_off, quat_off))
+    ca = count_hits.get(hex(bones_off - 0x40))
+    cb = count_hits.get(hex(bones_off - 0x10))
+    print("inline constexpr std::uint32_t pose_off_count_a = %#x, pose_off_count_b = %#x, pose_off_bones = %#x;" % (
+        bones_off - 0x40 if ca is not None else 0, bones_off - 0x10 if cb is not None else 0, bones_off))
+    print("// player_array.hpp: rva_player_list = %#x (header RVA %#x + 8), stride = %#x, slots = %d" % (
+        RVA_PLAYER_ARRAY + 8, RVA_PLAYER_ARRAY, pa_stride, PLAYER_SLOTS))
+    expect = [
+        ("pose id 0x80872", pose_ids == [0x80872]),
+        ("pose stride 0x150", pose_strides == [0x150]),
+        ("skeleton ids 0x209087a/b", set(skel_ids) <= {0x209087A, 0x209087B} and bool(skel_ids)),
+        ("skeleton stride 0x20", skel_strides == [0x20]),
+        ("self offset 0xc", self_off == 0xC),
+        ("skeleton offset 0x4c", skel_off == 0x4C),
+        ("quat offset 0xc0", quat_off == 0xC0),
+        ("bones offset 0x260", bones_off == 0x260),
+        ("count a/b at bones-0x40 / bones-0x10", ca is not None and cb is not None),
+    ]
+    for name, good in expect:
+        print("  %-38s %s" % (name, "OK" if good else "CHANGED"))
+    print("RESULT:", "PASS" if all(g for _, g in expect) else "CHANGED (paste the values above)")
+
+
 def cmd_scan_window(v, args):
     lo, hi = ACTOR_WINDOW_DEFAULT[0], ACTOR_WINDOW_DEFAULT[0] + ACTOR_WINDOW_DEFAULT[1]
     if len(args) >= 2:
@@ -408,7 +614,7 @@ def cmd_scan_window(v, args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", nargs="?", default="check", choices=["check", "edges", "sig", "scan-window", "direct"])
+    ap.add_argument("cmd", nargs="?", default="check", choices=["check", "edges", "sig", "scan-window", "direct", "recover"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--sdk", default=os.environ.get("MARATHON_MEMPROFS", DEFAULT_SDK))
     ap.add_argument("--pid", type=int, default=0)
@@ -424,6 +630,8 @@ def main():
         cmd_scan_window(v, a.args)
     elif a.cmd == "direct":
         cmd_direct(v, a.args)
+    elif a.cmd == "recover":
+        cmd_recover(v, a.args)
 
 
 if __name__ == "__main__":

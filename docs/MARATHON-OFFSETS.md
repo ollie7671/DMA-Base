@@ -14,7 +14,17 @@ python scripts/marathon_offsets.py check        # validate every anchor below
 python scripts/marathon_offsets.py edges        # pose_handle -> pose entity -> skeleton handle
 python scripts/marathon_offsets.py sig           # re-derive anchor RVAs from game .text signatures
 python scripts/marathon_offsets.py scan-window [LO HI]   # locate the pose-descriptor heap window
+python scripts/marathon_offsets.py direct        # verify the direct chain (+ health/shield/name leads)
+python scripts/marathon_offsets.py recover       # game-update recovery: re-derive every direct-chain
+                                                 # constant from a live pose handle by pattern and print
+                                                 # the C++ lines to paste (desc rows/ids/strides, self/
+                                                 # skeleton/quat offsets, count/bone offsets, anchor RVAs)
 ```
+
+After a game update: `sig` (anchor RVAs) -> paste into the constants -> `recover` (everything else;
+it locates shifted fields by pattern: pose handle equality in the SObject, descriptor-type +
+back-pointer validation for the skeleton handle, longest 0x20-byte unit-quat bone-record run in
+the component) -> paste the printed `direct_skeleton.hpp` lines -> `direct` to confirm.
 
 ## 1. Anchor table (module globals, re-derive after a game update)
 
