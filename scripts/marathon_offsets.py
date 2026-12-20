@@ -262,6 +262,110 @@ def cmd_sig(v, args):
         print("  RVA %#x (hits=%d) -> %#x" % (g, c, q or 0))
 
 
+def resolve_handle(v, h):
+    """handle -> (object_or_component, (desc, stride, mask, id)); applies the back-pointer decode
+    (component = raw - int32(raw+8 & mask)) when the descriptor mask is not zero."""
+    d = decode_desc(v, h)
+    if not d:
+        return None
+    desc, idx, raw, base, stride, did = d
+    dt = v.u64(v.u64(v.base + RVA_HANDLE_POOL))
+    db = v.rd(dt + desc * 0x40, 0x40) if dt else None
+    if not db:
+        return None
+    mask = struct.unpack_from("<I", db, 0x34)[0]
+    info = (desc, stride, mask, did)
+    if mask == 0:
+        return raw, info
+    bp = v.u64(raw + 8)
+    if bp is None:
+        return None
+    off = struct.unpack("<i", struct.pack("<I", bp & mask & 0xFFFFFFFF))[0]
+    return (raw - off) & 0xFFFFFFFFFFFFFFFF, info
+
+
+def cmd_direct(v, args):
+    """Verify the direct chain (section 4b of docs/MARATHON-OFFSETS.md) and the colleague's
+    player-object leads (name +0x253A, health/shield handle +0x7688 -> +0x1058/+0xF78,
+    shield level handle +0x77C0 -> +0xDC8)."""
+    ptr = v.u64(v.base + RVA_PLAYER_ARRAY + 8)
+    stride = v.u32(v.base + RVA_PLAYER_ARRAY + 0x10)
+    print("PlayerArray %#x stride %#x" % (ptr or 0, stride or 0))
+    if not ptr or not stride:
+        print("RESULT: CHECK (no player array)")
+        return
+    found = 0
+    for s in range(PLAYER_SLOTS):
+        r = v.rd(ptr + s * stride, 0x130)
+        if not r:
+            continue
+        ph = struct.unpack_from("<I", r, OFF_SLOT_POSE_HANDLE)[0]
+        if ph in (0, 0xFFFFFFFF):
+            continue
+        pose = resolve_handle(v, ph)
+        if not pose:
+            continue
+        so, pinfo = pose
+        o = v.rd(so, 0xD0)
+        if not o:
+            continue
+        selfh = struct.unpack_from("<I", o, 0x0C)[0]
+        skh = struct.unpack_from("<I", o, 0x4C)[0]
+        q = struct.unpack_from("<4f", o, 0xC0)
+        print("slot %2d pose_handle=%#010x SObject=%#x desc=%d stride=%#x mask=%#x id=%#x self_ok=%s skeleton=%#x quat=(%.3f %.3f %.3f %.3f)" %
+              (s, ph, so, pinfo[0], pinfo[1], pinfo[2], pinfo[3], selfh == ph, skh, *q))
+        if selfh != ph or skh in (0, 0xFFFFFFFF):
+            continue
+        sk = resolve_handle(v, skh)
+        if not sk:
+            continue
+        comp, sinfo = sk
+        c2 = v.rd(comp + 0x220, 0x40)
+        if not c2:
+            continue
+        ca = struct.unpack_from("<I", c2, 0)[0]
+        cb = struct.unpack_from("<I", c2, 0x30)[0]
+        n = ca if 1 <= ca <= 512 else (cb if 1 <= cb <= 512 else 0)
+        bones = v.rd(comp + 0x260, n * 0x20) if n else None
+        zmax = 0.0
+        if bones and len(bones) == n * 0x20:
+            zmax = max(struct.unpack_from("<3f", bones, i * 0x20 + 16)[2] for i in range(n))
+            xyz = [struct.unpack_from("<3f", bones, i * 0x20 + 16) for i in range(n)]
+            skd = decode_desc(v, skh)
+            raw = skd[2] if skd else 0
+            print("   skeleton desc=%d stride=%#x mask=%#x id=%#x raw=%#x component=%#x countA=%d countB=%d bone0=(%.3f %.3f %.3f) bone1=(%.3f %.3f %.3f) zmax=%.3f" %
+                  (sinfo[0], sinfo[1], sinfo[2], sinfo[3], raw, comp, ca, cb, *xyz[0], *xyz[1 if n > 1 else 0], zmax))
+        # colleague leads: health / shield / shield level / encrypted name in the player object
+        hh = v.u32(so + 0x7688)
+        sh = v.u32(so + 0x77C0)
+        nm = v.rd(so + 0x253A, 48)
+        line = "   leads: hp_handle=%#x shieldlevel_handle=%#x" % (hh or 0, sh or 0)
+        if hh not in (None, 0, 0xFFFFFFFF):
+            hc = resolve_handle(v, hh)
+            if hc:
+                hcomp, hinfo = hc
+                hb = v.rd(hcomp + 0x1058, 4)
+                sb = v.rd(hcomp + 0xF78, 4)
+                line += " hpcomp=%#x desc=%d id=%#x health=%s shield=%s" % (
+                    hcomp, hinfo[0], hinfo[3],
+                    ("%.2f/%d" % (struct.unpack("<f", hb)[0], struct.unpack("<i", hb)[0])) if hb else "?",
+                    ("%.2f/%d" % (struct.unpack("<f", sb)[0], struct.unpack("<i", sb)[0])) if sb else "?")
+        if sh not in (None, 0, 0xFFFFFFFF):
+            sc = resolve_handle(v, sh)
+            if sc:
+                scomp, sinf = sc
+                lb = v.rd(scomp + 0xDC8, 4)
+                line += " slcomp=%#x desc=%d id=%#x level=%s" % (
+                    scomp, sinf[0], sinf[3],
+                    ("%.2f/%d" % (struct.unpack("<f", lb)[0], struct.unpack("<i", lb)[0])) if lb else "?")
+        if nm:
+            line += " name_raw=%s ascii=%r" % (nm[:32].hex(" "), bytes(nm).split(b"\0")[0][:32])
+        print(line)
+        found += 1
+    print("direct chains resolved:", found)
+    print("RESULT:", "PASS" if found else "CHECK")
+
+
 def cmd_scan_window(v, args):
     lo, hi = ACTOR_WINDOW_DEFAULT[0], ACTOR_WINDOW_DEFAULT[0] + ACTOR_WINDOW_DEFAULT[1]
     if len(args) >= 2:
@@ -304,7 +408,7 @@ def cmd_scan_window(v, args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", nargs="?", default="check", choices=["check", "edges", "sig", "scan-window"])
+    ap.add_argument("cmd", nargs="?", default="check", choices=["check", "edges", "sig", "scan-window", "direct"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--sdk", default=os.environ.get("MARATHON_MEMPROFS", DEFAULT_SDK))
     ap.add_argument("--pid", type=int, default=0)
@@ -318,6 +422,8 @@ def main():
         cmd_sig(v, a.args)
     elif a.cmd == "scan-window":
         cmd_scan_window(v, a.args)
+    elif a.cmd == "direct":
+        cmd_direct(v, a.args)
 
 
 if __name__ == "__main__":

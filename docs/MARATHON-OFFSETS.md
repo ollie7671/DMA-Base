@@ -170,6 +170,68 @@ same (array slot, SObject handle) re-anchored to the fresh array root.
 While the direct chain returns skeletons the 1 MiB heap sweep is skipped (kept
 as fallback when no direct skeleton resolves).
 
+### Where the direct-chain objects live (session heap area)
+
+Nothing in this chain is at a fixed heap address: the descriptor table carries
+the per-session base pointers, and the handle pool hides which descriptor rows
+are live. The objects all live in the same per-session private heap arena the
+player array lives in (observed 2026-12-20, game PID 7128):
+
+| object | address | notes |
+|---|---|---|
+| heap arena (VAD) | `0x280CB570000..0x280DD56FFFF` (288 MiB, private RW, `p-----` in VAD) | holds PlayerArray, descriptor pools and components |
+| PlayerArray | `0x280CEB7A600` | 32 x 0x370 slots (module + `0x34F047C8` points here) |
+| handle pool object | `0x28102F0F000` (descriptor table `0x28102F0F080`) | module + `0x3659B6B0`, then `*(pool)` |
+| desc 972 pool (SObject / pose entity) | base `0x280CF83EE80`, stride `0x150` | SObjects sit in ~64 KiB cells: slot 8 `0x280CF892400`, slot 17 `0x280CF8A23F0` (idx step 195 x 0x150 = `0xFFF0`) |
+| desc 964 pool (skeleton handle entries) | base `0x280CFCE1B00`, stride `0x20` | slot 8 raw `0x280CFD21700` |
+| desc 963 pool (sibling) | base `0x280CFD21F80`, stride `0x20` | e.g. slot 17 raw `0x280CFD2FE40` |
+| pose components | e.g. `0x280D062B7F0`, `0x280D08595D0`, `0x280D0DCD370` | reached only through the back-pointer; `0x1400+` bytes, counts/bones at +0x220/+0x250/+0x260 |
+
+Previous session (2026-12-19, PID 31080) had the same layout at different
+addresses: desc 972 `0x1BAE4A6EE80`, desc 964 `0x1BAE4F11B00`, desc 963
+`0x1BAE4F51F80`, PlayerArray `0x1BAE3DAA600`. The 0x50 world-pose descriptors
+the old sweep found (`0x1B9DB400000..`) are a separate transient copy; the
+direct chain never needs them.
+
+How to re-find after a relaunch / game update (no hardcoded heap addresses):
+1. `python scripts/marathon_offsets.py sig` re-derives the module globals from
+   the game `.text` signatures: PlayerArray header (`0x34F047C0`; pointer at
+   +8, stride at +0x10) and handle-pool global (`0x3659B6B0`). Signatures are in
+   `scripts/marathon_offsets.py` and in the notes repo docs/21.
+2. `pool = *(base + RVA_HANDLE_POOL)`, `desc_table = *(pool)`; descriptor row
+   `d` is `desc_table + d*0x40` with `base` at +0x08, `stride` at +0x30, `mask`
+   at +0x34, `id` at +0x38. The desc rows are handle bits (not fixed RVAs):
+   recompute from a live slot's pose handle (`slot +0x90`, `desc = (h>>13)&0x3FF`).
+3. For a live slot run the chain: pose handle -> desc id `0x80872` / stride
+   `0x150` -> SObject (self `+0x0C` == handle) -> skeleton handle `+0x4C` ->
+   desc id `0x209087a`/`0x209087b` / stride `0x20` -> raw `+0x08` back-pointer ->
+   component; accept only if `+0x220`/`+0x250` counts are in 10..512 and the
+   `+0x260` records are unit quats with finite local xyz.
+4. `python scripts/marathon_offsets.py check` / `edges` do steps 1-3 and print
+   the current pool bases / descriptor ids / one resolved component.
+5. If the skeleton chain breaks, the old 1 MiB heap sweep (`scan-window` +
+   `actor_range_start` in `skeleton_feed.hpp`) is still the fallback.
+
+### Player-object extra fields (colleague-provided 2026-12-20, live verify pending)
+
+The "player object" is the SObject above (it is a ~64 KiB object even though its
+handle slot stride is 0x150). Fields given by the colleague, not yet verified
+live:
+
+| field | type | meaning |
+|---|---|---|
+| SObject `+0x253A` | bytes | player encrypted name |
+| SObject `+0x7688` | u32 handle | health/shield component |
+| SObject `+0x77C0` | u32 handle | shield level component |
+| health component `+0x1058` | float | current health |
+| health component `+0x0F78` | float | current shield |
+| shield-level component `+0x0DC8` | float/int | shield level |
+
+Resolve the two handles with the same descriptor table (`handle -> desc row ->
+base + idx*stride`, mask/type check; mask 0 -> raw). To verify: live probe of
+SObjects while in a lobby (health ~100, shield changing when hit), name bytes at
++0x253A and their cipher (compare two players / change name if needed).
+
 ## 5. What GojiWare uses (all self-contained, no ref)
 
 - `apps/desktop/runtime.hpp` acquisition loop: ChainedRecordAdapter (profile
@@ -178,10 +240,13 @@ as fallback when no direct skeleton resolves).
 - `include/baseline/games/skeleton_feed.hpp::feed_step`:
   - camera position from VP or `read_camera_point` (root `0x36AE5358`),
   - `player_array::read_slots` -> 32 slots, decrypted positions,
-  - sweep `actor_range_start..+actor_range_size` 1 MiB chunks -> 0x50 pose
-    descriptors -> bone arrays -> 14-joint world skeletons (`tracked`),
+  - **direct chain** (`direct_skeleton.hpp`, section 4b): per-actor skeleton
+    component every tick -> 14-joint world skeletons (no heap sweep while it is
+    healthy),
+  - fallback: sweep `actor_range_start..+actor_range_size` 1 MiB chunks -> 0x50
+    pose descriptors -> bone arrays -> 14-joint world skeletons (`tracked`),
   - merge tracked rigs onto array positions (exact), publish entities.
-- Tests: `ctest --test-dir build -C Release` -> 18/18 pass after the window update.
+- Tests: `ctest --test-dir build -C Release` -> 18/18 pass (incl. direct chain).
 
 ## 6. After a game update - recovery checklist
 
