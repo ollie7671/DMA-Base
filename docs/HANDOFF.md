@@ -1094,3 +1094,28 @@ no new build or offset validation is claimed. No user computer/browser opened.
 
 Next: user acceptance of the demo banner, resize behavior, report save path and
 post-run note. Keep further capture work on owned fixtures or application telemetry.
+
+## 2026-12-20 direct skeleton chain (colleague readbone.md chain, pending live lobby check)
+
+- Implemented the direct per-player chain (no heap sweep while healthy):
+  `PlayerArray slot +0x90 handle -> SObject (self @+0x0C, skeleton handle @+0x4C,
+  quat @+0xC0) -> skeleton descriptor 964/963 raw +0x08 backPtr -> component
+  (counts +0x220 / +0x250, 26/30/40 x 0x20 local bone records at +0x260) ->
+  qrot(SObject quat, local) + array root -> 14 joints`. New file
+  `include/baseline/games/direct_skeleton.hpp`, wired into
+  `skeleton_feed.hpp::feed_step` (skips sweep/hunt when it yields entities;
+  reuses last-good skeleton per slot+SObject handle on a failed tick; descriptor
+  cache 1 s batched). Offsets/tables: docs/MARATHON-OFFSETS.md section 4b.
+- Verified live 2026-12-20 morning (PID 7128) with scripts: slot 8 40-bone
+  component 0x280d062b7f0, world head = root.z + 1.66, 30-bone via desc 963,
+  26-bone = local player's slot 30. Joint tables derived from standing idle
+  samples for 26/30/40 local rigs.
+- Build + ctest 18/18 (new test_direct_chain) pass; GojiWare.exe copied to
+  GojiWare-LATEST.
+- NOT yet observed live in the C++ feed with actors: after the build the lobby
+  actors were stale (non-local slots decrypt to (0,0,0,1), pose handles
+  0xFFFFFFFF) and then Marathon exited. Next: launch GojiWare in a populated
+  lobby and check `%TEMP%\goji-debug.txt` status for `dir=ok/fail dirents=N`
+  and `entities` with `rig=26/30/40`; verify the skeleton drawing visually.
+- Also in the tree: memprocfs.hpp `GOJI_CACHE` (MemProcFS read cache on, no
+  NOCACHE; GOJI_CACHE_TICKS / GOJI_CACHE_TICK_MS).

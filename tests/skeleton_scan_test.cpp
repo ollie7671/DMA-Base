@@ -142,10 +142,140 @@ void put_camera(MapDriver &m, Address base) {
     const float pos[3] = {-151.5f, -41.25f, 8.75f};
     std::memcpy(m.blocks[b].data() + 0xBE0, pos, 12);
 }
+
+// Direct chain unit test: PlayerArray slot +0x90 pose handle -> pose-entity descriptor (type
+// 0x80872) -> SObject (self handle, skeleton handle, entity quaternion) -> skeleton descriptor
+// (type 0x209087a, mask 0xffffffff) -> raw entry back-pointer -> component -> pose counts
+// (+0x220/+0x250) -> 26 local bone records (+0x260) -> SObject quat rotation + PlayerArray root
+// -> 14-joint entity. Also checks the 1 s descriptor cache and the last-good reuse on failure.
+void test_direct_chain() {
+    const Address base = 0x140000000ULL;
+    const std::uint64_t pool = 0x20000000ULL, desc_table = 0x20000080ULL;
+    const std::uint64_t so_base = 0x30000000ULL, skel_base = 0x40000000ULL, comp = 0x50000000ULL;
+    const std::uint32_t pose_row = 5, skel_row = 6;
+    const std::uint32_t pose = (pose_row << 13) | 1u;        // SObject index 1
+    const std::uint32_t skh = (skel_row << 13) | 3u;         // skeleton raw entry slot 3
+    auto d = std::make_unique<MapDriver>();
+    auto *m = d.get();
+    auto block_at = [&](Address addr, std::size_t pages = 1) -> std::vector<std::uint8_t> & {
+        auto &b = m->blocks[addr];
+        if (b.empty()) b.assign(pages * 0x1000, 0);
+        return b;
+    };
+    // handle pool -> descriptor table
+    std::uint64_t tmp = pool;
+    std::memcpy(block_at(base + skeleton::direct::rva_handle_pool).data(), &tmp, 8);
+    tmp = desc_table;
+    std::memcpy(block_at(pool).data(), &tmp, 8);
+    {
+        auto &dt = block_at(desc_table, 2);
+        auto put_desc = [&](std::uint32_t row, std::uint64_t bse, std::uint32_t stride, std::uint32_t mask, std::uint32_t id) {
+            auto *e = dt.data() + std::size_t(row) * skeleton::direct::desc_stride;
+            std::memcpy(e + skeleton::direct::desc_off_base, &bse, 8);
+            std::memcpy(e + skeleton::direct::desc_off_stride, &stride, 4);
+            std::memcpy(e + skeleton::direct::desc_off_mask, &mask, 4);
+            std::memcpy(e + skeleton::direct::desc_off_id, &id, 4);
+        };
+        put_desc(pose_row, so_base, 0x150, 0x0, skeleton::direct::type_pose_entity);
+        put_desc(skel_row, skel_base, 0x20, 0xffffffffu, skeleton::direct::type_skeleton_a);
+    }
+    // SObject at so_base + 1*0x150: self handle, skeleton handle, quaternion (identity first)
+    {
+        auto &so = block_at(so_base, 1);
+        auto *o = so.data() + 0x150;
+        const std::uint32_t self = pose;
+        std::memcpy(o + skeleton::direct::sobject_off_self, &self, 4);
+        std::memcpy(o + skeleton::direct::sobject_off_skeleton, &skh, 4);
+        const float q[4] = {0.f, 0.f, 0.f, 1.f};
+        std::memcpy(o + skeleton::direct::sobject_off_quat, q, 16);
+    }
+    // skeleton raw entry: back-pointer = raw - comp (int32 low, sign-extended by the decoder)
+    const std::uint64_t raw_skel = skel_base + 3 * 0x20;
+    {
+        auto &sk = block_at(skel_base, 1);
+        const std::uint64_t bp = raw_skel - comp;
+        std::memcpy(sk.data() + 3 * 0x20 + skeleton::direct::skel_off_backptr, &bp, 8);
+    }
+    // pose component: countA/countB = 26, 26 local bone records (identity quats)
+    auto &cb = block_at(comp, 1);
+    const std::uint32_t n = 26;
+    std::memcpy(cb.data() + skeleton::direct::pose_off_count_a, &n, 4);
+    std::memcpy(cb.data() + skeleton::direct::pose_off_count_b, &n, 4);
+    auto set_bone = [&](int idx, float x, float y, float z) {
+        auto *r = cb.data() + skeleton::direct::pose_off_bones + std::size_t(idx) * 0x20;
+        const float q[4] = {0.f, 0.f, 0.f, 1.f};
+        const float p[4] = {x, y, z, 1.f};
+        std::memcpy(r, q, 16);
+        std::memcpy(r + 16, p, 16);
+    };
+    for (int i = 0; i < int(n); ++i) set_bone(i, 0.f, 0.f, 0.05f + 1.5f * float(i) / float(n));
+    const auto map = skeleton::direct::local_joint_index_for(n);
+    CHECK(map == (std::array<int, 14>{2, 12, 13, 1, 16, 20, 22, 18, 21, 23, 7, 10, 8, 11}));
+    const float heights[14] = {0.97f, 1.17f, 1.44f, 1.66f, 1.35f, 1.13f, 0.98f, 1.35f, 1.13f, 0.98f, 0.48f, 0.03f, 0.48f, 0.03f};
+    for (std::size_t j = 0; j < 14; ++j) set_bone(map[j], 0.1f * float(j), -0.05f * float(j), heights[j]);
+    const std::array<float, 3> root{10.f, 20.f, 30.f};
+    {
+        const std::uint32_t lhand = 22; // contract index 6
+        set_bone(int(lhand), 0.3f, 0.1f, 1.0f);
+    }
+    player_array::State arr;
+    arr.raw.assign(std::size_t(player_array::stride) * player_array::slots, 0);
+    {
+        std::memcpy(arr.raw.data() + 4 * player_array::stride + skeleton::direct::slot_off_pose_handle, &pose, 4);
+        player_array::Slot s;
+        s.index = 4;
+        s.local = false;
+        s.pos[0] = root[0];
+        s.pos[1] = root[1];
+        s.pos[2] = root[2];
+        arr.players.push_back(s);
+    }
+    Backend bk(std::move(d));
+    skeleton::direct::State ds;
+    CHECK(skeleton::direct::step(bk, base, arr, ds) == 1 && ds.entities.size() == 1);
+    CHECK(ds.entities[0].bones.size() == 14 && ds.entities[0].rig_bones == 26);
+    CHECK(ds.entities[0].kind == EntityKind::Player && ds.entities[0].label == "player");
+    CHECK(near(ds.entities[0].feet.x, 10.0) && near(ds.entities[0].feet.z, 30.0));
+    CHECK(near(ds.entities[0].head.z, 31.66) && near(ds.entities[0].bones[3].z, 31.66));
+    CHECK(near(ds.entities[0].bones[6].x, 10.3) && near(ds.entities[0].bones[6].y, 20.1));
+    CHECK(near(ds.entities[0].bones[0].z, 30.97) && near(ds.entities[0].bones[11].z, 30.03));
+    CHECK(ds.entities[0].id == skeleton::direct::entity_id_base + 4);
+    // 90 deg about Z: local (0.3, 0.1, 1.0) -> (-0.1, 0.3, 1.0)
+    {
+        const float q[4] = {0.f, 0.f, 0.70710678f, 0.70710678f};
+        auto *o = m->blocks.at(so_base).data() + 0x150;
+        std::memcpy(o + skeleton::direct::sobject_off_quat, q, 16);
+    }
+    CHECK(skeleton::direct::step(bk, base, arr, ds) == 1 && ds.entities.size() == 1);
+    CHECK(near(ds.entities[0].bones[6].x, 9.9, 1e-3) && near(ds.entities[0].bones[6].y, 20.3, 1e-3));
+    // head local (0.3, -0.15, 1.66) rotated 90 deg about Z -> (0.15, 0.3, 1.66)
+    CHECK(near(ds.entities[0].bones[3].x, 10.15, 1e-3) && near(ds.entities[0].bones[3].y, 20.3, 1e-3) &&
+          near(ds.entities[0].bones[3].z, 31.66, 1e-3));
+    // 1 s descriptor cache: a second tick within the refresh window does not re-read descriptors.
+    const int before = ds.desc_refresh;
+    CHECK(skeleton::direct::step(bk, base, arr, ds) == 1);
+    CHECK(ds.desc_refresh == before);
+    // Transient failure: bone array unreadable -> last good skeleton reused and re-anchored.
+    const auto saved = m->blocks.at(comp);
+    m->blocks.erase(comp);
+    arr.players[0].pos[0] = 11.0f;
+    CHECK(skeleton::direct::step(bk, base, arr, ds) == 0 && ds.entities.size() == 1 && ds.reused == 1);
+    CHECK(near(ds.entities[0].feet.x, 11.0) && near(ds.entities[0].bones[3].x, 11.15, 1e-3));
+    CHECK(near(ds.entities[0].bones[3].z, 31.66));
+    m->blocks[comp] = saved;
+    CHECK(skeleton::direct::step(bk, base, arr, ds) == 1);
+    // 30/40-bone joint tables: 0..19 same as the 26-bone rig; 40-bone rig uses its own tail.
+    const auto m30 = skeleton::direct::local_joint_index_for(30);
+    const auto m40 = skeleton::direct::local_joint_index_for(40);
+    CHECK(m30 == (std::array<int, 14>{2, 12, 13, 1, 16, 20, 22, 18, 21, 24, 7, 10, 8, 11}));
+    CHECK(m40 == (std::array<int, 14>{2, 18, 20, 1, 24, 28, 33, 26, 30, 35, 7, 13, 9, 16}));
+    CHECK(skeleton::direct::is_player_rig(26) && !skeleton::direct::is_player_rig(30) && !skeleton::direct::is_player_rig(40));
+}
 }
 
 int main() {
     try {
+        test_direct_chain();
         const Address base = 0x100000;
         constexpr Address kChunk0 = skeleton::actor_range_start; // 0x1BAD3800000
         const std::array<float, 3> wp{-147.71f, -63.93f, 12.22f};

@@ -986,3 +986,44 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   and .text signatures, handle bit layout, player slot layout, 0x50 pose
   descriptor / 0x20 bone record, session-dependent heap window table, update
   recovery checklist.
+
+## 2026-12-20 - direct skeleton chain (colleague readbone.md chain implemented)
+
+- Colleague doc (readbone.md) chain mapped to live memory (session PID 7128,
+  build 249798.26.12.10.2300.gol_retail.rc): PlayerArray slot +0x90 pose handle
+  -> descriptor 972 (stride 0x150, mask 0x0, id 0x80872) -> SObject (self handle
+  +0x0C == pose handle; skeleton handle +0x4C; entity quaternion +0xC0, copy at
+  +0x100) -> descriptor 964/963 (id 0x209087a/0x209087b, stride 0x20, mask
+  0xFFFFFFFF) raw entry +0x08 backPtr -> component = raw - sext32(backPtr & mask).
+  The doc's "pose + 0x200 / +0x230 / +0x240" are component + 0x220 (countA) /
+  +0x250 (countB) / +0x260 (count x 0x20 bone records [quat 4f][local xyz, 1.0]).
+  Live example slot 8: 0x78f983f8 -> 0x280cf892400 -> skel 0x64f89fe0
+  (raw 0x280cfd21700, backPtr 0xffffffffff6f5f10) -> component 0x280d062b7f0,
+  count 40, head local z 1.662 -> world root.z + 1.66 via qrot(SObject quat).
+  Also verified on 30-bone (desc 963) and 26-bone rigs (crouched/downed samples).
+- 26-bone local rig = the local player's own rig (slot 30) -> Player; 30/40 are
+  AI. 14-joint local tables derived from the standing idle poses: 26
+  {2,12,13,1,16,20,22,18,21,23,7,10,8,11}, 30 {2,12,13,1,16,20,22,18,21,24,7,10,8,11},
+  40 {2,18,20,1,24,28,33,26,30,35,7,13,9,16} (docs/MARATHON-OFFSETS.md 4b).
+- New `include/baseline/games/direct_skeleton.hpp`: descriptor metadata cache
+  (1 s, misses/expiry in one scatter batch, failed rows invalidated), SObject
+  stage, back-pointer stage, pose-count stage, bone-array stage (one scatter
+  each), local quat validation, world transform from the array root; last good
+  skeleton reused per (array slot, SObject handle) on transient failure and
+  re-anchored to the fresh array root. `skeleton_feed.hpp::feed_step` runs the
+  direct chain right after `player_array::read_slots`; while it yields entities
+  the 1 MiB heap sweep / auto hunt is skipped (kept as fallback), direct
+  entities are published (id 0x44520000+slot) and their arr slots marked used.
+  Status adds `dir=ok/fail dirents=N dreuse=N drej=N ddesc=N`.
+- Tests: new `test_direct_chain` (fake handle pool / SObject / backPointer /
+  26-bone component; identity + 90 deg Z quat rotation, descriptor cache, reuse
+  on transient failure, 30/40 joint tables). ctest 18/18 pass; exe copied to
+  GojiWare-LATEST. Build done, ctest 18/18, live check pending.
+- Live run after the build: cam=1 world_ready=1 but the populated lobby actors
+  had gone stale in the meantime (all non-local slots decrypt to (0,0,0,1),
+  pose handles 0xFFFFFFFF), then Marathon closed; the C++ direct path has not
+  yet been observed ticking with live actors - check `dir=`/`dirents=` in
+  goji-debug.txt once back in a populated lobby. Earlier session with live
+  actors: the same chain was verified live by scripts only.
+- Also carried in the working tree: GOJI_CACHE env toggle in memprocfs.hpp
+  (cache mode on -> no VMMDLL_FLAG_NOCACHE; GOJI_CACHE_TICKS / GOJI_CACHE_TICK_MS).

@@ -118,6 +118,58 @@ Manual fallback is still available: `python scripts/marathon_offsets.py
 scan-window` prints the exact constants. Recovery step 3 is therefore optional
 (verify only).
 
+## 4b. Direct skeleton chain (local rig, live-verified 2026-12-20, PID 7128)
+
+Per-player pointer chain instead of the heap sweep (no descriptor hunting):
+`include/baseline/games/direct_skeleton.hpp`. Verified live from standing,
+crouched and downed actors (26 / 30 / 40-bone local rigs).
+
+```
+PlayerArray slot +0x90  u32 SObject handle (0xFFFFFFFF = no live SObject)
+  desc = (handle>>13)&0x3FF, idx = handle & 0x1FFF, raw = base + idx*stride
+  desc 972: stride 0x150, mask 0x0, id 0x80872  (pose entity / SObject)
+SObject (raw; read 0xD0 bytes):
+  +0x0C u32 self handle        == slot pose_handle (validation)
+  +0x4C u32 skeleton handle    (desc 964 id 0x209087a or desc 963 id 0x209087b, stride 0x20, mask 0xFFFFFFFF)
+  +0xC0 float4 entity quaternion (x,y,z,w)   (a second copy sits at +0x100; +0xC0 is used)
+skeleton handle raw entry (0x20 bytes at skelBase + skelIdx*0x20):
+  +0x08 u64 backPtr
+  component = rawEntry - (int64)(int32)(backPtr & mask)      // mask 0xFFFFFFFF -> low int32
+pose data inside the component (their "pose" = component + 0x20):
+  component + 0x220 u32 countA          ("pose + 0x200")
+  component + 0x230 u32 capacity (40)
+  component + 0x250 u32 countB          ("pose + 0x230")
+  component + 0x260  count * 0x20 bone records ("pose + 0x240")
+bone record (0x20 bytes): +0x00 unit quat (4f), +0x10 local xyz (4f, w=1.0)
+world bone = PlayerArray root (decrypted +0x100 position) + qrot(SObject quat, local xyz)
+```
+Live example (slot 8): pose handle `0x78f983f8` -> desc 972 raw `0x280cf892400`;
+self == handle; skeleton handle `0x64f89fe0` -> desc 964 raw `0x280cfd21700`,
+backPtr `0xffffffffff6f5f10` (-0x90a0f0) -> component `0x280d062b7f0`;
+countA = countB = 40; bone 0 (0,0,0), bone 1 (head) local z 1.662 -> world
+root.z + 1.66 with the SObject quat. 30-bone rigs resolve through desc 963.
+
+Local rig 14-joint tables (`direct_skeleton.hpp::local_joint_index_for`,
+contract order pelvis, chest, neck, head, l_sh, l_el, l_hand, r_sh, r_el,
+r_hand, l_knee, l_foot, r_knee, r_foot):
+
+| bones | indices |
+|---|---|
+| 26 | 2, 12, 13, 1, 16, 20, 22, 18, 21, 23, 7, 10, 8, 11 |
+| 30 | 2, 12, 13, 1, 16, 20, 22, 18, 21, 24, 7, 10, 8, 11 |
+| 40 | 2, 18, 20, 1, 24, 28, 33, 26, 30, 35, 7, 13, 9, 16 |
+
+The 26-bone local rig is the player model (the local player's own slot resolves
+to 26 bones); 30/40-bone local rigs are AI. Local positions are verified world
+metres with the array root at the ground (bone 1 = head at local z ~1.66).
+
+Reads per tick: descriptor rows cached 1 s (misses/expiry in one scatter),
+SObject fields one scatter, back-pointers one scatter, counts one scatter, all
+bone arrays one scatter. A failed tick reuses the last good skeleton for the
+same (array slot, SObject handle) re-anchored to the fresh array root.
+While the direct chain returns skeletons the 1 MiB heap sweep is skipped (kept
+as fallback when no direct skeleton resolves).
+
 ## 5. What GojiWare uses (all self-contained, no ref)
 
 - `apps/desktop/runtime.hpp` acquisition loop: ChainedRecordAdapter (profile

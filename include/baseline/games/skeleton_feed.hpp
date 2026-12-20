@@ -2,6 +2,7 @@
 #include "baseline/core/memory.hpp"
 #include "baseline/core/snapshot.hpp"
 #include "baseline/games/skeleton_scan.hpp"
+#include "baseline/games/direct_skeleton.hpp"
 #include "baseline/games/player_array.hpp"
 #include "baseline/games/tiger_layout.hpp"
 #include <algorithm>
@@ -247,6 +248,9 @@ struct FeedState {
     std::vector<double> comp_height;
     std::vector<std::uint16_t> comp_count;
     std::vector<std::uint8_t> comp_ok;
+    // Direct chain (PlayerArray +0x90 handle -> SObject -> skeleton component -> local bones):
+    // fresh, per-actor skeleton reads every tick; replaces the heap sweep while it is healthy.
+    direct::State direct;
     FeedState();
     std::size_t hot_chunks() const {
         return static_cast<std::size_t>(std::count_if(score.begin(), score.end(), [](int v) { return v > 0; }));
@@ -633,6 +637,9 @@ inline std::string feed_status(const FeedState &st, bool cam) {
                                     std::to_string(st.probe.skel_layout) + "(" + std::to_string(st.probe.confirm) + ")"
                               : std::string("-")) +
            " hpc=" + (st.probe.hp_off >= 0 ? hex_str(st.probe.hp_off) + ":" + std::to_string(int(st.probe.hp_val)) : std::string("-")) +
+           " dir=" + std::to_string(st.direct.ok) + "/" + std::to_string(st.direct.fail) + " dirents=" +
+           std::to_string(st.direct.entities.size()) + " dreuse=" + std::to_string(st.direct.reused) +
+           " drej=" + std::to_string(st.direct.rejected) + " ddesc=" + std::to_string(st.direct.desc_refresh) +
            " win=" + [&] { char wb[24]; std::snprintf(wb, sizeof wb, "0x%llx", static_cast<unsigned long long>(st.window_start)); return std::string(wb); }() +
            " autowin=" + std::to_string(st.auto_window) +
            " hunt=" + (st.hunt_cursor ? [&] { char hb[24]; std::snprintf(hb, sizeof hb, "0x%llx", static_cast<unsigned long long>(st.hunt_cursor)); return std::string(hb); }() : std::string("-"));
@@ -659,6 +666,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
     // Camera position for the local-player filter: derived from the fresh snapshot view-projection
     // when the adapter delivered one (no extra reads); otherwise read from the camera chain.
     baseline::Vec3 eye{};
+    bool direct_healthy = false;
     if (snap.world_ready && camera_eye_from_vp(snap.view_projection, eye)) {
         st.cam_ok = true;
         st.cam = eye;
@@ -693,6 +701,13 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 probe_components(backend, st);
         }
         read_components(backend, st);
+        // Direct chain first: PlayerArray slot +0x90 SObject handle -> SObject (self/skeleton
+        // handle + entity quaternion) -> skeleton component back-pointer -> pose counts -> local
+        // bone array, each stage one scatter batch, descriptor metadata cached for 1 s. While it
+        // returns skeletons for the live array actors the 1 MiB heap-chunk sweep is skipped.
+        direct::step(backend, base, st.arr, st.direct);
+        direct_healthy = !st.direct.entities.empty();
+        if (!direct_healthy) {
         // Phase 1: read the chunk slice and collect candidate rigs. Bone-array reads are deferred.
         struct Candidate {
             std::array<std::uint8_t, 0x50> sb{}; // struct bytes at pos - 0x40
@@ -1032,11 +1047,12 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                                            st.queue.end());
             finish_sweep(st, std::move(carry));
         }
+        } // !direct_healthy
     }
     // Auto window hunt: when the configured heap window is stale (a full sweep found no rigs while
     // player-array actors exist) scan the heap arena a few 1 MiB chunks per tick for a humanoid
     // 0x50 pose descriptor; the first hit becomes the new sweep window.
-    if (st.cam_ok && st.hunt_cursor != 0) {
+    if (st.cam_ok && !direct_healthy && st.hunt_cursor != 0) {
         int budget_h = hunt_chunks_per_tick;
         while (budget_h-- > 0 && st.hunt_cursor < hunt_range_end) {
             const Address addr = st.hunt_cursor;
@@ -1089,8 +1105,21 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                      st.tracked.end());
     publish_tracked(st);
     snap.entities.clear();
-    snap.entities.reserve(st.published.size() + st.arr.players.size());
-    for (const auto &f : st.published) snap.entities.push_back(f.entity);
+    if (!st.direct.entities.empty()) {
+        // Direct chain healthy: publish its fresh per-actor skeletons and mark the array slots they
+        // represent so the synthetic mannequin fallback below does not duplicate them.
+        snap.entities.reserve(st.direct.entities.size() + st.arr.players.size());
+        for (const auto &e : st.direct.entities) snap.entities.push_back(e);
+        if (st.arr_used.size() < st.arr.players.size()) st.arr_used.assign(st.arr.players.size(), 0);
+        for (const auto &e : st.direct.entities) {
+            const int idx = static_cast<int>(e.id & 0xFFFFULL);
+            for (std::size_t i = 0; i < st.arr.players.size(); ++i)
+                if (!st.arr.players[i].local && st.arr.players[i].index == idx) st.arr_used[i] = 1;
+        }
+    } else {
+        snap.entities.reserve(st.published.size() + st.arr.players.size());
+        for (const auto &f : st.published) snap.entities.push_back(f.entity);
+    }
     // Player-array actors whose skeleton rig is not read yet: exact box + synthetic joints.
     if (st.cam_ok)
         for (std::size_t i = 0; i < st.arr.players.size(); ++i) {
