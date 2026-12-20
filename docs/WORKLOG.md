@@ -879,3 +879,16 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   src+0xC8 -> 0x180 rec +0x110.
 - The /skeletons JSON `pose_entity` populated for players (equals
   shell_pose_entity) once chams path active.
+- ref's DMA read plan for bone records: data state +0x1020 (param_1[0x204],
+  0x28-stride records) = 20 live entries `{tag (low dword = /skeletons
+  handle, e.g. 0x27f86dab), game src ptr (e.g. 0x1BAE5BED020), size =
+  count<<5 (0x1a->0x340, 0x28->0x500, 0x1e, 0x1c), dst offset (0, 0x340,
+  0x680, ...), flag}`; the reads fill data-state+0x1090 (param_1[0x212]).
+- ref closed (user): own MemProcFS-vmm python (`-device fpga`) opens in
+  1.3 s (245 procs, Marathon.exe PID 31080, module base 0x7ff704430000,
+  image 0x3acef000).  Anchors verified standalone: PlayerArray
+  0x34f047c0 -> ptr 0x1bae3daa600 stride 0x370 count 32; pool 0x3659b6b0
+  -> 0x1b9d0d3f000 -> desc 0x1b9d0d3f080.  Handle graph re-verified via our
+  own reads: 7 live players, every pose_handle -> desc 972 -> object
+  `0x1bae4ae5b00` etc -> +0x4c skeleton handle (e.g. 0x30f89e01).
+  Helper: %TEMP%\opencode\bones\vmm_probe.py (vmm read/hexdump/module_base).

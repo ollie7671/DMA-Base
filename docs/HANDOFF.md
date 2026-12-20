@@ -55,6 +55,12 @@
   pose descriptors - so the standalone ESP can rebuild the full 81+ bone
   matrices itself with the same math (needs rig remap/bind tables, e.g. from
   ref's marathon_chams_hd.bin or own parse).
+- (ref closed) Own FPGA access via MemProcFS python works: `memprocfs.Vmm
+  (["-device","fpga"])`, Marathon.exe PID 31080.  Standalone anchor + handle
+  graph reads verified (PlayerArray 0x1bae3daa600/0x370/32; pool
+  0x1b9d0d3f000; 7 players pose_handle->desc972->+0x4c skeleton handle).
+  ref DMA read plan for bone records = data-state+0x1020 (20 entries:
+  handle tag, game src ptr, count<<5, dst offset), filling +0x1090 buffer.
 
 ## Latest checkpoint — 2026-12-18 player-array record carries more encoded body points (torso/head/top)
 
