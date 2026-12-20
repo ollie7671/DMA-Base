@@ -1116,3 +1116,21 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   shows lobby players with rig 28/30/40 and the local rig 26; the player/AI split
   needs a real game field (probe_actors.py prepared: dumps the full SObject 0x7800
   per slot + health/shield handles + handle fields for offline diffing).
+
+## 2026-12-20 - MAKCU button monitor root cause + SDK parser patch
+
+- Raw serial capture on COM6 at 4 Mbaud (SDK connects with highSpeed -> baud change to
+  4M): device answers tracked commands (`km.version()#1` -> `km.MAKCU\r\n>>> `) and,
+  with `km.buttons(1)`, emits physical button events `km.\x01\r\n>>> ` (press) /
+  `km.\x00\r\n>>> ` (release) - the user's clicks are reported by the firmware.
+- SDK parser bug: makcu-cpp's SerialPort listener only detects the `km.` binary prefix
+  when linePos == 0, but the firmware ends its `>>> ` prompt without a newline, so the
+  event (`>>> km.\x01`) was appended as text and dropped -> mouseButtonState()/mask
+  stayed 0. Patched serialport.cpp (prompt-only line buffer treated as line start;
+  linePos reset after the mask byte), see docs/patches/makcu-cpp-button-prompt.patch,
+  rebuilt makcu-cpp.lib and re-linked GojiWare (makcu_test presstest mode added).
+- Note: ref Universal was started at 14:26 and holds COM6 (MAKCU) - GojiWare /
+  makcu_test cannot open the port while ref runs. GojiWare's makcu_auto_connect now
+  retries every 2 s so it connects once the port is free.
+- makcu_test `buttons <sec>` probe (state + mask + latched catch) and `presstest` mode
+  added for verification; catch_press() added to MakcuMouse as a fallback.

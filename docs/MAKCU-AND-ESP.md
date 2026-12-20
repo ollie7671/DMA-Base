@@ -57,3 +57,14 @@ It requires a representative 256-report history and caller-owned pacing. The
 adapter does not capture that history or derive a target path from entity bones.
 See `ABCURVES.md` for build steps, unit/lifetime contracts, and the dry-run test.
 
+
+## Physical button input (2026-12-20)
+
+`km.buttons(1)` makes the firmware push `km.<mask>` events on physical button edges; the SDK
+caches that mask (`makcu_mouse_button_state` / `makcu_get_button_mask`).  This firmware ends its
+`>>> ` prompt without a newline, which the upstream SDK listener did not accept as a line start,
+so the events were dropped; the local parser patch is in `docs/patches/makcu-cpp-button-prompt.patch`
+(apply to the makcu-cpp source and rebuild the static lib).  GojiWare merges the five MAKCU
+buttons into the aim activation keys (VK 0x01/0x02/0x04/0x05/0x06) and also polls the latched
+`km.catch_*` command every 8 ms as a fallback (`MakcuMouse::catch_press`).  The MAKCU connects at
+4 Mbaud; only one program can own the COM port at a time.

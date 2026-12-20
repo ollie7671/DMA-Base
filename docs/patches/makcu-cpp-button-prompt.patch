@@ -1,0 +1,40 @@
+Local patch to makcu-cpp `src/serialport.cpp` (SDK kept outside the repo at
+%TEMP%\opencode\makcu-cpp, static lib linked into GojiWare via MAKCU_LIBRARY).
+
+Problem: the MAKCU firmware terminates its `>>> ` prompt WITHOUT a newline, so the physical
+button event `km.<mask>\r\n` usually starts right after the prompt text (`...>>> km.\x01\r\n`).
+The SDK listener only recognises the `km.` binary prefix when `linePos == 0`, so after a prompt
+the event was appended as text (`>>> km.\x01`) and discarded: `makcu_mouse_button_state()` /
+`makcu_get_button_mask()` stayed 0 and no button callback fired.
+Captured raw (4 Mbaud COM6, button monitor enabled with `km.buttons(1)#id`):
+  `km.version()#1` -> `km.MAKCU\r\n>>> `
+  physical press   -> `km.\x01\r\n>>> `
+  physical release -> `km.\x00\r\n>>> `
+
+Fix: treat a line buffer that holds only the `>>> ` prompt as line start; after the mask byte
+is consumed reset linePos so the trailing CRLF becomes an empty line.
+
+--- a/src/serialport.cpp
++++ b/src/serialport.cpp
+@@
+-				// Detect standalone button prefix "km." only when the current text line is empty.
+-				if (linePos == 0 || buttonPrefixState != ButtonPrefixState::NONE) {
++				// Detect standalone button prefix "km." only when the current text line is empty.
++				// The firmware ends its ">>> " prompt without a newline, so a button event
++				// usually starts right after the prompt text; treat a prompt-only line buffer as
++				// line start as well (GojiWare local patch, see docs/MAKCU-AND-ESP.md).
++				const bool prompt_only = linePos == 4 && lineBuffer[0] == '>' && lineBuffer[1] == '>' &&
++				                         lineBuffer[2] == '>' && lineBuffer[3] == ' ';
++				if (linePos == 0 || prompt_only || buttonPrefixState != ButtonPrefixState::NONE) {
+@@
+ 						case ButtonPrefixState::KM_DOT:
+ 							if (byte < 32) {
+ 								handleButtonData(byte);
+ 								buttonPrefixState = ButtonPrefixState::NONE;
++								linePos = 0; // drop the prompt from the line buffer
+ 								consumed = true;
+ 							}
+ 							else {
+ 								flushPrefixAsText();
+ 							}
+ 							break;

@@ -13,7 +13,7 @@ int main(int argc,char** argv) {
     }
     try {
         const std::string command=argv[2];
-        if((command=="status" && argc!=3)||(command=="move" && argc!=5)||(command!="buttons"&&command!="status"&&command!="move"))
+        if((command=="status" && argc!=3)||(command=="move" && argc!=5)||(command!="buttons"&&command!="status"&&command!="move"&&command!="presstest"))
             throw std::runtime_error("Invalid command");
         int x=0,y=0;
         if(command=="move") {
@@ -24,6 +24,19 @@ int main(int argc,char** argv) {
         if(!mouse.connect(argv[1])) throw std::runtime_error(mouse.error());
         std::cout<<"MAKCU connected: "<<mouse.connected()<<" port "<<mouse.port()<<std::endl;
         if(command=="move" && !mouse.move(x,y)) throw std::runtime_error(mouse.error());
+        if(command=="presstest") {
+            // Check whether the device's own km.left(1/0) output also shows up in the physical button
+            // monitor (mask / catch): useful to verify the button parser without a hand on the mouse.
+            std::cout<<"mask before="<<int(mouse.get_mask())<<std::endl;
+            std::cout<<"down(Left)="<<mouse.down(baseline::Button::Left)<<std::endl;
+            std::this_thread::sleep_for(std::chrono::milliseconds(80));
+            bool st=false; mouse.state(baseline::Button::Left,st);
+            std::cout<<"mask during="<<int(mouse.get_mask())<<" state(left)="<<st<<" catch(left)="<<mouse.catch_press(baseline::Button::Left)<<std::endl;
+            std::cout<<"up(Left)="<<mouse.up(baseline::Button::Left)<<std::endl;
+            std::this_thread::sleep_for(std::chrono::milliseconds(80));
+            mouse.state(baseline::Button::Left,st);
+            std::cout<<"mask after="<<int(mouse.get_mask())<<" state(left)="<<st<<" catch(left)="<<mouse.catch_press(baseline::Button::Left)<<std::endl;
+        }
         if(command=="buttons") {
             // Poll the five hardware button states (SDK serial button monitor) for N seconds and
             // print every change with a millisecond timestamp; useful to verify button events.
