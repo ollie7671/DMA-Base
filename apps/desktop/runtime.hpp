@@ -145,13 +145,14 @@ public:
                             }
                         }
                         raw_vp = snapshot.view_projection;
-                        // Camera VP jitter: the camera root alternates between two camera objects that
-                        // share the same view/eye but differ in projection scale (live: p00/p11 0.79117/
-                        // 1.39095 vs 0.82727/1.47071, FOV ~104 vs ~101 deg), flipping near-randomly tick
-                        // to tick.  VpStabilizer adopts the view rows from every fresh tick immediately
-                        // (so boxes/bones stay on the entities while the camera turns; the old whole-VP
-                        // debounce kept the old view until 8 identical frames, which froze the ESP during
-                        // mouse motion) and debounces only the projection scale (adopt after 8 ticks).
+                        // Camera VP stabiliser (baseline/core/vp_stabilize.hpp): the camera root
+                        // alternates between two camera objects with the same view/eye but different
+                        // focal scale (live rest values 0.79117/1.39095 = world camera, FOV 105 vs
+                        // 0.82727/1.47071 = secondary camera), and the world camera's focal animates
+                        // dynamically while moving (live trace: 0.79117 -> 0.60600 -> 0.79117 over ~1 s).
+                        // VpStabilizer adopts the view rows every tick immediately, follows smooth focal
+                        // changes every tick (FOV animation), and ignores the alternating secondary
+                        // camera's focal unless it persists for 8 ticks.
                         if (snapshot.world_ready) {
                             static VpStabilizer vp_stab;
                             snapshot.view_projection = vp_stab.update(snapshot.view_projection);

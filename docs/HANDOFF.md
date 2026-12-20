@@ -1139,3 +1139,19 @@ post-run note. Keep further capture work on owned fixtures or application teleme
   +0x1058/+0xF78/+0xDC8, name +0x253A) documented in docs/MARATHON-OFFSETS.md 4d
   and probeable with `python scripts/marathon_offsets.py direct` - not yet wired
   into the overlay. Items/containers/NPCs still to probe.
+
+## 2026-12-20 (trace follow-up) dynamic FOV fixed in VpStabilizer
+
+- Trace finding: while the player moves the game animates FOV (fx 0.79117 ->
+  0.60600 -> 0.79117 over ~1 s) on the world camera; the alternating secondary
+  camera tracks it at +4.5%/5.7% focal. The old stabilizer only adopted an
+  identical focal repeated 8 ticks, so the held focal froze at 0.79117 during
+  the whole animation (ESP scale off the models, jump back when FOV settled).
+- VpStabilizer now follows focal drift within 2.5% every tick (fast FOV
+  animation) and still ignores the secondary camera unless its focal persists
+  8 ticks. Offline trace replay confirms the output focal tracks the world
+  camera; ctest 18/18; exe copied to GojiWare-LATEST.
+- Also in the tree since last checkpoint: MAKCU hardware buttons merged into
+  aim activation (mouse-button keys now fire from the MAKCU mouse);
+  GOJI_TRACE auto-on via %TEMP%\\goji-trace.on (currently present for
+  verification; delete it to stop tracing).

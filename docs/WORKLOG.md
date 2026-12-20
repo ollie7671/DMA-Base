@@ -1056,3 +1056,25 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
 - Tests: VpStabilizer unit test added to tests/chained_adapter_test.cpp (flip
   debounced 8 ticks; turn/translation adopted same tick with held projection
   scale). ctest 18/18; exe copied to GojiWare-LATEST.
+
+## 2026-12-20 - trace analysis: dynamic FOV during movement froze the stabilised projection
+
+- GOJI_TRACE run (trace-on marker; 40.9 s, 8902 ticks, 218 Hz): at rest the raw camera
+  focal alternates between the two camera objects (fx/fy 0.79117/1.39095 vs
+  0.82727/1.47070, same view, 4.5%/5.7% apart). While the player moves, the game
+  animates a dynamic FOV: the world camera (primary, ~80% of ticks) ramps smoothly
+  fx 0.79117 -> 0.60600 -> 0.79117 over ~1 s, the secondary camera follows the same
+  animation at +4.5%/5.7% focal. The old VpStabilizer required 8 *identical* focal
+  candidates, so a continuously animating FOV never matched: the held focal stayed
+  frozen at 0.79117 while the raw focal dropped to 0.606 (30% scale error -> bones
+  off the models) and snapped back when the animation settled.
+- New VpStabilizer rules: view rows adopted every tick; focal within
+  follow_eps=2.5% of the held focal is followed every tick (dynamic FOV, both when
+  the view moves and when only the focal drifts); the secondary camera's focal
+  (4.5%/5.7% away) is ignored and only adopted if it persists for adopt_ticks=8
+  consecutive ticks (real camera/FOV switch). Offline replay of the trace: output
+  focal equals the world camera focal on the moving ticks (previously stuck at
+  0.79117 for the whole ramp). Unit test extended (focal drift followed with
+  rotating view + interleaved secondary-camera ticks; same-view zoom drift).
+- ctest 18/18; exe copied to GojiWare-LATEST. Trace marker still on for the
+  verification run.

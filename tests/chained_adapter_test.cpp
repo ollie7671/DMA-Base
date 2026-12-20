@@ -269,6 +269,38 @@ int main(int argc,char** argv) {
                 const Matrix o = st.update(E);
                 CHECK(std::abs(o.m[3] - fx2 * 5.f) < 1e-3 && std::abs(o.m[7] - fy2 * 6.f) < 1e-3);
             }
+            // Dynamic FOV: the world camera's focal animates smoothly while moving (~1%/tick here,
+            // 0.03-0.3%/tick live).  The focal must be followed every tick; the alternating second
+            // camera (4.5%/5.7% higher focal) must not disturb it.
+            {
+                VpStabilizer fs;
+                fs.update(vp(fx1, fy1, 0.f, -10, -20, -30));
+                float f = fx1, fycur = fy1, ang3 = 0.f;
+                for (int i = 0; i < 40; ++i) {
+                    f *= 0.99f;
+                    fycur *= 0.99f;
+                    ang3 += 0.01f;
+                    const Matrix n = vp(f, fycur, ang3, -10, -20, -30);
+                    const Matrix o = fs.update(n);
+                    CHECK(std::abs(VpStabilizer::fx(o) - f) < 1e-3 * f && std::abs(VpStabilizer::fy(o) - fycur) < 1e-3 * fycur);
+                    CHECK(std::abs(o.m[0] - f * std::cos(ang3)) < 1e-4 && std::abs(o.m[1] + f * std::sin(ang3)) < 1e-4);
+                    const Matrix alt = vp(f * 1.045f, fycur * 1.057f, ang3, -10, -20, -30);
+                    const Matrix o2 = fs.update(alt);
+                    CHECK(std::abs(VpStabilizer::fx(o2) - f) < 1e-3 * f && std::abs(VpStabilizer::fy(o2) - fycur) < 1e-3 * fycur);
+                }
+            }
+            // Dynamic FOV while the camera is still (zoom animation): same-view focal drift followed.
+            {
+                VpStabilizer fz;
+                fz.update(vp(fx1, fy1, 0.f, -10, -20, -30));
+                float f = fx1, fycur = fy1;
+                for (int i = 0; i < 20; ++i) {
+                    f *= 1.01f;
+                    fycur *= 1.01f;
+                    const Matrix o = fz.update(vp(f, fycur, 0.f, -10, -20, -30));
+                    CHECK(std::abs(VpStabilizer::fx(o) - f) < 1e-3 * f && std::abs(VpStabilizer::fy(o) - fycur) < 1e-3 * fycur);
+                }
+            }
         }
 
         std::cout<<"PASS: chained profile parsing, camera conversion, pointer chains, component indirection, caps, malformed data, VP stabilizer\n";
