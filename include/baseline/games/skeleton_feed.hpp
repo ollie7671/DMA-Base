@@ -101,7 +101,7 @@ inline constexpr std::size_t actor_chunks = actor_range_size / chunk_bytes;
 // 1 MiB chunks per tick, for a humanoid pose descriptor; the first hit becomes the new window.
 inline constexpr std::uint64_t hunt_range_start = 0x1B9C0000000ULL;
 inline constexpr std::uint64_t hunt_range_end = 0x1BB40000000ULL;
-inline constexpr int hunt_chunks_per_tick = 6;
+inline constexpr int hunt_chunks_per_tick = 3;
 
 // Player rigs seen in snap9/live: 81 / 85 / 88 / 96 / 103 bones; 10..59 bone instances are props/weapons.
 inline bool humanoid_count(std::int64_t n) { return n >= 75 && n <= 160; }
@@ -219,8 +219,9 @@ struct FeedState {
     std::uint64_t tick = 0, next_id = 0;
     std::uint64_t window_start = actor_range_start; // live pose-descriptor heap window (auto-relocated)
     std::uint64_t hunt_cursor = 0; // next 1 MiB chunk address to test in the auto hunt; 0 = idle
+    std::uint64_t hunt_resume = hunt_range_start; // where the next hunt resumes after a failed relocation
     int auto_window = 0;           // window relocations performed by the auto hunt
-    int expire_ticks = 12;          // drop an entity not seen for this many ticks (~0.4 s)
+    int expire_ticks = 30;          // drop an entity not seen for this many ticks (bridges the cold rotation)
     int local_skipped = 0;          // candidates skipped as the local player's own rig
     int model_skipped = 0;          // candidates skipped as model-space copies at the origin
     int pose_rejected = 0;          // bone arrays rejected as torn / implausible poses
@@ -252,15 +253,19 @@ struct FeedState {
 };
 
 // Cold chunks (no recent rigs) kept rotated per cycle in addition to the hot chunks.
-inline constexpr int cold_chunks_per_queue = 1;
+inline constexpr int cold_chunks_per_queue = 4;
 // At most this many cold-chunk read attempts per tick (after the discovery tick): the cold chunks
 // are uncommitted half the time and each slow timeout costs 0.2-0.5 s; one attempt per tick keeps
 // the tick cost flat while the rotation still walks the window (unread cold chunks carry over).
-inline constexpr int cold_attempts_per_tick = 1;
+inline constexpr int cold_attempts_per_tick = 4;
 // Pose-buffer copies jitter (world roots of copies 0.3-1 m apart; hand bones 0.48 vs 1.22 m): the
 // published entity position is smoothed toward the freshly matched copy, and a track prefers the
 // copy from the chunk it was last read in (pose continuity) over another chunk's copy.
 inline constexpr double track_pos_smoothing = 0.6;
+// Joint smoothing: the pose-buffer copies of the same actor differ (hand bone local z 0.48 vs
+// 1.22 m, root quat differs) and the game rewrites them every frame, so switching copies made
+// the skeleton jump/size-change every tick.  Blend the accepted pose toward the previous one.
+inline constexpr double joint_smoothing = 0.5;
 // Track matching: a candidate within this distance of an unclaimed track (nearest first) is the
 // same actor (running players move well beyond the old 0.35 m key -> the old key spawned a new
 // track every step and left a trail of stale boxes). Additional candidates within the copy radius
@@ -395,13 +400,18 @@ inline void finish_sweep(FeedState &st, std::vector<std::size_t> carry) {
     for (auto &s : st.skip)
         if (s > 0) --s;
     build_queue(st, std::move(carry));
-    // Stale window: a full sweep found no rig at all while player-array actors exist -> start
-    // the auto window hunt over the heap arena (the window moves with every game session).
-    if (!any_found && st.tracked.empty() && st.hunt_cursor == 0) {
+    if (any_found) {
+        // rigs are being found in the current window: stop any hunt and reset the resume point
+        st.hunt_cursor = 0;
+        st.hunt_resume = hunt_range_start;
+    } else if (st.tracked.empty() && st.hunt_cursor == 0) {
+        // Stale window: a full sweep found no rig at all while player-array actors exist -> start
+        // the auto window hunt over the heap arena (the window moves with every game session).
+        // Resume where the last hunt left off so a bad relocation cannot loop on the same chunk.
         std::size_t nonlocal = 0;
         for (const auto &p : st.arr.players)
             if (!p.local) ++nonlocal;
-        if (nonlocal > 0) st.hunt_cursor = hunt_range_start;
+        if (nonlocal > 0) st.hunt_cursor = st.hunt_resume;
     }
 }
 
@@ -869,6 +879,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             struct Pair {
                 double d2;
                 std::size_t g, t;
+                int same; // 0 = candidate is from the chunk the track was last read in
             };
             std::vector<std::uint8_t> claimed(st.tracked.size(), 0), used(good.size(), 0);
             std::vector<std::size_t> prev_chunk(st.tracked.size());
@@ -883,9 +894,14 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                     if (claimed[t]) continue;
                     if (st.tracked[t].entity.kind != good[g].kind) continue; // a track keeps its category
                     const double d2 = sq_dist(good[g].pos, st.tracked[t].pos);
-                    if (d2 <= r2) pairs.push_back({d2, g, t});
+                    if (d2 <= r2) pairs.push_back({d2, g, t, good[g].ci == prev_chunk[t] ? 0 : 1});
                 }
-            std::sort(pairs.begin(), pairs.end(), [](const Pair &a, const Pair &b) { return a.d2 < b.d2; });
+            // Prefer the candidate from the chunk the track was last read in (pose continuity: the
+            // copies carry different pose states / root quats), then the nearest one.
+            std::sort(pairs.begin(), pairs.end(), [](const Pair &a, const Pair &b) {
+                if (a.same != b.same) return a.same < b.same;
+                return a.d2 < b.d2;
+            });
             for (const auto &p : pairs) {
                 if (used[p.g] || claimed[p.t]) continue;
                 used[p.g] = claimed[p.t] = 1;
@@ -894,7 +910,18 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 const double a = track_pos_smoothing;
                 const Vec3 disp{f.disp.x + (raw.x - f.disp.x) * a, f.disp.y + (raw.y - f.disp.y) * a,
                                 f.disp.z + (raw.z - f.disp.z) * a};
-                f.entity = smoothed_entity(good[p.g].joints, raw, disp, f.entity.id, good[p.g].height, good[p.g].kind,
+                std::array<Vec3, 14> joints = good[p.g].joints;
+                if (f.entity.bones.size() == 14 && joint_smoothing > 0.0) {
+                    const double jdx = raw.x - f.pos.x, jdy = raw.y - f.pos.y, jdz = raw.z - f.pos.z;
+                    for (std::size_t i = 0; i < 14; ++i) {
+                        const Vec3 oldw{f.entity.bones[i].x + jdx, f.entity.bones[i].y + jdy,
+                                        f.entity.bones[i].z + jdz};
+                        joints[i] = {oldw.x + (joints[i].x - oldw.x) * joint_smoothing,
+                                     oldw.y + (joints[i].y - oldw.y) * joint_smoothing,
+                                     oldw.z + (joints[i].z - oldw.z) * joint_smoothing};
+                    }
+                }
+                f.entity = smoothed_entity(joints, raw, disp, f.entity.id, good[p.g].height, good[p.g].kind,
                                            good[p.g].rig_bones); // keep id for the aim lock
                 f.pos = raw;
                 f.disp = disp;
@@ -1012,12 +1039,16 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 const auto inst = parse_instance(b + p - 0x40, 0x50);
                 if (!inst || !humanoid_count(inst->count)) continue;
                 if (is_model_space(inst->world_pos)) continue;
+                // The local player's own rig is skipped by the sweep; don't relocate onto a chunk
+                // that holds only it either (that used to re-trigger the hunt every dry sweep).
+                if (st.have_cam && is_local_rig(inst->world_pos, st.cam)) continue;
                 hit = true;
                 break;
             }
             if (hit) {
                 st.window_start = addr;
                 st.hunt_cursor = 0;
+                st.hunt_resume = addr + chunk_bytes; // continue past this chunk if the relocation fails
                 ++st.auto_window;
                 st.sweep = 0;
                 std::fill(st.score.begin(), st.score.end(), 0);
@@ -1028,7 +1059,10 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 break;
             }
         }
-        if (st.hunt_cursor >= hunt_range_end) st.hunt_cursor = 0;
+        if (st.hunt_cursor >= hunt_range_end) {
+            st.hunt_cursor = 0;
+            st.hunt_resume = hunt_range_start;
+        }
     }
     // Drop tracks not seen for expire_ticks, then publish the rest every tick.
     st.tracked.erase(std::remove_if(st.tracked.begin(), st.tracked.end(),

@@ -805,7 +805,7 @@ int main() {
             put_at(base + player_array::rva_local_pos, lp, 16);
             // the stale window (default actor_range_start) is empty; the rig sits 3 chunks into
             // the hunt range instead.
-            const Address hchunk = skeleton::hunt_range_start + 3 * skeleton::chunk_bytes;
+            const Address hchunk = skeleton::hunt_range_start + 2 * skeleton::chunk_bytes; // within one tick's hunt budget
             put_instance(*hm, hchunk, 0x2000, 81, {-150.5f, -40.5f, 0.0f}, {0, 0, 0, 1});
             Backend hb(std::move(hd));
             skeleton::FeedState hs;

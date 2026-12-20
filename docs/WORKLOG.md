@@ -936,7 +936,19 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   0x1BAD3800000): sweep found 0 rigs; hunt is gated on non-local array actors
   and the hub was empty at test time (arr=0), so live relocation was verified
   by the unit test rather than in-session.
-- New `docs/MARATHON-OFFSETS.md`: anchor table with live values, validation
+- Choppy ESP / jumping bones / stop-start fix (user report 22:50): old auto-hunt
+  relocated the window onto a chunk that only held the *local* rig (pos = cam.z -
+  1.5) -> sweep skipped it as local -> dry sweep -> hunt restarted on the same
+  chunk (autowin=8, hunt re-scanning 6 MiB/tick, tick_ms=197).  Fixes: hunt skips
+  local rigs and resumes at `hunt_resume` (past the hit chunk) so it cannot loop;
+  hunt stops (`hunt_cursor=0`, resume reset) as soon as a sweep finds rigs; hunt
+  budget 6 -> 3 chunks/tick.  Bone jitter: joint smoothing (`joint_smoothing=0.5`,
+  blend toward previous world joints each tick) + track matching prefers the
+  candidate from the previous chunk (pose continuity) before distance.  Dropouts:
+  cold rotation 1 -> 4 chunks/queue & attempts/tick, expire_ticks 12 -> 30.
+  Live (busy hub, new exe): `tracked=15..16 players=10 ai=5..6 arr=10 keys=39/39
+  hot=1..2 tick_ms=25..63 tick_max_ms=70..71 autowin=0 hunt=-` (no hunt loop).
+  Unit test updated (hunt chunk within one tick's budget); ctest 18/18.
   and .text signatures, handle bit layout, player slot layout, 0x50 pose
   descriptor / 0x20 bone record, session-dependent heap window table, update
   recovery checklist.
