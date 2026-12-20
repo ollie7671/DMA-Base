@@ -16,6 +16,7 @@
 #include <string>
 #include <fstream>
 #include <vector>
+#include <cstdlib>
 
 namespace baseline {
 class MemProcDriver final : public ScatterDriver {
@@ -36,6 +37,8 @@ class MemProcDriver final : public ScatterDriver {
     decltype(&VMMDLL_MemReadEx) mem_read_ex_{};
     decltype(&VMMDLL_Map_GetVadU) map_vad_{};
     decltype(&VMMDLL_MemFree) mem_free_{};
+    decltype(&VMMDLL_ConfigSet) config_set_{};
+    bool cache_{}; // GOJI_CACHE=1: use the MemProcFS data cache instead of VMMDLL_FLAG_NOCACHE
     template<class F> F load(const char* name) {
         auto p=GetProcAddress(dll_,name);
         if(!p) throw std::runtime_error(std::string("Missing MemProcFS export: ")+name);
@@ -86,6 +89,7 @@ public:
             mem_read_ex_=load<decltype(mem_read_ex_)>("VMMDLL_MemReadEx");
             map_vad_=load<decltype(map_vad_)>("VMMDLL_Map_GetVadU");
             mem_free_=load<decltype(mem_free_)>("VMMDLL_MemFree");
+            config_set_=load<decltype(config_set_)>("VMMDLL_ConfigSet");
             const auto sdk_log=sdk_path.u8string();
             // Library API parses argv from index zero; do not prepend an executable name.
             const char* args[]={"-printf","-v","-device",device.c_str(),"-memmap","auto","-logfile",sdk_log.c_str(),"-loglevel","f:6"};
@@ -94,6 +98,14 @@ public:
             vmm_=initialize_(static_cast<DWORD>(sizeof(args)/sizeof(args[0])),args);
             loaded();
             if(!vmm_)throw std::runtime_error("MemProcFS initialization failed. Logs: "+log_folder.u8string());
+            if(const char* e=std::getenv("GOJI_CACHE")) cache_ = e[0] != '0' && e[0] != '\0';
+            if(cache_) {
+                if(config_set_) {
+                    if(const char* t=std::getenv("GOJI_CACHE_TICKS")) config_set_(vmm_,VMMDLL_OPT_CONFIG_READCACHE_TICKS,std::strtoull(t,nullptr,0));
+                    if(const char* p=std::getenv("GOJI_CACHE_TICK_MS")) config_set_(vmm_,VMMDLL_OPT_CONFIG_TICK_PERIOD,std::strtoull(p,nullptr,0));
+                }
+                note("cache mode: ON (MemProcFS data cache, no NOCACHE)");
+            } else note("cache mode: off (NOCACHE)");
             note("MemProcFS initialized; looking up process");
             if(!pid_lookup_(vmm_,process.c_str(),&pid_)) throw std::runtime_error("Process not found: "+process);
             base_=module_lookup_(vmm_,pid_,module.c_str());
@@ -115,7 +127,7 @@ public:
         DWORD got = 0;
         const BOOL ok = mem_read_ex_(vmm_, pid_, address, static_cast<PBYTE>(buffer),
                                      static_cast<DWORD>(size), &got,
-                                     cached ? 0 : VMMDLL_FLAG_NOCACHE);
+                                     (cached || cache_) ? 0 : VMMDLL_FLAG_NOCACHE);
         const bool full = ok && got == size;
         if (received) *received = full ? size : 0;
         return full;
@@ -149,14 +161,14 @@ public:
     }
     bool open() noexcept override {
         if(scatter_) return true;
-        scatter_=scatter_initialize_(vmm_,pid_,VMMDLL_FLAG_NOCACHE);
+        scatter_=scatter_initialize_(vmm_,pid_,cache_?0:VMMDLL_FLAG_NOCACHE);
         return scatter_!=nullptr;
     }
     bool prepare(Read& r) noexcept override {
         return scatter_ && prepare_(scatter_,r.address,r.size,r.data.data(),&r.received);
     }
     bool execute() noexcept override { return scatter_ && execute_(scatter_); }
-    bool clear() noexcept override { return scatter_ && clear_(scatter_,pid_,VMMDLL_FLAG_NOCACHE); }
+    bool clear() noexcept override { return scatter_ && clear_(scatter_,pid_,cache_?0:VMMDLL_FLAG_NOCACHE); }
     void close() noexcept override { if(scatter_ && close_scatter_) close_scatter_(scatter_); scatter_=nullptr; }
 };
 }
