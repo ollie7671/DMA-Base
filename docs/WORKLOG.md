@@ -1078,3 +1078,25 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   rotating view + interleaved secondary-camera ticks; same-view zoom drift).
 - ctest 18/18; exe copied to GojiWare-LATEST. Trace marker still on for the
   verification run.
+
+## 2026-12-20 - rendered camera identified by aspect (fixes off-centre bones at FOV 105)
+
+- User screenshot: a character at the screen edge had its skeleton bone closer to the
+  screen centre than the model. VpStabilizer had followed the most frequent camera
+  (focal ratio fy/fx 1.7581..1.7708, 0.79117/1.39095 at rest). Trace analysis shows the
+  OTHER alternating camera has fy/fx exactly 1.7778 (16:9 = the 2560x1440 screen) at
+  every FOV (0.82727/1.47071 at rest, 0.63623/1.13108 at widest FOV): that is the
+  rendered world camera; the 1.758 one is ~4.5% smaller focal -> off-centre points
+  drawn ~4.5% closer to the centre.
+- VpStabilizer now takes `aspect` (screen width/height, fed from io.DisplaySize in
+  main.cpp -> Acquisition::display_aspect) and always adopts the camera whose focal
+  ratio equals it (view + focal every tick, dynamic FOV followed); the other camera
+  only contributes its fresh view scaled to the held rendered focal. Aspect-less
+  fallback (window not matching the game's render aspect): previous behaviour.
+  Offline replay of the 40.9 s trace: output focal == rendered-camera focal on every
+  tick (0/8902 ticks off by >1%).
+- Unit test rewritten for the aspect rule (render camera adopted, secondary ignored
+  even for 10 consecutive ticks, dynamic FOV + rotation followed, aspect-less fallback
+  8-tick adoption). ctest 18/18. New exe could not overwrite the running
+  GojiWare-LATEST\\GojiWare.exe (still in use), so it was placed as
+  GojiWare-LATEST\\GojiWare-new.exe with RUN-LIVE-NEW.cmd; swap when closed.
