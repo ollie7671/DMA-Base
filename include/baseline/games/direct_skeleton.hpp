@@ -495,6 +495,10 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
             const double h = zmax > 1.9f ? big_rig_height : standing_height;
             e.feet = baseline::Vec3{double(c.root[0]), double(c.root[1]), double(c.root[2])};
             e.head = baseline::Vec3{e.feet.x, e.feet.y, e.feet.z + h};
+            // Box top follows the actual head joint: the box stops at the head bone location
+            // (crouched / leaning characters are no longer drawn at a fixed standing height).
+            if (std::isfinite(joints[3].x) && std::isfinite(joints[3].y) && std::isfinite(joints[3].z))
+                e.head = baseline::Vec3{joints[3].x, joints[3].y, joints[3].z};
             st.entities.push_back(e);
             if (c.index >= 0 && c.index < static_cast<int>(player_array::slots)) {
                 st.last[static_cast<std::size_t>(c.index)] = e;

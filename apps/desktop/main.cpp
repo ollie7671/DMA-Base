@@ -650,7 +650,6 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
                     const ImU32 rgb = col & 0x00FFFFFFu;
                     if (r_rel > r_acq + 1.0 && r_rel < 20000.0)
                         bg->AddCircle(c, static_cast<float>(r_rel), rgb | (70u << 24), 96, 1.0f);
-                    bg->AddCircleFilled(c, static_cast<float>(r_acq), rgb | (18u << 24), 96);
                     bg->AddCircle(c, static_cast<float>(r_acq), rgb | (200u << 24), 96, 1.5f);
                 }
             }
