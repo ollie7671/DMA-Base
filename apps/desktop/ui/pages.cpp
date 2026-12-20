@@ -30,7 +30,7 @@ std::vector<std::string> json_presets(const std::filesystem::path &dir) {
 
 float page_scroll_max(int page) {
     // Bottom logical y of the content on each page (content region ends at 666).
-    constexpr float bottom[] = {640, 640, 1258, 640, 640, 640, 640, 640, 640};
+    constexpr float bottom[] = {640, 1258, 640, 640};
     const float b = bottom[std::clamp(page, 0, page_count - 1)];
     return b > 666 ? b - 666 + 14 : 0.f;
 }
@@ -41,28 +41,13 @@ void UI::content() {
         visual();
         break;
     case 1:
-        lab();
-        break;
-    case 2:
         aim();
         break;
-    case 3:
+    case 2:
         connection();
         break;
-    case 4:
+    case 3:
         settings();
-        break;
-    case 5:
-        performance();
-        break;
-    case 6:
-        diagnostics();
-        break;
-    case 7:
-        misc();
-        break;
-    case 8:
-        fuser();
         break;
     }
 }

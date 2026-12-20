@@ -59,13 +59,9 @@ void UI::rail() {
                            pt(44, 51), pt(47, 43), pt(33, 43), pt(39, 36), pt(57, 36), pt(49, 57),
                            pt(28, 57), pt(17, 49), pt(20, 38)};
     d->AddConcavePolyFilled(mark, IM_ARRAYSIZE(mark), accent);
-    const int order[] = {0, 1, 2, 3, 5, 6, 7, 8, 4};
-    const int ys[] = {112, 170, 228, 286, 344, 402, 460, 518, 618};
-    fill(20, 257, 36, 1, line);
-    fill(20, 576, 36, 1, line);
-    for (int j = 0; j < page_count; ++j) {
-        int i = order[j];
-        float y = float(ys[j]);
+    const int ys[] = {112, 170, 228, 286};
+    for (int i = 0; i < page_count; ++i) {
+        float y = float(ys[i]);
         if (hit(pages[i], 14, y - 23, 47, 46)) {
             state.page = i;
             state.search[0] = 0;
@@ -101,10 +97,10 @@ void UI::header() {
 void UI::title() {
     text(102, 111, pages[state.page], white, 27, bold);
     if (state.page == 0) {
-        const int widths[] = {90, 52, 75, 101};
+        const int widths[] = {90, 86, 75};
         float x = 228;
         fill(207, 99, 1, 24, edge);
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 3; ++i) {
             float w = float(widths[i]);
             if (hit(visualTabs[i], x, 93, w, 36))
                 state.tab = i;
@@ -164,36 +160,21 @@ void UI::searchBox() {
         {0, 0, "Visuals / Players"}, {0, 0, "Player box style and thickness"},
         {0, 0, "Player box color and fill"}, {0, 0, "Player name, distance and health bar"},
         {0, 0, "Player skeleton and label size"}, {0, 0, "Draw category filter"},
-        {0, 1, "AI / AI category filter"}, {0, 1, "AI box style, color, skeleton"},
-        {0, 2, "World / Radar"}, {0, 2, "Radar range"}, {0, 2, "Radar labels and distance"},
-        {0, 2, "Radar camera FOV wedge"}, {0, 3, "Snapshot"},
-        {0, 3, "Snapshot ESP controls"}, {0, 3, "Label color and font size"}, {0, 3, "Read skeleton"},
-        {1, 0, "Virtual aim lab"}, {1, 0, "FOV circle and snaplines"}, {1, 0, "Activation and priority"},
-        {1, 0, "Selection and local key"}, {1, 0, "Keep target lock"}, {1, 0, "Visible only"},
-        {1, 0, "Skip friendly"}, {1, 0, "Acquisition field of view"}, {1, 0, "Smoothing"},
-        {1, 0, "Release cone"}, {1, 0, "Dead zone"}, {1, 0, "Maximum range"},
-        {1, 0, "Response / half-life / speed / acceleration"}, {1, 0, "Sensitivity calibration"},
-        {1, 0, "DPI / cm360 / vertical ratio / invert"}, {1, 0, "Hip and ADS camera FOV"},
-        {1, 0, "Aim presets"}, {1, 0, "Simulation options and report"},
-        {2, 0, "Aim / Aimbot"}, {2, 0, "Enable aimbot"}, {2, 0, "Aim at live skeleton"},
-        {2, 0, "Activation and local key"}, {2, 0, "Target bone and priority"}, {2, 0, "Aim cones"},
-        {2, 0, "Dead zone"}, {2, 0, "Response / half-life / speed / acceleration"},
-        {2, 0, "Counts per tick and stale threshold"}, {2, 0, "Keep target lock"},
-        {2, 0, "Invert vertical"}, {2, 0, "Sensitivity calibration"}, {2, 0, "ABCurves shaping"},
-        {2, 0, "MAKCU output status"}, {2, 0, "Test move"},
-        {3, 0, "Connection / Source"}, {3, 0, "Connect and disconnect"}, {3, 0, "Show entities"},
-        {3, 0, "Show session details"}, {3, 0, "Hide stale data"}, {3, 0, "MAKCU COM port"},
-        {4, 0, "Settings / Profiles"}, {4, 0, "Reset profile"}, {4, 0, "Saved presets"},
-        {4, 0, "Local hotkeys"}, {4, 0, "Display and frame cap"}, {4, 0, "Interface font"},
-        {4, 0, "Theme / Atomic Blue / Evolved Pink"}, {4, 0, "Tooltips and reduce motion"},
-        {4, 0, "Hide menu / close application"},
-        {5, 0, "Performance / Timings"}, {5, 0, "Frame time graph"}, {5, 0, "Acquisition timing"},
-        {5, 0, "Acquisition totals"}, {5, 0, "Copy report"},
-        {6, 0, "Diagnostics / Replay"}, {6, 0, "Guided capture"}, {6, 0, "Camera alignment"},
-        {6, 0, "Memory inspection"}, {6, 0, "Recording and replay"}, {6, 0, "Live snapshot diagnostics"},
-        {7, 0, "Misc / MAKCU mouse test"}, {7, 0, "MAKCU connect and test move"}, {7, 0, "MAKCU nudge X Y"},
-        {7, 0, "Aim output monitor"}, {7, 0, "About GojiWare"},
-        {8, 0, "Fuser display"}, {8, 0, "Fuser MAKCU input"}, {8, 0, "Fuser resolution and frame cap"}};
+        {0, 1, "Enemies / draw category"}, {0, 1, "Enemy box style, color, skeleton"},
+        {0, 1, "Enemy name, distance and health bar"}, {0, 2, "World / Radar"},
+        {0, 2, "Radar range"}, {0, 2, "Radar labels and distance"}, {0, 2, "Radar camera FOV wedge"},
+        {1, 0, "Aim / Aimbot"}, {1, 0, "Enable aimbot"}, {1, 0, "Aim at live skeleton"},
+        {1, 0, "Activation and local key"}, {1, 0, "Target bone and priority"}, {1, 0, "Aim cones"},
+        {1, 0, "Response / half-life / speed / acceleration"}, {1, 0, "Counts per tick and stale threshold"},
+        {1, 0, "Keep target lock"}, {1, 0, "Visible only"}, {1, 0, "Skip friendly"},
+        {1, 0, "Invert vertical"}, {1, 0, "Calibration / DPI / cm360 / camera FOV"},
+        {1, 0, "ABCurves shaping"}, {1, 0, "MAKCU output status"}, {1, 0, "Test move"},
+        {2, 0, "Connection / Source"}, {2, 0, "Connect and disconnect"}, {2, 0, "Show entities"},
+        {2, 0, "Show session details"}, {2, 0, "Hide stale data"}, {2, 0, "MAKCU COM port"},
+        {3, 0, "Settings / Profiles"}, {3, 0, "Reset profile"}, {3, 0, "Saved presets"},
+        {3, 0, "Local hotkeys"}, {3, 0, "Display and frame cap"}, {3, 0, "Interface font"},
+        {3, 0, "Theme / Atomic Blue / Evolved Pink"}, {3, 0, "Tooltips and reduce motion"},
+        {3, 0, "Hide menu / close application"}};
     auto lower = [](std::string t) {
         for (char &c : t)
             c = char(std::tolower(static_cast<unsigned char>(c)));

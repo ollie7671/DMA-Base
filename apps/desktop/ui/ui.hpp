@@ -20,13 +20,13 @@ constexpr Color body = rgb(24, 25, 33), shell = rgb(16, 17, 23), panel = rgb(18,
 constexpr Color line = rgb(42, 44, 56), edge = rgb(49, 52, 67), label = rgb(203, 207, 220),
                 muted = rgb(147, 153, 174);
 inline Color alpha(Color c, int a) { return (c & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT); }
-inline const char *pages[] = {"Visuals",     "Virtual aim lab", "Aim",      "Connection", "Settings",
-                              "Performance", "Diagnostics",     "Misc",     "Fuser"};
-inline const char *visualTabs[] = {"Players", "AI", "World", "Snapshot"};
+// Player-facing pages only: the lab / performance / diagnostics / misc / fuser pages were
+// development tools and are no longer part of the menu.
+inline const char *pages[] = {"Visuals", "Aim", "Connection", "Settings"};
+inline const char *visualTabs[] = {"Players", "Enemies", "World"};
 inline const char *profiles[] = {"Default profile", "Minimal", "Detailed"};
-inline constexpr Icon pageIcons[] = {Icon::Eye,   Icon::Scan, Icon::Aim,  Icon::Plug, Icon::Settings,
-                                     Icon::Pulse, Icon::File, Icon::Grid, Icon::Monitor};
-constexpr int page_count = 9;
+inline constexpr Icon pageIcons[] = {Icon::Eye, Icon::Aim, Icon::Plug, Icon::Settings};
+constexpr int page_count = 4;
 // Vertical scroll range (logical px) of each page's content; 0 = fits without scrolling.
 float page_scroll_max(int page);
 

@@ -1100,3 +1100,19 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   8-tick adoption). ctest 18/18. New exe could not overwrite the running
   GojiWare-LATEST\\GojiWare.exe (still in use), so it was placed as
   GojiWare-LATEST\\GojiWare-new.exe with RUN-LIVE-NEW.cmd; swap when closed.
+
+## 2026-12-20 - menu cleanup for players + MAKCU button input
+
+- Menu trimmed to player-facing pages: Visuals (tabs Players / Enemies / World radar),
+  Aim, Connection, Settings.  Removed the development pages Virtual aim lab,
+  Performance, Diagnostics, Misc, Fuser (their functions stay compiled but are no
+  longer reachable from the rail/search).  Renamed the AI tab to Enemies and updated
+  the world-tab category labels (old "81-bone"/"85..103-bone" texts were stale).
+- MAKCU aim input: the SDK button monitor (state()) is merged into the VK state (was
+  added earlier); added a fallback poll of the SDK's latched `km.catch_*` command
+  (MakcuMouse::catch_press) for the bound mouse-button key every 8 ms.  makcu_test
+  gained a `buttons <sec>` probe that prints state() and catch() events.
+- Note: bone-count classification (26 = Player, 30/40 = AI) is wrong: live debug
+  shows lobby players with rig 28/30/40 and the local rig 26; the player/AI split
+  needs a real game field (probe_actors.py prepared: dumps the full SObject 0x7800
+  per slot + health/shield handles + handle fields for offline diffing).

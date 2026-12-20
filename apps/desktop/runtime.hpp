@@ -802,6 +802,7 @@ struct Runtime {
         const bool capturing = key_capture.target != nullptr;
         bool allow = allow_input && !capturing && (focused || cfg.live_aim);
         if (!allow) aim_latched = false;
+        const int key = std::clamp(cfg.key, 0, 255);
         std::array<bool, 256> key_down = down, key_pressed = pressed;
 #ifdef GOJI_HAVE_MAKCU
         // Live aim: bring the MAKCU output online as soon as the aimbot is enabled so the Aim
@@ -813,10 +814,10 @@ struct Runtime {
         // mouse, so the aim activation key (e.g. Mouse 1 = VK_LBUTTON) never fired from the
         // MAKCU mouse; merge the MAKCU button edges into the VK state used for activation.
         if (cfg.live_aim && abc_makcu.connected()) {
-            static std::array<bool, 5> prev{};
             constexpr baseline::Button btn[5] = {baseline::Button::Left, baseline::Button::Right, baseline::Button::Middle,
                                                  baseline::Button::Side1, baseline::Button::Side2};
             constexpr int vk[5] = {0x01, 0x02, 0x04, 0x05, 0x06}; // VK_LBUTTON, RBUTTON, MBUTTON, XBUTTON1/2
+            static std::array<bool, 5> prev{};
             for (int i = 0; i < 5; ++i) {
                 bool st = false;
                 const bool ok = abc_makcu.state(btn[i], st);
@@ -825,9 +826,21 @@ struct Runtime {
                 if (now_down && !prev[i]) key_pressed[vk[i]] = true;
                 prev[i] = now_down;
             }
+            // Fallback for firmware that does not push button-monitor events: the SDK's latched
+            // catch command (km.catch_ml() etc.) reports a press since the previous call.  Poll it
+            // for the bound mouse-button key at most every 8 ms.
+            const int mi = key == 0x01 ? 0 : key == 0x02 ? 1 : key == 0x04 ? 2 : key == 0x05 ? 3 : key == 0x06 ? 4 : -1;
+            static Clock::time_point last_catch{};
+            const auto now = Clock::now();
+            if (mi >= 0 && now - last_catch >= std::chrono::milliseconds(8)) {
+                last_catch = now;
+                if (abc_makcu.catch_press(btn[mi]) == 1) {
+                    key_pressed[vk[mi]] = true;
+                    key_down[vk[mi]] = true;
+                }
+            }
         }
 #endif
-        const int key = std::clamp(cfg.key, 0, 255);
         if (allow && cfg.activation == 1 && key_pressed[key]) aim_latched = !aim_latched;
         bool active = allow && (cfg.activation == 2 || (cfg.activation == 1 ? aim_latched : key_down[key]));
         aim_sim.camera.horizontal_fov = ads ? cfg.ads_fov : cfg.hip_fov;

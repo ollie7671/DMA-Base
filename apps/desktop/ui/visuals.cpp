@@ -93,19 +93,19 @@ void UI::visual() {
         if (snap && snap->world_ready)
             for (const auto &e : snap->entities) (e.kind == baseline::EntityKind::AI ? ai : players)++;
         dot(x + 6, 493, 5, accent);
-        text(x + 22, 493, "Players (81-bone humanoid)", muted, 15);
+        text(x + 22, 493, "Players", muted, 15);
         right(x + w, 493, std::to_string(players).c_str(), white, 15, bold);
         dot(x + 6, 535, 5, rose);
-        text(x + 22, 535, "AI (85 / 88 / 96 / 103-bone rigs)", muted, 15);
+        text(x + 22, 535, "Enemies", muted, 15);
         right(x + w, 535, std::to_string(ai).c_str(), white, 15, bold);
         text(x, 590, snap && snap->world_ready ? "Radar follows the snapshot camera eye and view-projection." : "Waiting for a world-ready snapshot.", muted, 13);
     } else {
         // Visuals > Players / AI: real per-category ESP style for the live snapshot entities.
         auto &a = state.tab == 0 ? vis.players : vis.ai;
         const bool on = state.tab == 0;
-        card(102, 151, 485, 246, on ? "Player box (live ESP)" : "AI box (live ESP)", Icon::Box);
+        card(102, 151, 485, 246, on ? "Player box (live ESP)" : "Enemy box (live ESP)", Icon::Box);
         toggle("Draw category", a.enabled, 526, 178, 40, false);
-        tip(on ? "Draw / hide live Player entities" : "Draw / hide live AI entities");
+        tip(on ? "Draw / hide live Player entities" : "Draw / hide live Enemy entities");
         int style = a.corner ? 0 : 1;
         combo("Box style", style, {"Corners", "Full"}, x, 240, w);
         if ((style == 0) != a.corner) a.corner = style == 0;

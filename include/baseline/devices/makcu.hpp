@@ -54,6 +54,21 @@ public:
         if(static_cast<unsigned>(b)>=5) { error_="Invalid button"; return false; }
         return result(makcu_mouse_button_state(device_,native(b),&pressed));
     }
+    // Latched physical press since the previous call (SDK km.catch_* command, blocking serial
+    // round trip up to ~50 ms).  Returns 1 = pressed since last call, 0 = not pressed, -1 = error.
+    int catch_press(Button b) {
+        uint8_t v=0;
+        makcu_error_t e=MAKCU_ERROR_INVALID_PARAMETER;
+        switch(b) {
+        case Button::Left: e=makcu_catch_mouse_left(device_,&v); break;
+        case Button::Right: e=makcu_catch_mouse_right(device_,&v); break;
+        case Button::Middle: e=makcu_catch_mouse_middle(device_,&v); break;
+        case Button::Side1: e=makcu_catch_mouse_side1(device_,&v); break;
+        case Button::Side2: e=makcu_catch_mouse_side2(device_,&v); break;
+        }
+        if(!result(e)) return -1;
+        return v ? 1 : 0;
+    }
     void disconnect() noexcept override {
         if(!device_) return;
         for(unsigned i=0;i<held_.size();++i) if(held_[i]) makcu_mouse_up(device_,native(static_cast<Button>(i)));
