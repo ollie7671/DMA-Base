@@ -1298,3 +1298,17 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   the tick) now get the player name from the same pid->name cluster map (they were the
   unnamed "player" boxes).
 - Live: ai=49/49, names=3/16.
+
+## 2026-12-20 (10) - AI skeletons (port plan #1) implemented
+
+- AI comp +0x4C pose handle -> SObject (desc 0x80872, stride 0x150, mask 0): self +0x0C,
+  quat +0xC0, skeleton handle +0x4C -> one of the 5 AI pool rows -> back-pointer -> bone
+  component (+0x220/+0x250 counts, +0x260 bone records, rig-space local xyz like players).
+- Joint index tables lifted from ref's rig layout table (.rdata 0x49B4A0, 19 entries
+  {u32 schema, u8 bone_count, u8 idx[16]}): ref_tables::ai_rig_layout(schema, count);
+  contract mapping = pelvis,chest,neck,head,l_sh,l_el,l_hand,r_sh,r_el,r_hand,kneeL,footL,kneeR,footR
+  = idx {0,1,2,3,4,6,8,5,7,9,12,14,13,15}.  Verified against ref's captured 16-joint AI
+  skeletons (Recruit 32 bones, Assault 42, Grenadier 46, Ghost 38, Scout 36).
+- ai::step: 4 extra scatter stages (pose -> skeleton entry -> counts -> bones), FK
+  world = root + qrot(quat, local); e.bones = 14 joints, e.head = head joint; status
+  aiskel=<n>.  Live: 25 AI entities all bones=14, aiskel=25, tick 10 ms.
