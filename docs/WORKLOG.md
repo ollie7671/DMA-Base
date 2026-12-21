@@ -1517,3 +1517,15 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   not hit (heap region base now 0x20b80000000, not 4G-aligned; full VAD scan for the 0xBEEF
   stride-0x1C8 cluster timed out without a hit) -> player names currently 0/0; next: dynamic
   name-cluster finder.
+
+## 2026-12-21 (7) - dynamic player name-cluster finder (budgeted heap sweep)
+
+- The name cluster is not at a fixed address across sessions (found at 0x20bc9931140 in the
+  current pid 24580 heap, region offset 0x4931140).  ensure_names() now, when the cluster
+  reads fail, sweeps [desc_table-0x60000000, desc_table-0x18000000] in 128 KiB chunks
+  (96 chunks / tick = 12 MiB) looking for the stride-0x1C8 0xBEEF-magic + printable-name
+  pattern, then points name_cluster at it.  (2 MiB scatter reads failed silently -> 128 KiB.)
+- ensure_names() is also called from feed_step every tick so names refresh even when the
+  direct chain rejects the tick (synthetic fallback entities then still get real names).
+- Live verified: names=2/16 discovered dynamically after start (arr=0 at that moment as the
+  game was between spawns).

@@ -124,6 +124,10 @@ struct State {
     std::size_t names_named = 0;
     std::size_t names_reads = 0; // cluster entries whose read succeeded (0..16)
     std::vector<std::pair<std::uint32_t, std::string>> names;
+    // Dynamic name-cluster discovery (budgeted heap sweep when the hinted cluster misses).
+    std::uint64_t names_scan = 0, names_scan_anchor = 0;
+    bool names_scan_done = false;
+    int names_scan_hits = 0;
 };
 
 inline double now_ms() {
@@ -257,6 +261,43 @@ inline void ensure_names(Backend &backend, State &st, double now) {
         }
     }
     st.names_ok = st.names_named > 0;
+    if (st.names_ok) return;
+    // Dynamic finder: the roster name cluster (16 x 0x1C8 entries, magic prefix 0xBEEF at entry+0x08,
+    // printable name at entry+0x30) lives in a heap region roughly 0.4..1.5 GB below the handle-pool
+    // descriptor table.  Sweep that window in 2 MiB chunks (8 MiB per tick) until the stride-0x1C8
+    // pattern is found, then point name_cluster at it.
+    const std::uint64_t anchor = st.desc_table ? st.desc_table : st.pool;
+    if (!anchor) return;
+    const std::uint64_t lo = anchor - 0x60000000ULL, hi = anchor - 0x18000000ULL;
+    if (st.names_scan_anchor != anchor) { st.names_scan_anchor = anchor; st.names_scan = lo; st.names_scan_done = false; }
+    if (st.names_scan_done) return;
+    constexpr std::uint64_t chunk = 0x20000ULL; // 128 KiB: scatter preps this size reliably (2 MiB preps failed silently)
+    for (int budget = 0; budget < 96 && st.names_scan < hi; ++budget) {
+        Read r(st.names_scan, static_cast<std::uint32_t>(std::min(chunk, hi - st.names_scan)));
+        if (!read_one(backend, r.address, r.size, r)) { st.names_scan += chunk; continue; }
+        const std::uint8_t *w = r.data.data(); const std::size_t n = r.data.size();
+        std::uint64_t found = 0;
+        for (std::size_t i = 8; i + 8 <= n && !found; i += 4) {
+            std::uint64_t q = 0; std::memcpy(&q, w + i, 8);
+            if ((q >> 48) != 0xBEEF) continue;
+            const std::size_t entry = i - 8;
+            if (entry + 0x1C8 + 16 > n) continue;
+            std::uint64_t q2 = 0; std::memcpy(&q2, w + entry + 0x1C8 + 8, 8);
+            if ((q2 >> 48) != 0xBEEF) continue;
+            char nm[25]{}; std::memcpy(nm, w + entry + 0x30, 24);
+            std::size_t len = 0; bool ok = true;
+            for (; len < 24 && nm[len]; ++len) { const unsigned char c = nm[len]; if (c < 0x20 || c >= 0x7f) { ok = false; break; } }
+            if (!ok || len < 2 || len > 24) continue;
+            found = r.address + entry;
+        }
+        if (found) {
+            st.name_cluster = found; st.name_cluster_used = found; st.names_scan = found; st.names_scan_done = true;
+            ++st.names_scan_hits; st.names_ms = -1e9; st.names_ok = false;
+            return;
+        }
+        st.names_scan += chunk;
+    }
+    if (st.names_scan >= hi) st.names_scan_done = true;
 }
 
 inline const std::string *lookup_name(const State &st, std::uint32_t pid) {

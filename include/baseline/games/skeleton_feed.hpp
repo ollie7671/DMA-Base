@@ -709,8 +709,9 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
         direct::step(backend, base, st.arr, st.direct);
         // Name cluster lives at (heap region base | 0x09931140): the region base is the top bits of
         // the handle-pool descriptor table (changes every game launch; low 32 bits are stable).
-        if (st.direct.desc_table)
+        if (st.direct.desc_table && st.direct.names_scan_hits == 0)
             st.direct.name_cluster = (st.direct.desc_table & ~0xFFFFFFFFULL) | (direct::name_cluster_candidate & 0xFFFFFFFFULL);
+        direct::ensure_names(backend, st.direct, direct::now_ms()); // refresh names even if the direct chain rejected this tick
         direct_healthy = !st.direct.entities.empty();
         // AI / enemies: poolB descriptor id 0x209087E components (def_id, position, health).
         ai::step(backend, base, st.direct, st.ai, direct::now_ms());
