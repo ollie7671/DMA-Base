@@ -41,6 +41,8 @@ struct ActorStyle {
     bool enabled=true,box=true,corner=true,fill=false,name=true,distance=true,health=true,shield=true,skeleton=true,shell_icons=true,shell_names=true,backpack=true,custom_color=false;
     float box_thickness=2,skeleton_thickness=1.5,label_size=14;
     std::array<float,4> color{.15f,.77f,1.f,1.f};
+    bool custom_skeleton_color=false;
+    std::array<float,4> skeleton_color{.85f,.89f,.97f,1.f};
 };
 struct Settings {
     ActorStyle players,team,ai;

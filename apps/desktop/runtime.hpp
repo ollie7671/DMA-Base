@@ -952,6 +952,7 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
         const ImU32 box_col = (a && a->custom_color) ? color(a->color) : color(cfg.box_color);
         const bool show_skeleton = cfg.skeletons && (!a || a->skeleton);
         const float skel_w = (a ? a->skeleton_thickness : cfg.box_thickness) * scale;
+        const ImU32 skel_col = (a && a->custom_skeleton_color) ? color(a->skeleton_color) : color(cfg.text_color);
         const bool show_health = cfg.health_bars && (!a || a->health);
         const bool show_name = a ? a->name : cfg.labels;
         const bool show_dist = a && a->distance;
@@ -968,7 +969,7 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
                 if (pa && pb)
                     draw->AddLine(ImVec2(origin.x + static_cast<float>(pa->x), origin.y + static_cast<float>(pa->y)),
                                   ImVec2(origin.x + static_cast<float>(pb->x), origin.y + static_cast<float>(pb->y)),
-                                  color(cfg.text_color), skel_w);
+                                  skel_col, skel_w);
             }
         // Box from head/feet. For the skeleton feed these are the rig root and root + 1.66 m
         // (fixed standing height; 2.27 m for collapsed / 2.2 m rigs), so the box does not wobble

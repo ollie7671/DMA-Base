@@ -40,7 +40,7 @@ inline bool scene_from_snapshot(const Snapshot &s, Scene &scene, double &hfov_de
         t.id = e.id;
         t.alive = true;
         t.visible = true;
-        t.friendly = false;
+        t.friendly = e.team; // teammates (Entity.team from PlayerArray slot +0x130) enable skip_friendly
         auto to_cam = [&](const baseline::Vec3 &p, Vec3 &out) {
             const double cx = m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3];
             const double cy = m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7];

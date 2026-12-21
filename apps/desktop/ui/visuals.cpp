@@ -169,6 +169,8 @@ void UI::visual() {
             ImGui::TextDisabled("(live 14-joint bones)");
             ImGui::TextUnformatted("Skeleton thickness");
             ImGui::SliderFloat("##bones", &a.skeleton_thickness, 1, 5, "%.1f px");
+            ImGui::Checkbox("Custom skeleton color", &a.custom_skeleton_color);
+            ImGui::ColorEdit4("Skeleton color", a.skeleton_color.data(), ImGuiColorEditFlags_NoInputs);
             ImGui::PopItemWidth();
             ImGui::EndPopup();
         }

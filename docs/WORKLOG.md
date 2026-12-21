@@ -1338,3 +1338,13 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   +0x134 looks like a secondary/squad value (0xffffffff when absent).
   player_array::off_team 0x120 -> 0x130; Entity.team from it verified live: Geosix team=1,
   others team=0.  Debug line now prints team=.
+
+## 2026-12-20 (13) - aim skip_friendly wired to Entity.team; per-category skeleton colour
+
+- live_scene.hpp set t.friendly=false for every target -> skip_friendly never skipped anyone live.
+  Now t.friendly = e.team (teammates from PlayerArray slot +0x130).  "Skip friendly" on the Aim
+  page now excludes teammates from aim targets when enabled.
+- ActorStyle: custom_skeleton_color + skeleton_color (default soft white); draw_entities uses it for
+  skeleton lines when custom; More popup in Visuals category tabs gets "Custom skeleton color" +
+  ColorEdit4 "Skeleton color".  encode/decode/validate updated (old presets keep text colour).
+  Behind-wall/different-when-occluded colour still needs the vischeck port (phase 3).
