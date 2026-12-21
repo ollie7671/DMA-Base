@@ -33,7 +33,9 @@ inline constexpr std::uint32_t off_defid = 0x04, off_schema = 0x20, off_posoff =
 inline constexpr double row_refresh_ms = 30000.0;
 inline constexpr double track_expire_ms = 1500.0;
 inline constexpr std::uint32_t disc_slice = 256;
-inline constexpr float ai_height = 1.80f;
+inline constexpr float ai_height = 1.90f;
+inline constexpr float ai_pos_z_offset = -0.5f; // comp position float4 z sits ~0.5 m above the feet (matches ref /ai z)
+inline constexpr double track_timeout_ms = 1000.0;
 inline constexpr std::uint64_t ai_entity_id_base = 0x4149000000000000ULL;
 
 inline bool known_ai_def(std::uint32_t d) {
@@ -49,7 +51,7 @@ struct Track {
     std::uint32_t slot = 0, handle = 0;
     std::uint64_t comp = 0;
     std::uint32_t def_id = 0, schema = 0, posoff = 0, anchor = 0;
-    double seen_ms = 0;
+    double seen_ms = 0, ok_ms = 0;
 };
 
 struct State {
@@ -236,7 +238,17 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
             t.def_id = def;
             t.schema = schema;
             t.posoff = posoff;
+            t.ok_ms = now;
             keep.push_back(t);
+        }
+        for (const auto &t0 : st.tracks) {
+            bool present = false;
+            for (const auto &t : keep)
+                if (t.slot == t0.slot) {
+                    present = true;
+                    break;
+                }
+            if (!present && now - t0.ok_ms < track_timeout_ms && now - t0.seen_ms < track_timeout_ms) keep.push_back(t0);
         }
         st.tracks.swap(keep);
     }
@@ -286,9 +298,11 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
             e.kind = EntityKind::AI;
             e.label = "ai";
             if (const char *nm = games::ref_tables::ai_display_name(t.def_id, 0)) e.name = nm;
+            if (t.anchor && hp <= 0.01f) continue; // dead
             e.health = hp * 100.f;
-            e.feet = baseline::Vec3{double(f[0]), double(f[1]), double(f[2])};
-            e.head = baseline::Vec3{double(f[0]), double(f[1]), double(f[2]) + ai_height};
+            const double fz = double(f[2]) + double(ai_pos_z_offset);
+            e.feet = baseline::Vec3{double(f[0]), double(f[1]), fz};
+            e.head = baseline::Vec3{double(f[0]), double(f[1]), fz + ai_height};
             st.entities.push_back(std::move(e));
             ++st.live;
         }

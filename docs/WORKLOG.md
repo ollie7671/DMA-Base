@@ -1256,3 +1256,12 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
 - Live test (match with AI): GojiWare shows 14 AI entities with names (UESC Recruit,
   Grenadier, Grenadier Cmdr, Assault Trooper), positions and health 100 (status
   ai=14/14 aislot=960:4096).  No skeleton bones yet (box + name + health bar).
+
+## 2026-12-20 (6) - AI fixes round 1: stale tracks, death hide, feet offset, name refresh
+
+- AI: track timeout (stale comps/despawned AI dropped after 1 s without a valid comp
+  header), hides AI whose anchor health <= 0.01 (dead), feet z = comp pos z - 0.5
+  (matches ref /ai z), height 1.9; name cluster refresh 2000 -> 500 ms.  Live: 19 AI
+  entities, 4/16 names.
+- Still open: exact death/life flag (ref "life_raw=2") not located; new spawn coverage
+  should improve now that stale tracks are dropped, needs live check.

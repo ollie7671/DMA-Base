@@ -66,7 +66,7 @@ inline constexpr std::uint32_t name_entry_stride = 0x1C8, name_entry_count = 16;
 inline constexpr std::uint32_t name_off_magic = 0x08, name_off_pid = 0x20, name_off_text = 0x30;
 inline constexpr std::uint64_t name_magic = 0xBEEF357F2486568BULL; // example value; only the top 0xBEEF is fixed
 inline constexpr std::uint16_t name_magic_prefix = 0xBEEF;       // low 48 bits are randomized per game session
-inline constexpr double names_refresh_ms = 2000.0;
+inline constexpr double names_refresh_ms = 500.0;
 
 // Local rig 14-joint tables (contract order: pelvis, chest, neck, head, l_sh, l_el, l_hand,
 // r_sh, r_el, r_hand, l_knee, l_foot, r_knee, r_foot). Derived live from the standing idle
