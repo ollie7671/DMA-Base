@@ -59,7 +59,7 @@ void UI::rail() {
                            pt(44, 51), pt(47, 43), pt(33, 43), pt(39, 36), pt(57, 36), pt(49, 57),
                            pt(28, 57), pt(17, 49), pt(20, 38)};
     d->AddConcavePolyFilled(mark, IM_ARRAYSIZE(mark), accent);
-    const int ys[] = {112, 170, 228, 286};
+    const int ys[] = {112, 170, 228, 286, 344};
     for (int i = 0; i < page_count; ++i) {
         float y = float(ys[i]);
         if (hit(pages[i], 14, y - 23, 47, 46)) {

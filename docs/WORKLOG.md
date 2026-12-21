@@ -1442,3 +1442,24 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   round-trip incl. favs colour/size/style and validation rejects); --capture screenshots
   show the catalogue + a favourite row with custom colour, "2.0x", "Ring"; second capture
   with only loot-config.json (default preset removed) still shows the favourite = persisted.
+
+## 2026-12-21 (2) - Loot catalogue de-dupe, Configs tab (auto-save toggle, named configs, share/import), player list grouped by squad
+
+- Loot catalogue now merges repeats into name groups (same lower-case name + type + category):
+  4175 raw entries -> 2500 rows; "Munitions Crate" / "UESC Gear" / "Trunk" etc. appear once
+  with "ID (variants)" like 0x80AEE79D +5; tier column shows a range (T0-5) when merged.
+  On/off and favourite/colour/size/style toggles apply to every variant key of the group.
+- New Configs page (5th rail page): Auto save toggle for the loot config (config-state.json,
+  remembered; when off loot-config.json is neither written nor loaded), named configs
+  (save current under a name to configs\<name>.json, list with Load / Delete) and Share /
+  import (full config = interface settings + visuals incl. loot catalogue + aim as JSON:
+  Copy current config to clipboard, Paste from clipboard, Import from text, Import clipboard).
+  Runtime: config_json / apply_config_json / save_named_config / load_named_config /
+  delete_named_config / export_config_text / import_config_text / clipboard helpers.
+- Player lists grouped by squad (Entity.team_id from PlayerArray slot +0x130): overlay
+  draw_player_list, Visuals > Server list and Server preview now show squad headers
+  ("YOUR SQUAD - team 14", "SQUAD / TEAM 8", "UNKNOWN SQUAD") with counts, local squad
+  first, members sorted by distance, colour-coded by team colour.  direct_skeleton Item/
+  Cand + synthetic fallback carry team_id.
+- Verified: ctest 18/18; --capture screenshots of Configs page and deduped catalogue
+  (2500 matching / 2500 entries, repeats merged); server grouping compiled & shipped.

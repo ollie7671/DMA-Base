@@ -22,11 +22,11 @@ constexpr Color line = rgb(42, 44, 56), edge = rgb(49, 52, 67), label = rgb(203,
 inline Color alpha(Color c, int a) { return (c & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT); }
 // Player-facing pages only: the lab / performance / diagnostics / misc / fuser pages were
 // development tools and are no longer part of the menu.
-inline const char *pages[] = {"Visuals", "Aim", "Connection", "Settings"};
+inline const char *pages[] = {"Visuals", "Aim", "Connection", "Settings", "Configs"};
 inline const char *visualTabs[] = {"Players", "Team", "Enemies", "Loot", "World", "Server"};
 inline const char *profiles[] = {"Default profile", "Minimal", "Detailed"};
-inline constexpr Icon pageIcons[] = {Icon::Eye, Icon::Aim, Icon::Plug, Icon::Settings};
-constexpr int page_count = 4;
+inline constexpr Icon pageIcons[] = {Icon::Eye, Icon::Aim, Icon::Plug, Icon::Settings, Icon::Layers};
+constexpr int page_count = 5;
 // Vertical scroll range (logical px) of each page's content; 0 = fits without scrolling.
 float page_scroll_max(int page);
 
@@ -137,6 +137,7 @@ struct UI {
     void aim();
     void connection();
     void settings();
+    void configs();
     void performance();
     void diagnostics();
     void misc();

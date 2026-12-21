@@ -30,7 +30,7 @@ std::vector<std::string> json_presets(const std::filesystem::path &dir) {
 
 float page_scroll_max(int page) {
     // Bottom logical y of the content on each page (content region ends at 666).
-    constexpr float bottom[] = {1610, 1846, 640, 640};
+    constexpr float bottom[] = {1610, 1846, 640, 640, 640};
     const float b = bottom[std::clamp(page, 0, page_count - 1)];
     return b > 666 ? b - 666 + 14 : 0.f;
 }
@@ -48,6 +48,9 @@ void UI::content() {
         break;
     case 3:
         settings();
+        break;
+    case 4:
+        configs();
         break;
     }
 }
@@ -537,6 +540,71 @@ void UI::aim() {
         row("History window", b1, white);
         text(vx + 22, vy + 362, rt.notice.empty() ? "ABCurves shapes the smooth controller intent into physical mouse reports." : rt.notice.c_str(), muted, 12);
     }
+}
+// Configs page: auto-save toggle, named config save / load / delete and share / import as JSON.
+void UI::configs() {
+    auto &p = state.cfg();
+    auto &rt = *state.runtime;
+    static char cfg_name[49] = {};
+    static char cfg_share[16384] = {};
+    constexpr float lx = 102, lw = 485, rx = 605, rw = 429;
+    card(lx, 151, lw, 190, "Auto save", Icon::Layers);
+    toggle("Auto save loot config", rt.auto_save_enabled, lx + 21, 228, lw - 42);
+    tip("Automatically save loot selections, favourites, colours and filters and reload them at startup");
+    text(lx + 21, 278, rt.auto_save_enabled ? "On - loot catalogue changes are saved automatically and loaded at startup."
+                                            : "Off - changes are kept for this session only. Use Save current to keep them.", muted, 13);
+    text(lx + 21, 308, rt.auto_save_enabled ? "Remembered in %LOCALAPPDATA%\\DMA-Base\\loot-config.json"
+                                            : "Nothing is written to loot-config.json while auto save is off.", muted, 12);
+
+    card(lx, 359, lw, 300, "Saved configs", Icon::File);
+    ImGui::SetCursorScreenPos(pt(lx + 21, 436));
+    ImGui::SetNextItemWidth(290 * s);
+    ImGui::InputTextWithHint("##cfg_name", "Config name...", cfg_name, sizeof cfg_name);
+    if (button("Save current", lx + 333, 454, 132))
+        try { rt.save_named_config(p, cfg_name); } catch (const std::exception &e) { rt.notice = e.what(); }
+    const auto names = rt.named_configs();
+    if (names.empty()) text(lx + 21, 502, "No saved configs yet - type a name and press Save current.", muted, 13);
+    int row = 0;
+    for (const auto &n : names) {
+        if (row >= 4) break;
+        const float y = 506 + row * 34;
+        ImGui::PushID(row);
+        text(lx + 21, y, n.c_str(), white, 14, bold);
+        if (button("Load", lx + 292, y, 66)) try { rt.load_named_config(p, n); } catch (const std::exception &e) { rt.notice = e.what(); }
+        if (button("Delete", lx + 372, y, 82)) try { rt.delete_named_config(n); } catch (const std::exception &e) { rt.notice = e.what(); }
+        ImGui::PopID();
+        ++row;
+    }
+    if (names.size() > 4) {
+        char more[64];
+        std::snprintf(more, sizeof(more), "+%zu more in %%LOCALAPPDATA%%\\DMA-Base\\configs", names.size() - 4);
+        text(lx + 21, 640, more, muted, 11);
+    } else {
+        text(lx + 21, 640, rt.notice.c_str(), muted, 12);
+    }
+
+    card(rx, 151, rw, 489, "Share / import", Icon::Plug);
+    text(rx + 21, 226, "A config = interface settings + visuals (incl. loot catalogue,", muted, 12);
+    text(rx + 21, 246, "favourites, colours) + aim settings. Copy the JSON to share it;", muted, 12);
+    text(rx + 21, 266, "paste a shared JSON here and import.", muted, 12);
+    ImGui::SetCursorScreenPos(pt(rx + 21, 288));
+    ImGui::InputTextMultiline("##cfg_share", cfg_share, sizeof cfg_share, ImVec2(385 * s, 196 * s));
+    if (button("Copy current config", rx + 21, 530, 187))
+        try { rt.copy_config_to_clipboard(p); } catch (const std::exception &e) { rt.notice = e.what(); }
+    if (button("Paste from clipboard", rx + 218, 530, 187)) {
+        if (const char *cb = ImGui::GetClipboardText(); cb && *cb) {
+            std::strncpy(cfg_share, cb, sizeof cfg_share - 1);
+            cfg_share[sizeof cfg_share - 1] = 0;
+            rt.notice = "Pasted from clipboard - press Import from text";
+        } else {
+            rt.notice = "Clipboard is empty";
+        }
+    }
+    if (button("Import from text", rx + 21, 572, 187))
+        try { rt.import_config_text(p, cfg_share); } catch (const std::exception &e) { rt.notice = e.what(); }
+    if (button("Import clipboard", rx + 218, 572, 187))
+        try { rt.import_config_clipboard(p); } catch (const std::exception &e) { rt.notice = e.what(); }
+    text(rx + 21, 616, rt.notice.c_str(), muted, 12);
 }
 void UI::settings() {
     auto &p = state.cfg();

@@ -303,6 +303,7 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
         std::uint32_t pose;
         std::uint32_t pid;
         bool team;
+        std::uint32_t team_id;
     };
     std::uint32_t local_team = 0;
     bool have_local_team = false;
@@ -321,7 +322,7 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
         std::memcpy(&pose, row + slot_off_pose_handle, 4);
         std::memcpy(&pid, row + slot_off_player_id, 4);
         if (pose == 0 || pose == 0xffffffffu) continue;
-        items.push_back({i, p.index, {p.pos[0], p.pos[1], p.pos[2]}, pose, pid, have_local_team && p.team == local_team});
+        items.push_back({i, p.index, {p.pos[0], p.pos[1], p.pos[2]}, pose, pid, have_local_team && p.team == local_team, p.team});
     }
     if (items.empty()) return 0;
     ensure_names(backend, st, now);
@@ -372,6 +373,7 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
         std::uint32_t pose;
         std::uint32_t pid;
         bool team;
+        std::uint32_t team_id;
         float quat[4];
         std::uint32_t skh;
         std::uint64_t raw_skel; // dataBase + stride * slot
@@ -427,6 +429,7 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
                 c.pose = so[k].it->pose;
                 c.pid = so[k].it->pid;
                 c.team = so[k].it->team;
+                c.team_id = so[k].it->team_id;
                 std::memcpy(c.quat, q, 16);
                 c.skh = skh;
                 cands.push_back(c);
@@ -592,6 +595,7 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
             e.kind = player ? EntityKind::Player : EntityKind::AI;
             e.label = player ? "player" : "ai";
             e.team = player && c.team;
+            e.team_id = player ? c.team_id : 0;
             if (const auto *nm = lookup_name(st, c.pid)) e.name = *nm;
             e.health = 100.f;
             e.rig_bones = static_cast<std::uint16_t>(c.count);

@@ -468,9 +468,15 @@ struct Runtime {
             profiles[0].aim = aim::decode(diag::read_document(root / "aim-presets" / "default.json", 65536));
             profiles[0].aim.aim.enabled = false;
         } catch (const std::exception& e) { notice = e.what(); }
-        // Global loot catalogue memory (on/off overrides, favourites + colours): loaded for every
-        // profile and auto-saved on change, so the item selections persist across sessions and games.
-        if (std::filesystem::exists(root / "loot-config.json")) try {
+        // Config state (auto-save toggle) and the global loot catalogue memory (on/off overrides,
+        // favourites + colours).  loot-config.json is loaded for every profile and auto-saved on
+        // change when auto-save is on, so selections persist across sessions and games.
+        if (std::filesystem::exists(root / "config-state.json")) try {
+            const auto j = diag::read_document(root / "config-state.json", 4096);
+            auto_save_enabled = j.value("auto_save", true);
+            config_state_saved = j.dump();
+        } catch (const std::exception& e) { notice = e.what(); }
+        if (auto_save_enabled && std::filesystem::exists(root / "loot-config.json")) try {
             const auto j = diag::read_document(root / "loot-config.json", 512 * 1024);
             auto ls = visuals::loot_style(j);
             visuals::Settings chk;
@@ -482,10 +488,22 @@ struct Runtime {
         refresh_monitors();
     }
 
-    std::string loot_cfg_saved;
-    // Auto-save the loot catalogue config whenever it changes (remembered across games/sessions).
+    std::string loot_cfg_saved, config_state_saved;
+    bool auto_save_enabled = true;
+    // Auto-save the loot catalogue config whenever it changes (remembered across games/sessions)
+    // when auto-save is enabled; the toggle itself is always remembered in config-state.json.
     void persist_loot_config(int profile_idx) {
         if (profile_idx < 0 || profile_idx > 2) return;
+        try {
+            const auto stj = baseline::Json{{"auto_save", auto_save_enabled}};
+            const std::string sts = stj.dump();
+            if (sts != config_state_saved) {
+                diag::write_document(root / "config-state.json", stj);
+                config_state_saved = sts;
+            }
+        } catch (const std::exception&) {
+        }
+        if (!auto_save_enabled) return;
         try {
             const auto j = visuals::encode(profiles[profile_idx].visuals.loot_style);
             const std::string s = j.dump();
@@ -494,6 +512,71 @@ struct Runtime {
             loot_cfg_saved = s;
         } catch (const std::exception&) {
         }
+    }
+
+    // ---- Configs page support: full-config save / load / share (settings + visuals incl. loot
+    // catalogue + aim) as one shareable JSON document, plus named configs under configs\<name>.json.
+    baseline::Json config_json(const UiProfile& p) const {
+        return baseline::Json{{"format", "gojiware-config"}, {"version", 1},
+                              {"settings", baseline::ui::encode(p.settings)},
+                              {"visuals", visuals::encode(p.visuals)},
+                              {"aim", aim::encode(p.aim)}};
+    }
+    void apply_config_json(UiProfile& p, const baseline::Json& j) {
+        if (!j.is_object() || j.value("format", std::string()) != "gojiware-config" || j.value("version", 0) != 1)
+            throw std::invalid_argument("Not a GojiWare config (bad format / version)");
+        auto st = baseline::ui::decode(j.at("settings"));
+        auto vi = visuals::decode(j.at("visuals"));
+        auto ai = aim::decode(j.at("aim"));
+        p.settings = std::move(st);
+        p.visuals = std::move(vi);
+        p.aim = std::move(ai);
+        suspend_aim();
+    }
+    static bool valid_config_name(const char* name) { return baseline::ui::valid_name(name); }
+    void save_named_config(const UiProfile& p, const char* name) {
+        if (!valid_config_name(name)) throw std::invalid_argument("Use a valid config name (letters, digits, - _)");
+        std::filesystem::create_directories(root / "configs");
+        diag::write_document(root / "configs" / (std::string(name) + ".json"), config_json(p));
+        notice = std::string("Saved config ") + name;
+    }
+    void load_named_config(UiProfile& p, const std::string& name) {
+        if (!valid_config_name(name.c_str())) throw std::invalid_argument("Invalid config name");
+        apply_config_json(p, diag::read_document(root / "configs" / (name + ".json"), 2 * 1024 * 1024));
+        notice = "Loaded config " + name;
+    }
+    std::vector<std::string> named_configs() const {
+        std::vector<std::string> out;
+        std::error_code ec;
+        const auto dir = root / "configs";
+        if (std::filesystem::exists(dir, ec))
+            for (const auto& e : std::filesystem::directory_iterator(dir, ec))
+                if (e.is_regular_file() && e.path().extension() == ".json" && valid_config_name(e.path().stem().string().c_str()))
+                    out.push_back(e.path().stem().string());
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+    void delete_named_config(const std::string& name) {
+        if (!valid_config_name(name.c_str())) throw std::invalid_argument("Invalid config name");
+        std::error_code ec;
+        std::filesystem::remove(root / "configs" / (name + ".json"), ec);
+        notice = "Deleted config " + name;
+    }
+    std::string export_config_text(const UiProfile& p) const { return config_json(p).dump(2); }
+    void import_config_text(UiProfile& p, const char* text) {
+        if (!text || !*text) throw std::invalid_argument("Paste a shared config JSON first");
+        auto j = baseline::Json::parse(text);
+        apply_config_json(p, j);
+        notice = "Config imported";
+    }
+    void copy_config_to_clipboard(const UiProfile& p) {
+        ImGui::SetClipboardText(export_config_text(p).c_str());
+        notice = "Current config copied to clipboard - share it anywhere";
+    }
+    void import_config_clipboard(UiProfile& p) {
+        const char* cb = ImGui::GetClipboardText();
+        if (!cb || !*cb) throw std::runtime_error("Clipboard is empty");
+        import_config_text(p, cb);
     }
 
     void reset_profile(int i) {
@@ -1152,8 +1235,9 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
 }
 
 
-// Overlay player list: every player in the snapshot (non-AI), colour coded by team, sorted
-// teammates first then by distance; shows health and distance.
+// Overlay player list: every player in the snapshot (non-AI), grouped by squad (team id from
+// PlayerArray slot +0x130, i.e. the squad they loaded in with), local squad first, then other
+// squads, players sorted by distance inside each squad.
 inline void draw_player_list(ImDrawList* draw, const Snapshot* s, const baseline::ui::Settings& cfg,
                              const baseline::visuals::Settings* vis, ImVec2 origin, float scale = 1.f) {
     if (!s || !s->world_ready) return;
@@ -1166,7 +1250,7 @@ inline void draw_player_list(ImDrawList* draw, const Snapshot* s, const baseline
     };
     std::vector<Row> rows;
     for (const auto& e : s->entities) {
-        if (e.kind == EntityKind::AI) continue;
+        if (e.kind != EntityKind::Player) continue;
         double dist = 0;
         if (have_eye) {
             const double dx = e.feet.x - eye.x, dy = e.feet.y - eye.y, dz = e.feet.z - eye.z;
@@ -1174,38 +1258,60 @@ inline void draw_player_list(ImDrawList* draw, const Snapshot* s, const baseline
         }
         rows.push_back({&e, dist});
     }
-    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
-        if (a.e->team != b.e->team) return a.e->team > b.e->team;
-        return a.dist < b.dist;
+    std::uint32_t local_tid = 0;
+    bool have_local = false;
+    for (const auto& r : rows)
+        if (r.e->team) { local_tid = r.e->team_id; have_local = true; break; }
+    // Squad order: local squad first, then other known squads ascending, unknown (0) last.
+    std::vector<std::uint32_t> order;
+    for (const auto& r : rows)
+        if (std::find(order.begin(), order.end(), r.e->team_id) == order.end()) order.push_back(r.e->team_id);
+    auto is_local = [&](std::uint32_t tid) { for (const auto& r : rows) if (r.e->team && r.e->team_id == tid) return true; return false; };
+    std::sort(order.begin(), order.end(), [&](std::uint32_t a, std::uint32_t b) {
+        const bool la = is_local(a), lb = is_local(b);
+        if (la != lb) return la;
+        if ((a == 0) != (b == 0)) return b == 0;
+        return a < b;
     });
-    const float fs = 14.f * scale, line = 20.f * scale;
-    const float width = 250.f * scale, h = (30.f + rows.size() * line + 8.f) * scale;
+    const float fs = 14.f * scale, line = 20.f * scale, hfs = 12.f * scale;
+    const float width = 250.f * scale;
+    const float h = (30.f + (rows.size() + order.size()) * 20.f + 8.f) * scale;
     draw->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + h), IM_COL32(8, 12, 18, 190), 6.f * scale);
     draw->AddRect(origin, ImVec2(origin.x + width, origin.y + h), IM_COL32(70, 80, 100, 160), 6.f * scale);
     char hd[48];
-    std::snprintf(hd, sizeof hd, "PLAYERS %d", static_cast<int>(rows.size()));
+    std::snprintf(hd, sizeof hd, "PLAYERS %d  |  SQUADS %d", static_cast<int>(rows.size()), static_cast<int>(order.size()));
     draw->AddText(nullptr, fs, ImVec2(origin.x + 10.f * scale, origin.y + 6.f * scale), IM_COL32(255, 255, 255, 235), hd);
     float y = origin.y + 30.f * scale;
-    for (const auto& r : rows) {
-        const Entity& e = *r.e;
-        ImU32 c;
-        if (e.team) {
-            c = (vis && vis->team.custom_color)
-                    ? ImGui::ColorConvertFloat4ToU32(ImVec4(vis->team.color[0], vis->team.color[1], vis->team.color[2], 1.f))
-                    : IM_COL32(97, 255, 140, 255);
-        } else {
-            c = (vis && vis->players.custom_color)
-                    ? ImGui::ColorConvertFloat4ToU32(ImVec4(vis->players.color[0], vis->players.color[1], vis->players.color[2], 1.f))
-                    : IM_COL32(255, 94, 172, 255);
-        }
-        draw->AddCircleFilled(ImVec2(origin.x + 14.f * scale, y + fs * 0.5f), 3.5f * scale, c);
-        const std::string nm = e.name.empty() ? "player" : e.name;
-        draw->AddText(nullptr, fs, ImVec2(origin.x + 24.f * scale, y), c, nm.c_str());
-        char tail[40];
-        std::snprintf(tail, sizeof tail, "%.0f HP  %.0fm", e.health, r.dist);
-        const float tw = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0, tail).x;
-        draw->AddText(nullptr, fs, ImVec2(origin.x + width - 10.f * scale - tw, y), IM_COL32(230, 235, 245, 230), tail);
+    for (const std::uint32_t tid : order) {
+        const bool mine = is_local(tid);
+        const ImU32 hc = mine ? ((vis && vis->team.custom_color)
+                                     ? ImGui::ColorConvertFloat4ToU32(ImVec4(vis->team.color[0], vis->team.color[1], vis->team.color[2], 1.f))
+                                     : IM_COL32(97, 255, 140, 255))
+                              : ((vis && vis->players.custom_color)
+                                     ? ImGui::ColorConvertFloat4ToU32(ImVec4(vis->players.color[0], vis->players.color[1], vis->players.color[2], 1.f))
+                                     : IM_COL32(255, 94, 172, 255));
+        std::string head = mine ? "YOUR SQUAD" : (tid == 0 ? std::string("UNKNOWN SQUAD") : "SQUAD " + std::to_string(tid));
+        if (tid != 0) head += "  (team " + std::to_string(tid) + ")";
+        int cnt = 0;
+        for (const auto& r : rows) if (r.e->team_id == tid) ++cnt;
+        head += "  " + std::to_string(cnt);
+        draw->AddLine(ImVec2(origin.x + 8.f * scale, y + line * 0.5f), ImVec2(origin.x + width - 8.f * scale, y + line * 0.5f),
+                      (hc & 0x00ffffffu) | 0x40000000u, 1.f * scale);
+        draw->AddText(nullptr, hfs, ImVec2(origin.x + 10.f * scale, y + 4.f * scale), hc, head.c_str());
         y += line;
+        for (const auto& r : rows) {
+            if (r.e->team_id != tid) continue;
+            const Entity& e = *r.e;
+            const ImU32 c = hc;
+            draw->AddCircleFilled(ImVec2(origin.x + 20.f * scale, y + fs * 0.5f), 3.3f * scale, c);
+            const std::string nm = e.name.empty() ? "player" : e.name;
+            draw->AddText(nullptr, fs, ImVec2(origin.x + 30.f * scale, y), c, nm.c_str());
+            char tail[40];
+            std::snprintf(tail, sizeof tail, "%.0f HP  %.0fm", e.health, r.dist);
+            const float tw = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0, tail).x;
+            draw->AddText(nullptr, fs, ImVec2(origin.x + width - 10.f * scale - tw, y), IM_COL32(230, 235, 245, 230), tail);
+            y += line;
+        }
     }
 }
 

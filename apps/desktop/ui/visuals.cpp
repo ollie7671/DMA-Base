@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include <unordered_map>
 
 namespace goji {
 namespace {
@@ -108,51 +109,79 @@ void UI::visual() {
         std::snprintf(buf, sizeof(buf), "%d items | %d containers | %d unresolved", n_items, n_cont, n_unk);
         text(x, 846, buf, muted, 12);
 
-        // ---- Loot catalogue: search by name, filter by type / rarity, toggle specific entries,
-        // favourite entries (drawn with their own colour / size / marker style). ----
-        struct CatEntry { std::uint64_t key; const char *name; std::uint8_t category, tier; bool is_item; std::uint32_t def; std::uint16_t item_id; };
-        static const std::vector<CatEntry> cat = [] {
-            std::vector<CatEntry> v;
+        // ---- Loot catalogue: every loot entry overall, de-duplicated into name groups; search
+        // by name, filter by type / rarity, toggle specific entries, favourite entries (drawn
+        // with their own colour / size / marker style). ----
+        struct CatGroup { std::string name; std::uint8_t category, tier_min, tier_max; bool is_item; std::vector<std::uint64_t> keys; };
+        static const std::vector<CatGroup> cat = [] {
+            std::vector<CatGroup> v;
             v.reserve(baseline::loot::def_count + baseline::loot::item_count);
+            std::unordered_map<std::string, std::size_t> idx;
+            auto add = [&](const char *nm, std::uint8_t cat_, std::uint8_t tier, bool is_item, std::uint64_t key) {
+                std::string lname;
+                for (const char *c = nm; *c; ++c) lname.push_back((*c >= 'A' && *c <= 'Z') ? char(*c - 'A' + 'a') : *c);
+                const std::string id = lname + (is_item ? "|i|" : "|c|") + std::to_string(int(cat_));
+                const auto it = idx.find(id);
+                if (it == idx.end()) {
+                    idx.emplace(id, v.size());
+                    CatGroup g;
+                    g.name = nm;
+                    g.category = cat_;
+                    g.tier_min = g.tier_max = tier;
+                    g.is_item = is_item;
+                    g.keys.push_back(key);
+                    v.push_back(std::move(g));
+                } else {
+                    auto &g = v[it->second];
+                    g.tier_min = std::min(g.tier_min, tier);
+                    g.tier_max = std::max(g.tier_max, tier);
+                    g.keys.push_back(key);
+                }
+            };
             for (const auto &d : baseline::loot::loot_defs)
-                v.push_back({baseline::loot::def_key(d.def), d.name, d.category, d.tier, false, d.def, 0});
+                add(d.name, std::min<std::uint8_t>(d.category, 5), d.tier, false, baseline::loot::def_key(d.def));
             for (const auto &it : baseline::loot::loot_items)
-                if (it.id) v.push_back({baseline::loot::item_key(it.id), it.name, it.category, it.tier, true, 0, it.id});
+                if (it.id) add(it.name, std::min<std::uint8_t>(it.category, 5), it.tier, true, baseline::loot::item_key(it.id));
             return v;
         }();
         static char search[64] = {};
-        static int type_filter = 0; // 0 all, 1 items, 2 containers, 3 objects, 4 favourites
+        static int type_filter = 0; // 0 all, 1 items, 2 containers, 3 favourites
         static int tier_filter = -1; // -1 any, 0..5
         static int page = 0;
         auto lower = [](char c) { return (c >= 'A' && c <= 'Z') ? char(c - 'A' + 'a') : c; };
         char q[64]{};
         for (size_t i = 0; i < sizeof(search) - 1 && search[i]; ++i) q[i] = lower(search[i]);
-        auto match = [&](const CatEntry &e) {
-            const bool fav = ls.in_fav(e.key);
+        auto group_fav = [&](const CatGroup &e) { return ls.in_fav(e.keys[0]); };
+        auto group_on = [&](const CatGroup &e) {
+            const bool fallback = (e.is_item ? ls.items : ls.containers) &&
+                                  (e.category >= 5 || ls.category_on[e.category]) && e.tier_max >= ls.min_tier;
+            return ls.is_on(e.keys[0], fallback);
+        };
+        auto set_group_on = [&](const CatGroup &e, bool value) { for (const auto k : e.keys) ls.set_on(k, value); };
+        auto match = [&](const CatGroup &e) {
+            const bool fav = group_fav(e);
             if (type_filter == 1 && !e.is_item) return false;
-            if (type_filter == 2 && (e.is_item || !e.def)) return false;
-            if (type_filter == 3 && e.is_item) return false;
-            if (type_filter == 4 && !fav) return false;
-            if (tier_filter >= 0 && e.tier != tier_filter) return false;
+            if (type_filter == 2 && e.is_item) return false;
+            if (type_filter == 3 && !fav) return false;
+            if (tier_filter >= 0 && (tier_filter < e.tier_min || tier_filter > e.tier_max)) return false;
             if (q[0]) {
-                const char *n = e.name;
                 char hl[128]{};
                 size_t j = 0;
-                for (; n[j] && j < sizeof(hl) - 1; ++j) hl[j] = lower(n[j]);
+                for (; e.name[j] && j < sizeof(hl) - 1; ++j) hl[j] = lower(e.name[j]);
                 if (!std::strstr(hl, q)) return false;
             }
             return true;
         };
-        std::vector<const CatEntry *> hits;
-        hits.reserve(128);
+        std::vector<const CatGroup *> hits;
+        hits.reserve(256);
         for (const auto &e : cat)
             if (match(e)) hits.push_back(&e);
-        std::stable_sort(hits.begin(), hits.end(), [&](const CatEntry *a, const CatEntry *b) {
-            const bool fa = ls.in_fav(a->key), fb = ls.in_fav(b->key);
+        std::stable_sort(hits.begin(), hits.end(), [&](const CatGroup *a, const CatGroup *b) {
+            const bool fa = group_fav(*a), fb = group_fav(*b);
             if (fa != fb) return fa;
-            if (type_filter != 4 && a->is_item != b->is_item) return !a->is_item;
+            if (a->is_item != b->is_item) return !a->is_item;
             if (a->category != b->category) return a->category < b->category;
-            return false;
+            return a->name < b->name;
         });
         constexpr int rows_per_page = 14;
         const int pages = std::max(1, int((hits.size() + rows_per_page - 1) / rows_per_page));
@@ -160,11 +189,10 @@ void UI::visual() {
         const float cx0 = 102, cy0 = 880, cw = 932, ch = 712;
         card(cx0, cy0, cw, ch, "Loot catalogue", Icon::Search);
         {
-            char cnt[72];
-            std::snprintf(cnt, sizeof(cnt), "%zu matching / %zu entries", hits.size(), cat.size());
+            char cnt[96];
+            std::snprintf(cnt, sizeof(cnt), "%zu matching / %zu entries (repeats merged)", hits.size(), cat.size());
             right(cx0 + cw - 22, cy0 + 27, cnt, muted, 12);
         }
-        // Search field (ImGui widget placed at the logical position).
         ImGui::SetCursorScreenPos(pt(cx0 + 22, cy0 + 64));
         ImGui::SetNextItemWidth(330 * s);
         ImGui::InputTextWithHint("##loot_search", "Search by name...", search, sizeof(search));
@@ -177,10 +205,10 @@ void UI::visual() {
             return pressed;
         };
         {
-            const char *types[] = {"All", "Items", "Containers", "Objects", "Favourites"};
+            const char *types[] = {"All", "Items", "Containers", "Favourites"};
             float tx = cx0 + 450;
-            for (int i = 0; i < 5; ++i) {
-                const float bw = i == 4 ? 106.f : (i == 0 ? 48.f : (i == 2 ? 92.f : 70.f));
+            for (int i = 0; i < 4; ++i) {
+                const float bw = i == 0 ? 48.f : (i == 1 ? 64.f : (i == 2 ? 92.f : 104.f));
                 if (chip(types[i], tx, cy0 + 84, bw, types[i], type_filter == i)) { type_filter = i; page = 0; }
                 tx += bw + 6;
             }
@@ -193,9 +221,8 @@ void UI::visual() {
                 if (chip(tiers[i], tx, cy0 + 122, bw, tiers[i], tier_filter == i - 1)) { tier_filter = i - 1; page = 0; }
                 tx += bw + 6;
             }
-            text(tx + 10, cy0 + 122, "Star = favourite (custom colour, size, marker). Toggle = show/hide this entry.", muted, 12);
+            text(tx + 10, cy0 + 122, "Star = favourite (custom colour, size, marker). Toggle = show/hide every variant of this entry.", muted, 12);
         }
-        // Column headers.
         const float ry0 = cy0 + 152;
         text(cx0 + 30, ry0, "On", muted, 11, bold);
         text(cx0 + 78, ry0, "Fav", muted, 11, bold);
@@ -203,7 +230,7 @@ void UI::visual() {
         text(cx0 + 430, ry0, "Type", muted, 11, bold);
         text(cx0 + 540, ry0, "Category", muted, 11, bold);
         text(cx0 + 650, ry0, "Tier", muted, 11, bold);
-        text(cx0 + 700, ry0, "ID", muted, 11, bold);
+        text(cx0 + 700, ry0, "ID (variants)", muted, 11, bold);
         auto draw_star = [&](float sx, float sy, float r, Color c, bool filled) {
             ImVec2 pts[10];
             for (int i = 0; i < 10; ++i) {
@@ -219,65 +246,93 @@ void UI::visual() {
         };
         const int first_row = page * rows_per_page;
         for (int r = 0; r < rows_per_page && first_row + r < int(hits.size()); ++r) {
-            const CatEntry &e = *hits[first_row + r];
+            const CatGroup &e = *hits[first_row + r];
             const float ry = ry0 + 32 + r * 31;
-            const bool fav = ls.in_fav(e.key);
-            const bool fallback = (e.is_item ? ls.items : (e.def ? ls.containers : ls.objects)) &&
-                                  (e.category >= 5 || ls.category_on[e.category]) && e.tier >= ls.min_tier;
-            const bool on = ls.is_on(e.key, fallback);
-            ImGui::PushID(int(e.key) ^ int(e.key >> 32) ^ (page * 131 + r));
+            const bool fav = group_fav(e);
+            const bool on = group_on(e);
+            ImGui::PushID(int(e.keys[0]) ^ int(e.keys[0] >> 32) ^ int(e.keys.size()) * 977 ^ (page * 131 + r));
             if ((r & 1) == 0) fill(cx0 + 14, ry - 14, cw - 28, 30, alpha(well, 130), 6);
             const bool toggle_click = hit("on", cx0 + 20, ry - 13, 28, 26);
             fill(cx0 + 28, ry - 8, 16, 16, on ? accent : well, 4);
             border(cx0 + 28, ry - 8, 16, 16, on ? accent : edge, 4);
             if (on) glyph(Icon::Check, cx0 + 36, ry, 12, shell);
-            if (toggle_click) ls.set_on(e.key, !on);
-            tip("Show / hide this specific entry (overrides the category and tier filters)");
+            if (toggle_click) set_group_on(e, !on);
+            tip("Show / hide this entry (all of its variants; overrides the category and tier filters)");
             const auto &cc0 = e.category < 5 ? ls.category_colors[e.category] : ls.color;
-            const Color cc = rgb(int(cc0[0] * 255), int(cc0[1] * 255), int(cc0[2] * 255));
-            dot(cx0 + 62, ry, 5, fav ? rgb(int(ls.find_fav(e.key)->color[0] * 255), int(ls.find_fav(e.key)->color[1] * 255), int(ls.find_fav(e.key)->color[2] * 255)) : cc);
+            const auto *fav0 = fav ? ls.find_fav(e.keys[0]) : nullptr;
+            const Color cc = fav0 ? rgb(int(fav0->color[0] * 255), int(fav0->color[1] * 255), int(fav0->color[2] * 255))
+                                  : rgb(int(cc0[0] * 255), int(cc0[1] * 255), int(cc0[2] * 255));
+            dot(cx0 + 62, ry, 5, cc);
             if (hit("fav", cx0 + 80, ry - 13, 28, 26)) {
-                ls.toggle_fav(e.key, cc0);
-                page = std::min(page, std::max(0, pages - 1));
+                if (fav) {
+                    for (auto it = ls.favs.begin(); it != ls.favs.end();)
+                        if (std::find(e.keys.begin(), e.keys.end(), it->key) != e.keys.end()) it = ls.favs.erase(it); else ++it;
+                } else {
+                    for (const auto k : e.keys) {
+                        bool have = false;
+                        for (const auto &x : ls.favs) if (x.key == k) have = true;
+                        if (have) continue;
+                        baseline::visuals::LootStyle::FavStyle fs;
+                        fs.key = k;
+                        fs.color = cc0;
+                        ls.favs.push_back(fs);
+                    }
+                }
             }
             draw_star(cx0 + 94, ry, 8.5f, fav ? rgb(255, 214, 92) : muted, fav);
             tip("Add / remove from favourites");
-            const bool name_click = hit("name", cx0 + 124, ry - 13, 340, 26);
-            text(cx0 + 128, ry, e.name[0] ? e.name : "(unnamed)", fav ? rgb(255, 226, 140) : white, 13, fav ? bold : normal);
-            if (name_click) ls.set_on(e.key, !on);
+            const bool name_click = hit("name", cx0 + 124, ry - 13, 296, 26);
+            char nmb[56];
+            std::snprintf(nmb, sizeof(nmb), "%s", e.name.empty() ? "(unnamed)" : e.name.c_str());
+            text(cx0 + 128, ry, nmb, fav ? rgb(255, 226, 140) : white, 13, fav ? bold : normal);
+            if (name_click) set_group_on(e, !on);
             tip("Click to toggle this entry on / off");
-            text(cx0 + 430, ry, e.is_item ? "Item" : (e.def ? "Container" : "Object"), e.is_item ? accent : label, 12);
+            text(cx0 + 430, ry, e.is_item ? "Item" : "Container", e.is_item ? accent : label, 12);
             text(cx0 + 540, ry, e.category < 5 ? baseline::loot::category_names[e.category] : "Unknown", label, 12);
-            text(cx0 + 650, ry, ("T" + std::to_string(e.tier)).c_str(), label, 12);
-            char idbuf[28];
-            if (e.is_item) std::snprintf(idbuf, sizeof(idbuf), "#%u", unsigned(e.item_id));
-            else std::snprintf(idbuf, sizeof(idbuf), "0x%08X", e.def);
+            char tb[16];
+            if (e.tier_min == e.tier_max) std::snprintf(tb, sizeof(tb), "T%u", unsigned(e.tier_max));
+            else std::snprintf(tb, sizeof(tb), "T%u-%u", unsigned(e.tier_min), unsigned(e.tier_max));
+            text(cx0 + 650, ry, tb, label, 12);
+            char idbuf[40];
+            const unsigned extra = unsigned(e.keys.size() > 1 ? e.keys.size() - 1 : 0);
+            if (e.is_item) {
+                if (extra) std::snprintf(idbuf, sizeof(idbuf), "#%llu +%u", (unsigned long long)e.keys[0], extra);
+                else std::snprintf(idbuf, sizeof(idbuf), "#%llu", (unsigned long long)e.keys[0]);
+            } else {
+                if (extra) std::snprintf(idbuf, sizeof(idbuf), "0x%08X +%u", std::uint32_t(e.keys[0]), extra);
+                else std::snprintf(idbuf, sizeof(idbuf), "0x%08X", std::uint32_t(e.keys[0]));
+            }
             text(cx0 + 700, ry, idbuf, muted, 12);
-            if (const auto *f = ls.find_fav(e.key)) {
+            if (fav0) {
                 if (hit("fcol", cx0 + 798, ry - 12, 44, 24)) ImGui::OpenPopup("Favourite colour");
                 fill(cx0 + 798, ry - 11, 44, 22, well, 5);
                 border(cx0 + 798, ry - 11, 44, 22, edge, 5);
-                fill(cx0 + 803, ry - 7, 34, 14, rgb(int(f->color[0] * 255), int(f->color[1] * 255), int(f->color[2] * 255)), 3);
-                ImGui::SetNextWindowPos(pt(cx0 + 820, ry + 16));
+                fill(cx0 + 803, ry - 7, 34, 14, rgb(int(fav0->color[0] * 255), int(fav0->color[1] * 255), int(fav0->color[2] * 255)), 3);
+                ImGui::SetNextWindowPos(pt(cx0 + 740, ry + 16));
                 if (ImGui::BeginPopup("Favourite colour")) {
-                    ImGui::ColorPicker4("##favcol", const_cast<float *>(f->color.data()),
-                                        ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_DisplayHex);
+                    float col[4] = {fav0->color[0], fav0->color[1], fav0->color[2], fav0->color[3]};
+                    if (ImGui::ColorPicker4("##favcol", col, ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_DisplayHex)) {
+                        for (auto &x : ls.favs)
+                            if (std::find(e.keys.begin(), e.keys.end(), x.key) != e.keys.end())
+                                x.color = {col[0], col[1], col[2], col[3]};
+                    }
                     ImGui::EndPopup();
                 }
-                // size and marker style cycles
                 char sb[16];
-                std::snprintf(sb, sizeof(sb), "%.1fx", f->size);
+                std::snprintf(sb, sizeof(sb), "%.2gx", fav0->size);
                 if (hit("fsize", cx0 + 846, ry - 12, 38, 24)) {
-                    baseline::visuals::LootStyle::FavStyle *fm = nullptr;
-                    for (auto &x : ls.favs) if (x.key == e.key) fm = &x;
-                    if (fm) fm->size = fm->size >= 2.5f ? 0.75f : fm->size + 0.25f;
+                    for (auto &x : ls.favs)
+                        if (std::find(e.keys.begin(), e.keys.end(), x.key) != e.keys.end())
+                            x.size = x.size >= 2.75f ? 0.75f : x.size + 0.25f;
                 }
                 fill(cx0 + 846, ry - 11, 38, 22, well, 5);
                 center(cx0 + 865, ry, sb, white, 11.5f, bold);
                 static const char *styles[] = {"Dot", "Cross", "Ring"};
-                const int st = std::clamp(f->style, 0, 2);
+                const int st = std::clamp(fav0->style, 0, 2);
                 if (hit("fstyle", cx0 + 888, ry - 12, 42, 24)) {
-                    for (auto &x : ls.favs) if (x.key == e.key) x.style = (x.style + 1) % 3;
+                    for (auto &x : ls.favs)
+                        if (std::find(e.keys.begin(), e.keys.end(), x.key) != e.keys.end())
+                            x.style = (x.style + 1) % 3;
                 }
                 fill(cx0 + 888, ry - 11, 42, 22, well, 5);
                 center(cx0 + 909, ry, styles[st], label, 11.5f, bold);
@@ -286,7 +341,6 @@ void UI::visual() {
         }
         if (hits.empty())
             center(cx0 + cw * .5f, ry0 + 160, "No loot entries match the search / filters", muted, 15);
-        // Pager + reset.
         if (button("< Prev", cx0 + 22, cy0 + 678, 82) && page > 0) --page;
         if (button("Next >", cx0 + 112, cy0 + 678, 82) && page + 1 < pages) ++page;
         {
@@ -315,32 +369,52 @@ void UI::visual() {
                 if (have_eye) { const double dx = e.feet.x - eye.x, dy = e.feet.y - eye.y, dz = e.feet.z - eye.z; dist = std::sqrt(dx * dx + dy * dy + dz * dz); }
                 rows.push_back({&e, dist});
             }
-        std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
-            if (a.e->team != b.e->team) return a.e->team > b.e->team;
-            return a.dist < b.dist;
+        auto is_mine = [&](std::uint32_t tid) { for (const auto &r : rows) if (r.e->team && r.e->team_id == tid) return true; return false; };
+        std::vector<std::uint32_t> order;
+        for (const auto &r : rows) if (std::find(order.begin(), order.end(), r.e->team_id) == order.end()) order.push_back(r.e->team_id);
+        std::sort(order.begin(), order.end(), [&](std::uint32_t a, std::uint32_t b) {
+            const bool la = is_mine(a), lb = is_mine(b);
+            if (la != lb) return la;
+            if ((a == 0) != (b == 0)) return b == 0;
+            return a < b;
         });
-        text(123, 214, have ? "Name" : "", muted, 13, bold);
-        text(560, 214, "Team", muted, 13, bold);
+        std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return a.dist < b.dist; });
+        text(123, 214, have ? "Name / squad" : "", muted, 13, bold);
+        text(560, 214, "Squad", muted, 13, bold);
         text(690, 214, "Health", muted, 13, bold);
         text(800, 214, "Distance", muted, 13, bold);
         if (!have) center(568, 390, snap ? "Waiting for snapshot data" : "No snapshot", muted, 16);
         else if (rows.empty()) center(568, 390, "No players in snapshot", muted, 16);
         int ri = 0;
-        for (const auto &r : rows) {
+        for (const std::uint32_t tid : order) {
             if (ri >= 10) break;
-            const float y = 246 + ri * 34;
-            const auto &e = *r.e;
-            const auto &st = e.team ? vis.team : vis.players;
+            const bool mine = is_mine(tid);
+            const auto &st = mine ? vis.team : vis.players;
             const Color c = st.custom_color ? ImGui::ColorConvertFloat4ToU32(ImVec4(st.color[0], st.color[1], st.color[2], 1.f))
-                                            : (e.team ? rgb(97, 255, 140) : rose);
-            dot(131, y, 5, c);
-            text(150, y, e.name.empty() ? "player" : e.name.c_str(), white, 15, bold);
-            text(560, y, e.team ? "Team" : "Enemy", c, 14, bold);
-            char hb[32]; std::snprintf(hb, sizeof hb, "%.0f HP", e.health);
-            text(690, y, hb, label, 14);
-            char db[32]; std::snprintf(db, sizeof db, "%.0f m", r.dist);
-            text(800, y, db, label, 14);
+                                            : (mine ? rgb(97, 255, 140) : rose);
+            int cnt = 0;
+            for (const auto &r : rows) if (r.e->team_id == tid) ++cnt;
+            char grow[72];
+            if (mine) std::snprintf(grow, sizeof grow, "YOUR SQUAD%s (%d)", tid ? (" - team " + std::to_string(tid)).c_str() : "", cnt);
+            else if (tid == 0) std::snprintf(grow, sizeof grow, "UNKNOWN SQUAD (%d)", cnt);
+            else std::snprintf(grow, sizeof grow, "SQUAD / TEAM %u (%d)", tid, cnt);
+            const float gy = 246 + ri * 30;
+            text(123, gy, grow, c, 13, bold);
+            fill(123, gy + 14, 890, 1, alpha(c, 70));
             ++ri;
+            for (const auto &r : rows) {
+                if (r.e->team_id != tid || ri >= 10) continue;
+                const float yy = 246 + ri * 30;
+                const auto &e = *r.e;
+                dot(141, yy, 5, c);
+                text(160, yy, e.name.empty() ? "player" : e.name.c_str(), white, 14, bold);
+                text(560, yy, mine ? "Teammate" : "Enemy", c, 13, bold);
+                char hb[32]; std::snprintf(hb, sizeof hb, "%.0f HP", e.health);
+                text(690, yy, hb, label, 13);
+                char db[32]; std::snprintf(db, sizeof db, "%.0f m", r.dist);
+                text(800, yy, db, label, 13);
+                ++ri;
+            }
         }
     } else if (world) {
         // Visuals > World: a real radar of the live snapshot entities (the snapshot has no loot or
@@ -440,26 +514,56 @@ void UI::preview(bool big) {
         if (!snap || !snap->world_ready) {
             center(mid, top + available * .5f, snap ? "Waiting for snapshot data" : "No snapshot", muted, 16);
         } else {
-            struct PRow { const baseline::Entity *e; };
+            struct PRow { const baseline::Entity *e; double dist; };
             std::vector<PRow> rows;
-            for (const auto &e : snap->entities)
-                if (e.kind != baseline::EntityKind::AI) rows.push_back({&e});
-            std::sort(rows.begin(), rows.end(), [](const PRow &a, const PRow &b) { return a.e->team > b.e->team; });
+            baseline::Vec3 peye{};
+            const bool have_peye = baseline::skeleton::camera_eye_from_vp(snap->view_projection, peye);
+            for (const auto &e : snap->entities) {
+                if (e.kind != baseline::EntityKind::Player) continue;
+                double dist = 0;
+                if (have_peye) { const double dx = e.feet.x - peye.x, dy = e.feet.y - peye.y, dz = e.feet.z - peye.z; dist = std::sqrt(dx * dx + dy * dy + dz * dz); }
+                rows.push_back({&e, dist});
+            }
+            auto is_mine_p = [&](std::uint32_t tid) { for (const auto &r : rows) if (r.e->team && r.e->team_id == tid) return true; return false; };
+            std::vector<std::uint32_t> order;
+            for (const auto &r : rows) if (std::find(order.begin(), order.end(), r.e->team_id) == order.end()) order.push_back(r.e->team_id);
+            std::sort(order.begin(), order.end(), [&](std::uint32_t a, std::uint32_t b) {
+                const bool la = is_mine_p(a), lb = is_mine_p(b);
+                if (la != lb) return la;
+                if ((a == 0) != (b == 0)) return b == 0;
+                return a < b;
+            });
+            std::sort(rows.begin(), rows.end(), [](const PRow &a, const PRow &b) { return a.dist < b.dist; });
             const auto &vis0 = p.visuals;
             int ri = 0;
-            for (const auto &r : rows) {
+            for (const std::uint32_t tid : order) {
                 if (ri >= 14) break;
-                const auto &e = *r.e;
-                const auto &st = e.team ? vis0.team : vis0.players;
+                const bool mine = is_mine_p(tid);
+                const auto &st = mine ? vis0.team : vis0.players;
                 const Color c = st.custom_color ? ImGui::ColorConvertFloat4ToU32(ImVec4(st.color[0], st.color[1], st.color[2], 1.f))
-                                                : (e.team ? rgb(97, 255, 140) : rose);
-                const float ry = top + 24 + ri * 30;
-                dot(x + 26, ry, 5, c);
-                text(x + 42, ry, e.name.empty() ? "player" : e.name.c_str(), white, 15, bold);
-                text(x + w - 150, ry, e.team ? "Team" : "Enemy", c, 13, bold);
-                char hb[32]; std::snprintf(hb, sizeof hb, "%.0f HP", e.health);
-                right(x + w - 20, ry, hb, label, 13);
+                                                : (mine ? rgb(97, 255, 140) : rose);
+                int cnt = 0;
+                for (const auto &r : rows) if (r.e->team_id == tid) ++cnt;
+                char grow[72];
+                if (mine) std::snprintf(grow, sizeof grow, "YOUR SQUAD%s (%d)", tid ? (" - team " + std::to_string(tid)).c_str() : "", cnt);
+                else if (tid == 0) std::snprintf(grow, sizeof grow, "UNKNOWN SQUAD (%d)", cnt);
+                else std::snprintf(grow, sizeof grow, "SQUAD / TEAM %u (%d)", tid, cnt);
+                const float gy = top + 24 + ri * 28;
+                text(x + 26, gy, grow, c, 13, bold);
+                fill(x + 26, gy + 13, w - 52, 1, alpha(c, 70));
                 ++ri;
+                for (const auto &r : rows) {
+                    if (r.e->team_id != tid || ri >= 14) continue;
+                    const auto &e = *r.e;
+                    const float ry = top + 24 + ri * 28;
+                    dot(x + 36, ry, 5, c);
+                    text(x + 52, ry, e.name.empty() ? "player" : e.name.c_str(), white, 14, bold);
+                    text(x + w - 210, ry, mine ? "Teammate" : "Enemy", c, 12.5f, bold);
+                    char tb[40];
+                    std::snprintf(tb, sizeof tb, "%.0f HP  %.1fm", e.health, r.dist);
+                    right(x + w - 20, ry, tb, label, 12);
+                    ++ri;
+                }
             }
             if (!ri) center(mid, top + available * .5f, "No players in snapshot", muted, 16);
         }

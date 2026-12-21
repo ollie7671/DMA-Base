@@ -1162,6 +1162,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 for (const auto &pl : st.arr.players)
                     if (pl.local) { local_team = pl.team; have_local_team = true; break; }
                 e.team = have_local_team && p.team == local_team;
+                e.team_id = p.team;
                 if (st.arr.raw.size() == std::size_t(player_array::stride) * player_array::slots &&
                     p.index >= 0 && p.index < static_cast<int>(player_array::slots)) {
                     std::uint32_t pid = 0;

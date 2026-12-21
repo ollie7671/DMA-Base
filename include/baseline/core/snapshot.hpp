@@ -16,7 +16,7 @@ inline bool finite(Vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::i
 // Entity category: set by the adapter from live evidence (Marathon skeleton feed: rig bone count).
 enum class EntityKind : std::uint8_t { Player = 0, AI = 1, Loot = 2 };
 inline const char* entity_kind_name(EntityKind k){return k==EntityKind::AI?"AI":k==EntityKind::Loot?"Loot":"Player";}
-struct Entity { std::uint64_t id{}; Vec3 feet, head; std::string label; std::string name; float health{}; std::vector<Vec3> bones; EntityKind kind=EntityKind::Player; std::uint16_t rig_bones{}; bool team=false;
+struct Entity { std::uint64_t id{}; Vec3 feet, head; std::string label; std::string name; float health{}; std::vector<Vec3> bones; EntityKind kind=EntityKind::Player; std::uint16_t rig_bones{}; bool team=false; std::uint32_t team_id{}; // squad/team id (PlayerArray slot +0x130)
     // Loot / item fields (kind == EntityKind::Loot): ref loot_defs hash / item id, category 0..4
     // (0xFF = unresolved), tier 0..5, loose item vs container/object, opened flag.
     std::uint32_t def{}, item_id{}; std::uint8_t category=0xFF, tier{}; bool is_item=false, opened=false; };
