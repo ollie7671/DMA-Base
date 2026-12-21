@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include <cstdio>
 
 namespace baseline::skeleton::ai {
 
@@ -45,6 +46,17 @@ inline bool known_ai_def(std::uint32_t d) {
     for (const auto x : ids)
         if (x == d) return true;
     return false;
+}
+
+// AI component plausibility: the descriptor row holds AI components only, so any schema-shaped
+// comp with a sane position offset is accepted (new enemy types with unknown def-ids show up as
+// "AI <def>" instead of being dropped).
+inline bool plausible_ai_comp(std::uint32_t def, std::uint32_t schema, std::uint32_t posoff) {
+    // The pool row holds many other 0x80xxxxxx components; the AI def-id set is the reliable
+    // discriminator (a looser shape check let ~380 non-AI components in and slowed the tick).
+    if (!known_ai_def(def)) return false;
+    if (posoff < 0x100 || posoff > 0x2000) return false;
+    return (schema >> 24) == 0x80;
 }
 
 struct Track {
@@ -180,13 +192,15 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
             if (!cand.empty()) {
                 std::vector<Read> cr;
                 cr.reserve(cand.size());
-                for (const auto &c : cand) cr.emplace_back(c.comp + off_defid, 4u);
+                for (const auto &c : cand) cr.emplace_back(c.comp, 0x30u);
                 scatter(backend, cr);
                 for (std::size_t i = 0; i < cand.size() && i < cr.size(); ++i) {
-                    if (!cr[i].ok() || cr[i].data.size() != 4) continue;
-                    std::uint32_t def = 0;
-                    std::memcpy(&def, cr[i].data.data(), 4);
-                    if (!known_ai_def(def)) continue;
+                    if (!cr[i].ok() || cr[i].data.size() < 0x30) continue;
+                    std::uint32_t def = 0, schema = 0, poff = 0;
+                    std::memcpy(&def, cr[i].data.data() + off_defid, 4);
+                    std::memcpy(&schema, cr[i].data.data() + off_schema, 4);
+                    std::memcpy(&poff, cr[i].data.data() + off_posoff, 4);
+                    if (!plausible_ai_comp(def, schema, poff)) continue;
                     Track *ex = nullptr;
                     for (auto &t : st.tracks)
                         if (t.slot == cand[i].slot) {
@@ -233,7 +247,7 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
             std::memcpy(&def, b + off_defid, 4);
             std::memcpy(&schema, b + off_schema, 4);
             std::memcpy(&posoff, b + off_posoff, 4);
-            if (!known_ai_def(def) || posoff < 0x100 || posoff > 0x2000) continue;
+            if (!plausible_ai_comp(def, schema, posoff)) continue;
             Track t = st.tracks[i];
             t.def_id = def;
             t.schema = schema;
@@ -286,7 +300,8 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
             std::memcpy(f, rs[2 * i].data.data(), 16);
             if (!std::isfinite(f[0]) || !std::isfinite(f[1]) || !std::isfinite(f[2])) continue;
             if (std::fabs(f[0]) > 4000.f || std::fabs(f[1]) > 4000.f || std::fabs(f[2]) > 1000.f) continue;
-            if (std::fabs(f[0]) + std::fabs(f[1]) + std::fabs(f[2]) < 0.01f) continue;
+            if (std::fabs(f[2]) < 1.0f) continue;                  // junk comps sit at z = 0
+            if (!(f[3] >= 1.0f && f[3] <= 8.0f)) continue;        // AI pos w is 2.1..3.9; junk is 0/nan
             float hp = 1.0f;
             if (t.anchor && rs[2 * i + 1].ok() && rs[2 * i + 1].data.size() == 4) {
                 float h = 1.0f;
@@ -298,6 +313,8 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
             e.kind = EntityKind::AI;
             e.label = "ai";
             if (const char *nm = games::ref_tables::ai_display_name(t.def_id, 0)) e.name = nm;
+            else if (known_ai_def(t.def_id)) e.name = "AI";
+            else { char nb[24]; std::snprintf(nb, sizeof nb, "AI %08X", t.def_id); e.name = nb; }
             if (t.anchor && hp <= 0.01f) continue; // dead
             e.health = hp * 100.f;
             const double fz = double(f[2]) + double(ai_pos_z_offset);

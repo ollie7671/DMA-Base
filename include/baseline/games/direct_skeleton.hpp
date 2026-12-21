@@ -243,7 +243,7 @@ inline void ensure_names(Backend &backend, State &st, double now) {
         for (char ch : buf) {
             if (ch == '\0') break;
             const auto c = static_cast<unsigned char>(ch);
-            if (c < 0x20 || c > 0x7e) {
+            if (c < 0x20 || c == 0x7f) { // allow UTF-8 bytes for non-ASCII player names
                 name.clear();
                 break;
             }

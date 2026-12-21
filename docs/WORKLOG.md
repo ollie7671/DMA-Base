@@ -1265,3 +1265,12 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   entities, 4/16 names.
 - Still open: exact death/life flag (ref "life_raw=2") not located; new spawn coverage
   should improve now that stale tracks are dropped, needs live check.
+
+## 2026-12-20 (7) - AI filter fix (junk comps slowed tick) + UTF-8 names
+
+- The relaxed AI comp filter let ~380 non-AI 0x20-stride components of the same pool row
+  in as tracks -> tick 65ms, discovery cycle ~2s, and junk boxes.  Restored known AI
+  def-id validation (+ schema 0x80 / sane posoff); position sanity also requires |z|>1
+  and w 1..8.  Live: ai=17/17, tick 8ms, entities 17 AI + 3 players.
+- Name parser now accepts bytes >= 0x80 (UTF-8 player names were rejected before ->
+  "player" fallback for non-ASCII names).
