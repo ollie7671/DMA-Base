@@ -49,6 +49,14 @@ int main(){try{
     int fast_y=std::abs(o.dy);c.half_life_y_ms=1000;o=controller.step(s,c,.05,true,true,false);CHECK(std::abs(o.dy)<fast_y&&std::abs(o.dx)<=2);
     c.max_speed_y_deg_s=1;o=controller.step(s,c,.05,true,true,false);CHECK(std::abs(o.dy)<=2);
     LabConfig lab;auto j=encode(lab);CHECK(encode(decode(j))==j);
+    CHECK(lab.abc_link_strength&&lab.aim.predict&&lab.aim.predict_ms==40&&lab.aim.predict_smoothing==0.5);
+    {auto old=j;old.erase("predict");old.erase("predict_ms");old.erase("predict_smoothing");old.erase("abc_link_strength");auto d=decode(old);CHECK(d.aim.predict&&d.aim.predict_ms==40&&d.aim.predict_smoothing==0.5&&d.abc_link_strength);}
+    rejects([&]{auto bad=j;bad["predict_ms"]=300;decode(bad);});rejects([&]{auto bad=j;bad["predict_smoothing"]=1.5;decode(bad);});
+    // Prediction improves steady-state tracking of a moving target vs the unpredicted controller.
+    {Simulation on,off;Config ca=Config{};ca.enabled=true;ca.acquire_deg=30;ca.release_deg=40;ca.predict=false;Config cb=ca;cb.predict=true;
+     double err_on=0,err_off=0;for(int i=0;i<1500;++i){on.tick(cb,true,true,false);off.tick(ca,true,true,false);}
+     for(int i=0;i<500;++i){on.tick(cb,true,true,false);off.tick(ca,true,true,false);err_on+=on.output.error.angle;err_off+=off.output.error.angle;}
+     CHECK(on.output.target!=0&&off.output.target!=0&&err_on<err_off);}
     // Default activation key is Mouse 1 (VK_LBUTTON = 1) now that keys are VK codes. Old presets
     // (no key_vk flag) with 0..3 map to Space / Left Shift / Left Alt / V.
     CHECK(lab.key==1&&decode(j).key==1);

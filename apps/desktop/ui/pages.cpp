@@ -30,7 +30,7 @@ std::vector<std::string> json_presets(const std::filesystem::path &dir) {
 
 float page_scroll_max(int page) {
     // Bottom logical y of the content on each page (content region ends at 666).
-    constexpr float bottom[] = {640, 1298, 640, 640};
+    constexpr float bottom[] = {640, 1846, 640, 640};
     const float b = bottom[std::clamp(page, 0, page_count - 1)];
     return b > 666 ? b - 666 + 14 : 0.f;
 }
@@ -98,13 +98,20 @@ void UI::lab() {
             dslider("Acceleration limit (deg/s2)", c.max_accel_deg_s2, 1, 10000, "%.0f");
             islider("Counts / tick", c.max_counts, 1, 512);
             dslider("Stale threshold (ms)", c.stale_ms, 1, 1000, "%.0f");
+            ImGui::Checkbox("Target motion prediction", &c.predict);
+            dslider("Prediction lead (ms)", c.predict_ms, 0, 250, "%.0f");
+            dslider("Prediction smoothing", c.predict_smoothing, 0, 1, "%.2f");
         }
         if (ImGui::CollapsingHeader("ABCurves movement", ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::Checkbox("Aim at live skeleton (Aim page)", &lab.live_aim);
             ImGui::Checkbox("ABCurves shaping", &lab.abc_enabled);
             dslider("Curve (arc)", lab.abc_curve, 0, 1, "%.2f");
             dslider("Smoothing", lab.abc_smoothing, 0, 1, "%.2f");
-            dslider("Strength", lab.abc_strength, .05f, 3, "%.2f");
+            ImGui::Checkbox("Link strength to Response strength", &lab.abc_link_strength);
+            if (lab.abc_link_strength)
+                dslider("Strength (linked)", c.strength, 0, 1, "%.2f");
+            else
+                dslider("Strength", lab.abc_strength, .05f, 3, "%.2f");
             dslider("Jitter", lab.abc_jitter, 0, 1, "%.2f");
             ImGui::TextDisabled("Customisable per aim preset; 0 curve = straight move.");
         }
@@ -206,6 +213,20 @@ void UI::lab() {
             }
         }
     }
+    if (c.predict && sim.output.target) {
+        // Predicted aim point (where the controller is actually aiming): hollow amber cross.
+        const auto &aimed = sim.aimed_scene();
+        const auto bi = static_cast<unsigned>(sim.output.bone);
+        for (const auto &t : aimed.targets) {
+            if (t.id != sim.output.target || bi >= baseline::aim::bone_count || !t.bones[bi]) continue;
+            if (auto p = projected(*t.bones[bi])) {
+                const Color pc = rgb(255, 196, 84);
+                d->AddCircle(pt(p->x, p->y), 6 * s, pc, 20, 1.5f * s);
+                stroke(p->x - 4, p->y, p->x + 4, p->y, pc, 1.2f);
+                stroke(p->x, p->y - 4, p->x, p->y + 4, pc, 1.2f);
+            }
+        }
+    }
     dot(820, 324, 3, white);
     glyph(Icon::Aim, 820, 324, 26, c.enabled ? accent : white);
     text(820, 412, baseline::aim::status_name(sim.output.status), muted, 12, bold, .5f);
@@ -266,7 +287,7 @@ void UI::aim() {
     toggle("FOV circle on overlay", lab.fov_circle, lx, 844, lw);
     tip("Draw the aimbot acquire / release cones around the screen centre on the overlay");
 
-    card(102, 877, 485, 407, "Response", Icon::Pulse);
+    card(102, 877, 485, 572, "Response", Icon::Pulse);
     dslider_at("Half-life X (ms)", c.half_life_ms, 0, 500, 1.f, "%.0f", lx, 958, lw);
     dslider_at("Half-life Y (ms)", c.half_life_y_ms, 0, 500, 1.f, "%.0f", lx, 1002, lw);
     dslider_at("Strength", c.strength, 0, 1, 0.01f, "%.2f", lx, 1046, lw);
@@ -275,6 +296,18 @@ void UI::aim() {
     dslider_at("Accel limit (deg/s2)", c.max_accel_deg_s2, 1, 10000, 10.f, "%.0f", lx, 1178, lw);
     islider_at("Counts / tick", c.max_counts, 1, 512, lx, 1222, lw);
     dslider_at("Stale threshold (ms)", c.stale_ms, 1, 1000, 1.f, "%.0f", lx, 1266, lw);
+    toggle("Target motion prediction", c.predict, lx, 1312, lw);
+    dslider_at("Prediction lead (ms)", c.predict_ms, 0, 250, 1.f, "%.0f", lx, 1356, lw);
+    dslider_at("Prediction smoothing", c.predict_smoothing, 0, 1, 0.01f, "%.2f", lx, 1400, lw);
+    tip("Extrapolates moving targets by their estimated velocity for the lead time (plus snapshot age).");
+    if (c.predict) {
+        const auto &ls = rt.aim_sim;
+        const double spd = lab.live_aim ? (rt.live_scene_ok && rt.live_output.target ? rt.live_predictor.speed(rt.live_output.target) : 0.0)
+                                        : (ls.output.target ? ls.predicted_speed() : 0.0);
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "lead %.0f ms | target %.1f m/s", c.predict_ms, spd);
+        text(lx, 1428, buf, muted, 12);
+    }
 
     card(605, 151, 429, 260, "Live scene & status", Icon::Scan);
     auto live_status = [&]() -> std::pair<const char *, Color> {
@@ -314,43 +347,196 @@ void UI::aim() {
     dslider_at("Vertical ratio", c.vertical_ratio, 0.1f, 3, 0.01f, "%.2f", rx, 638, rw);
     dslider_at("Hip camera FOV", lab.hip_fov, 30, 140, 1.f, "%.0f", rx, 682, rw);
 
-    card(605, 739, 429, 270, "ABCurves movement", Icon::Pulse);
+    card(605, 739, 429, 368, "ABCurves movement", Icon::Pulse);
     toggle("ABCurves shaping", lab.abc_enabled, rx, 820, rw);
-    dslider_at("Curve (arc)", lab.abc_curve, 0, 1, 0.01f, "%.2f", rx, 862, rw);
-    dslider_at("Smoothing", lab.abc_smoothing, 0, 1, 0.01f, "%.2f", rx, 904, rw);
-    dslider_at("Strength", lab.abc_strength, 0.05f, 3, 0.01f, "%.2f", rx, 946, rw);
-    dslider_at("Jitter", lab.abc_jitter, 0, 1, 0.01f, "%.2f", rx, 988, rw);
+    toggle("Strength linked to Response", lab.abc_link_strength, rx, 862, rw);
+    dslider_at("Curve (arc)", lab.abc_curve, 0, 1, 0.01f, "%.2f", rx, 904, rw);
+    dslider_at("Smoothing", lab.abc_smoothing, 0, 1, 0.01f, "%.2f", rx, 946, rw);
+    if (lab.abc_link_strength)
+        dslider_at("Strength (linked to Response)", c.strength, 0, 1, 0.01f, "%.2f", rx, 988, rw);
+    else
+        dslider_at("Strength", lab.abc_strength, 0.05f, 3, 0.01f, "%.2f", rx, 988, rw);
+    dslider_at("Jitter", lab.abc_jitter, 0, 1, 0.01f, "%.2f", rx, 1030, rw);
     {
         char buf[96];
         std::snprintf(buf, sizeof(buf), "real reports seen: %d / 256 window", rt.abc_history_ready());
-        text(rx, 1022, buf, rt.abc_hist_prepared ? accent : muted, 12, bold);
+        text(rx, 1064, buf, rt.abc_hist_prepared ? accent : muted, 12, bold);
     }
 
-    card(605, 1023, 429, 230, "Output", Icon::Plug);
+    card(605, 1120, 429, 230, "Output", Icon::Plug);
 #ifdef GOJI_HAVE_MAKCU
     {
         const bool conn = rt.abc_makcu.connected();
-        text(rx, 1092, "MAKCU", label, 15);
-        right(rx + rw, 1092, rt.makcu_status.c_str(), conn ? accent : muted, 13, bold);
-        if (button(conn ? "Disconnect" : "Connect MAKCU", rx, 1138, 165))
+        text(rx, 1189, "MAKCU", label, 15);
+        right(rx + rw, 1189, rt.makcu_status.c_str(), conn ? accent : muted, 13, bold);
+        if (button(conn ? "Disconnect" : "Connect MAKCU", rx, 1235, 165))
             conn ? rt.makcu_disconnect() : rt.makcu_connect(rt.makcu_port);
-        if (button("Test move (+10,+10)", rx + 175, 1138, 205)) rt.makcu_test_move();
+        if (button("Test move (+10,+10)", rx + 175, 1235, 205)) rt.makcu_test_move();
         char buf[160];
         if (conn)
             std::snprintf(buf, sizeof(buf), "MAKCU output active | %llu moves | %llu failed",
                           rt.makcu_moves, rt.makcu_move_fail);
         else
             std::snprintf(buf, sizeof(buf), "Not connected: dry-run only. Connect MAKCU or set COM port on Connection.");
-        text(rx, 1178, buf, conn ? accent : rose, 12, bold);
+        text(rx, 1275, buf, conn ? accent : rose, 12, bold);
         std::snprintf(buf, sizeof(buf), "last %+d,%+d | sent %llu | dry events %zu", rt.abc_last_dx, rt.abc_last_dy,
                       static_cast<unsigned long long>(rt.abc_sent), rt.abc_dry.events.size());
-        text(rx, 1204, buf, muted, 12);
-        text(rx, 1228, rt.notice.c_str(), muted, 12);
+        text(rx, 1301, buf, muted, 12);
+        text(rx, 1325, rt.notice.c_str(), muted, 12);
     }
 #else
-    text(rx, 1100, "Output", label, 15);
-    right(rx + rw, 1100, "Dry-run only", muted, 13, bold);
+    text(rx, 1197, "Output", label, 15);
+    right(rx + rw, 1197, "Dry-run only", muted, 13, bold);
 #endif
+
+    // ---- ABCurves visualizer: live controller intent vs rendered output trail + magnitude ----
+    {
+        constexpr float vx = 102, vy = 1466, vw = 932, vh = 380;
+        card(vx, vy, vw, vh, "ABCurves visualizer", Icon::Pulse);
+        constexpr float px0 = vx + 22, py0 = vy + 78, pw = 560, ph = 200;
+        constexpr float mx0 = px0, my0 = vy + 302, mw = pw, mh = 48;
+        fill(px0, py0, pw, ph, rgb(10, 13, 19), 8);
+        border(px0, py0, pw, ph, line, 8);
+        fill(mx0, my0, mw, mh, rgb(10, 13, 19), 6);
+        border(mx0, my0, mw, mh, line, 6);
+        text(px0, vy + 67, "Motion trail - rose: controller intent, cyan: ABCurves output (last 192 shaped ticks)", muted, 11);
+        text(px0, vy + 289, "Magnitude per tick (counts) - rose: intent, cyan: output", muted, 11);
+        for (int g = 1; g < 10; ++g)
+            if (g != 5) stroke(px0 + g * pw / 10, py0 + 2, px0 + g * pw / 10, py0 + ph - 2, alpha(muted, 20), 1);
+        for (int g = 1; g < 4; ++g) stroke(px0 + 2, py0 + g * ph / 4, px0 + pw - 2, py0 + g * ph / 4, alpha(muted, 20), 1);
+        stroke(px0 + pw / 2, py0 + 2, px0 + pw / 2, py0 + ph - 2, alpha(muted, 55), 1);
+        stroke(px0 + 2, py0 + ph / 2, px0 + pw - 2, py0 + ph / 2, alpha(muted, 55), 1);
+
+        const auto &sim = rt.aim_sim;
+        const std::size_t ring_n = rt.abc_trace.size();
+        const std::size_t count = static_cast<std::size_t>(std::min<std::uint64_t>(192, rt.abc_trace_total));
+        std::vector<ImVec2> ti, to;
+        ti.reserve(count); to.reserve(count);
+        float ax = 0, ay = 0, bx = 0, by = 0;
+        float minx = 0, maxx = 0, miny = 0, maxy = 0;
+        double sum_in = 0, sum_out = 0, peak_in = 0, peak_out = 0;
+        float last_ix = 0, last_iy = 0, last_ox = 0, last_oy = 0;
+        for (std::size_t k = 0; k < count; ++k) {
+            const auto &sm = rt.abc_trace[(rt.abc_trace_pos + ring_n - count + k) % ring_n];
+            ax += sm.in_x; ay += sm.in_y; bx += sm.out_x; by += sm.out_y;
+            ti.emplace_back(ax, ay); to.emplace_back(bx, by);
+            minx = std::min({minx, ax, bx}); maxx = std::max({maxx, ax, bx});
+            miny = std::min({miny, ay, by}); maxy = std::max({maxy, ay, by});
+            const double mi = std::hypot(sm.in_x, sm.in_y), mo = std::hypot(sm.out_x, sm.out_y);
+            sum_in += mi; sum_out += mo;
+            peak_in = std::max(peak_in, mi); peak_out = std::max(peak_out, mo);
+            last_ix = sm.in_x; last_iy = sm.in_y; last_ox = sm.out_x; last_oy = sm.out_y;
+        }
+        if (count == 0) {
+            center(px0 + pw * 0.5f, py0 + ph * 0.5f - 8, "No shaped ticks yet", muted, 14, bold);
+            center(px0 + pw * 0.5f, py0 + ph * 0.5f + 12,
+                   lab.abc_enabled ? "Aim at a target to stream shaped mouse reports"
+                                   : "Enable ABCurves shaping to stream shaped mouse reports", muted, 12);
+        } else {
+            const float spanx = std::max(maxx - minx, 12.f), spany = std::max(maxy - miny, 12.f);
+            const float sc = std::min((pw - 28.f) / spanx, (ph - 28.f) / spany);
+            const float cx = (minx + maxx) * 0.5f, cy = (miny + maxy) * 0.5f;
+            auto map = [&](ImVec2 v) {
+                return ImVec2(px0 + pw * 0.5f + (v.x - cx) * sc, py0 + ph * 0.5f + (v.y - cy) * sc);
+            };
+            const Color ci = alpha(rose, 200), co = accent;
+            for (std::size_t k = 1; k < count; ++k) {
+                const auto a = map(ti[k - 1]), b = map(ti[k]);
+                stroke(a.x, a.y, b.x, b.y, ci, 1.6f);
+            }
+            for (std::size_t k = 1; k < count; ++k) {
+                const auto a = map(to[k - 1]), b = map(to[k]);
+                stroke(a.x, a.y, b.x, b.y, co, 2.2f);
+            }
+            const auto pe = map(ti.back());
+            dot(pe.x, pe.y, 2.6f, ci);
+            const auto qe = map(to.back());
+            dot(qe.x, qe.y, 3.4f, co);
+            // Magnitude strip: the last min(count, 128) ticks.
+            const std::size_t bars = std::min<std::size_t>(count, 128);
+            const double peak = std::max({peak_in, peak_out, 1.0});
+            ImVec2 prev_i{}, prev_o{};
+            for (std::size_t k = 0; k < bars; ++k) {
+                const auto &sm = rt.abc_trace[(rt.abc_trace_pos + ring_n - bars + k) % ring_n];
+                const float xk = mx0 + 4 + (mw - 8) * (static_cast<float>(k) + 0.5f) / static_cast<float>(bars);
+                const ImVec2 pi{xk, my0 + mh - 4 - static_cast<float>(std::hypot(sm.in_x, sm.in_y) / peak) * (mh - 8)};
+                const ImVec2 po{xk, my0 + mh - 4 - static_cast<float>(std::hypot(sm.out_x, sm.out_y) / peak) * (mh - 8)};
+                if (k > 0) {
+                    stroke(prev_i.x, prev_i.y, pi.x, pi.y, alpha(rose, 170), 1.2f);
+                    stroke(prev_o.x, prev_o.y, po.x, po.y, accent, 1.6f);
+                }
+                prev_i = pi; prev_o = po;
+            }
+        }
+
+        // Right column telemetry.
+        const float tx = vx + 604, tw = vw - 604 - 22;
+        float ty = vy + 78;
+        auto row = [&](const char *name, const char *value, Color vc) {
+            text(tx, ty, name, muted, 12);
+            right(tx + tw, ty, value, vc, 12, bold);
+            ty += 25;
+        };
+        char b1[96];
+        if (!lab.abc_enabled)
+            row("Shaping", "off", muted);
+        else if (!rt.abc_ready)
+            row("Shaping", "model missing", rose);
+        else if (!rt.abc_hist_prepared)
+            row("Shaping", "collecting history", white);
+        else if (rt.abc_motion && rt.abc_motion->active())
+            row("Shaping", "streaming", accent);
+        else
+            row("Shaping", "idle (no aim ticks)", muted);
+        const double eff = lab.abc_link_strength ? c.strength : lab.abc_strength;
+        std::snprintf(b1, sizeof(b1), "%.2f (%s)", eff, lab.abc_link_strength ? "linked to Response" : "independent");
+        row("Effective strength", b1, lab.abc_link_strength ? accent : white);
+        std::snprintf(b1, sizeof(b1), "%.2f / %.2f", lab.abc_curve, lab.abc_smoothing);
+        row("Curve (arc) / smoothing", b1, white);
+        std::snprintf(b1, sizeof(b1), "%.2f", lab.abc_jitter);
+        row("Jitter", b1, white);
+        if (sum_in > 1e-6) {
+            std::snprintf(b1, sizeof(b1), "%.2f", sum_out / sum_in);
+            row("Gain (output / intent)", b1, white);
+        } else {
+            row("Gain (output / intent)", "-", muted);
+        }
+        std::snprintf(b1, sizeof(b1), "%+.1f, %+.1f", last_ix, last_iy);
+        row("Last intent (counts)", b1, white);
+        std::snprintf(b1, sizeof(b1), "%+.1f, %+.1f", last_ox, last_oy);
+        row("Last output (counts)", b1, accent);
+        std::snprintf(b1, sizeof(b1), "%.0f / %.0f", peak_in, peak_out);
+        row("Peak intent / output", b1, white);
+        if (c.predict) {
+            std::snprintf(b1, sizeof(b1), "on | %.0f ms | smooth %.2f", c.predict_ms, c.predict_smoothing);
+            row("Prediction", b1, accent);
+        } else {
+            row("Prediction", "off", muted);
+        }
+        double tspeed = 0, tlead = 0;
+        bool tracked = false;
+        if (lab.live_aim) {
+            if (rt.live_scene_ok && rt.live_output.target) {
+                tspeed = rt.live_predictor.speed(rt.live_output.target);
+                tlead = rt.live_predictor.lead(rt.live_output.target);
+                tracked = true;
+            }
+        } else if (sim.output.target) {
+            tspeed = sim.predicted_speed();
+            tlead = sim.predicted_lead();
+            tracked = true;
+        }
+        if (tracked && c.predict) {
+            std::snprintf(b1, sizeof(b1), "%.1f m/s | lead %.2f m", tspeed, tlead);
+            row("Tracked target motion", b1, white);
+        } else {
+            row("Tracked target motion", "-", muted);
+        }
+        std::snprintf(b1, sizeof(b1), "%d / 256 | trace %llu ticks", rt.abc_history_ready(),
+                      static_cast<unsigned long long>(rt.abc_trace_total));
+        row("History window", b1, white);
+        text(vx + 22, vy + 362, rt.notice.empty() ? "ABCurves shapes the smooth controller intent into physical mouse reports." : rt.notice.c_str(), muted, 12);
+    }
 }
 void UI::settings() {
     auto &p = state.cfg();

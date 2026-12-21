@@ -35,6 +35,7 @@ struct State {
     int page = 0, tab = 0, profile = 0;
     bool pink = false, expanded = false, showTips = true, reduceMotion = false;
     float scroll = 0.f, scroll_target = 0.f;
+    float initial_scroll = 0.f; // first-page scroll (capture shots)
     char search[100] = {};
     goji_app::UiProfile &cfg() { return runtime->profiles[profile]; }
     const goji_app::UiProfile &cfg() const { return runtime->profiles[profile]; }
@@ -47,6 +48,7 @@ struct State {
         : runtime(rt), page(std::clamp(h.startPage, 0, page_count - 1)), tab(std::clamp(h.startTab, 0, 4)) {
         if (h.startPink) cfg().settings.evolved = true;
         pink = cfg().settings.evolved;
+        initial_scroll = h.startScroll;
     }
 };
 extern ImFont *normal, *bold, *logo;

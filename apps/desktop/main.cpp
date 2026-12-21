@@ -400,6 +400,7 @@ Options parse_options(Surface &s) {
                 if (i + 2 < argc) s.ui.startPage = std::clamp(int(std::wcstol(argv[i + 2], nullptr, 10)), 0, 8);
                 if (i + 3 < argc) s.ui.startPink = !std::wcscmp(argv[i + 3], L"pink");
                 if (i + 4 < argc) s.ui.startTab = std::clamp(int(std::wcstol(argv[i + 4], nullptr, 10)), 0, 3);
+                if (i + 5 < argc) s.ui.startScroll = std::clamp(float(std::wcstod(argv[i + 5], nullptr)), 0.f, 4000.f);
                 break;
             } else if (a == L"--preview") {
                 o.preview = true;
@@ -534,6 +535,9 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
     surface.ui.runtime = &runtime;
     auto &ui = surface.ui;
     goji::State state(ui, &runtime);
+    // Capture shots render the preview fixtures with the aim lab held active so the reticle
+    // preview, prediction marker and ABCurves visualizer stream real shaped ticks.
+    if (capture) state.cfg().aim.aim.enabled = true;
     int last_profile = state.profile;
     bool placement_done = false;
     surface.fullscreen = false;
@@ -608,8 +612,13 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
         }
         // Activation state for the aim controller: physical down state + press edges (keys and main-PC
         // mouse buttons) from the global poll, so e.g. "Local key = Mouse 1" fires the aimbot on a click.
-        const auto key_down = keys.down();
-        const auto key_edges = keys.edges();
+        auto key_down = keys.down();
+        auto key_edges = keys.edges();
+        if (capture) {
+            const int k = std::clamp(prof.aim.key, 0, 255);
+            key_down[k] = true;
+            key_edges = key_down;
+        }
 
         if (!placement_done || runtime.place_monitor || state.profile != last_profile ||
             prof.settings.fullscreen != surface.fullscreen) {
@@ -662,7 +671,7 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
         if (io.DisplaySize.x > 1.f && io.DisplaySize.y > 1.f)
             runtime.acquisition.display_aspect.store(static_cast<double>(io.DisplaySize.x) / static_cast<double>(io.DisplaySize.y));
         // Aim runs every frame (not only on the lab page) so the live aimbot and the fuser overlay keep ticking.
-        runtime.tick_aim(frame_ms, state.profile, runtime.window_focused, !io.WantTextInput, key_down, key_edges);
+        runtime.tick_aim(frame_ms, state.profile, runtime.window_focused || capture, !io.WantTextInput, key_down, key_edges);
 
         auto *bg = ImGui::GetBackgroundDrawList();
         const auto &settings = state.cfg().settings;

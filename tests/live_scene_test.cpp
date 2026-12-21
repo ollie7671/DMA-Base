@@ -1,4 +1,5 @@
 #include "baseline/aim/live_scene.hpp"
+#include "baseline/aim/prediction.hpp"
 #include "baseline/core/camera.hpp"
 #include "baseline/games/skeleton_feed.hpp"
 #include <cmath>
@@ -43,7 +44,7 @@ Snapshot make_snapshot(const Cam &c, double hfov_deg) {
     s.view_projection = column_view_projection(m);
     return s;
 }
-bool near(double a, double b, double eps = 1e-4) { return std::abs(a - b) <= eps; }
+bool approx_eq(double a, double b, double eps = 1e-4) { return std::abs(a - b) <= eps; }
 }
 
 int main() {
@@ -56,7 +57,7 @@ int main() {
         {
             baseline::Vec3 eye;
             CHECK(skeleton::camera_eye_from_vp(snap.view_projection, eye));
-            CHECK(near(eye.x, cam.eye[0]) && near(eye.y, cam.eye[1]) && near(eye.z, cam.eye[2]));
+            CHECK(approx_eq(eye.x, cam.eye[0]) && approx_eq(eye.y, cam.eye[1]) && approx_eq(eye.z, cam.eye[2]));
             baseline::Matrix ident;
             baseline::Vec3 none;
             CHECK(!skeleton::camera_eye_from_vp(ident, none));
@@ -89,26 +90,26 @@ int main() {
         aim::Scene scene;
         double got_fov = 0;
         CHECK(aim::scene_from_snapshot(snap, scene, got_fov));
-        CHECK(near(got_fov, hfov, 1e-3));
+        CHECK(approx_eq(got_fov, hfov, 1e-3));
         CHECK(scene.targets.size() == 1);
         const auto &t = scene.targets[0];
         CHECK(t.id == 0x534B454C && t.alive && t.visible && !t.friendly);
         // Head joint -> controller Head bone in camera space (right=2, up=1, forward=20).
-        CHECK(t.bones[0] && near(t.bones[0]->x, 2.0) && near(t.bones[0]->y, 1.0) && near(t.bones[0]->z, 20.0));
+        CHECK(t.bones[0] && approx_eq(t.bones[0]->x, 2.0) && approx_eq(t.bones[0]->y, 1.0) && approx_eq(t.bones[0]->z, 20.0));
         // Chest -> Chest, Pelvis -> Pelvis, Neck -> Neck, RightShoulder -> joint 7, LeftShoulder -> joint 4.
-        CHECK(t.bones[1] && near(t.bones[1]->x, -1.0) && near(t.bones[1]->y, 0.5) && near(t.bones[1]->z, 20.0));
-        CHECK(t.bones[2] && near(t.bones[2]->y, 0.0));
-        CHECK(t.bones[3] && near(t.bones[3]->x, 0.1) && near(t.bones[3]->y, 0.9));
-        CHECK(t.bones[4] && near(t.bones[4]->x, -0.4) && near(t.bones[4]->y, 0.8));
-        CHECK(t.bones[5] && near(t.bones[5]->x, 0.4) && near(t.bones[5]->y, 0.8));
+        CHECK(t.bones[1] && approx_eq(t.bones[1]->x, -1.0) && approx_eq(t.bones[1]->y, 0.5) && approx_eq(t.bones[1]->z, 20.0));
+        CHECK(t.bones[2] && approx_eq(t.bones[2]->y, 0.0));
+        CHECK(t.bones[3] && approx_eq(t.bones[3]->x, 0.1) && approx_eq(t.bones[3]->y, 0.9));
+        CHECK(t.bones[4] && approx_eq(t.bones[4]->x, -0.4) && approx_eq(t.bones[4]->y, 0.8));
+        CHECK(t.bones[5] && approx_eq(t.bones[5]->x, 0.4) && approx_eq(t.bones[5]->y, 0.8));
         // The controller measurement matches snapshot::project pixel-for-pixel at 1920x1080.
         const auto px = project(e.bones[3], snap.view_projection, 1920, 1080);
         const auto m = aim::measure(scene.camera, *t.bones[0]);
         CHECK(px.has_value() && m.has_value());
-        CHECK(near(px->x, m->x, 1e-2) && near(px->y, m->y, 1e-2));
+        CHECK(approx_eq(px->x, m->x, 1e-2) && approx_eq(px->y, m->y, 1e-2));
         // Positive yaw error (target is right of the camera forward axis by atan(2/20)).
-        CHECK(near(m->yaw_error, std::atan2(2.0, 20.0) * 180.0 / 3.14159265358979323846, 1e-4));
-        CHECK(near(m->pitch_error, std::atan2(1.0, std::hypot(2.0, 20.0)) * 180.0 / 3.14159265358979323846, 1e-4));
+        CHECK(approx_eq(m->yaw_error, std::atan2(2.0, 20.0) * 180.0 / 3.14159265358979323846, 1e-4));
+        CHECK(approx_eq(m->pitch_error, std::atan2(1.0, std::hypot(2.0, 20.0)) * 180.0 / 3.14159265358979323846, 1e-4));
         CHECK(m->yaw_error > 0 && m->pitch_error > 0);
 
         // The controller actually converges on the live scene.
@@ -138,7 +139,61 @@ int main() {
         auto no_skel = snap;
         no_skel.entities.erase(no_skel.entities.begin());
         CHECK(!aim::scene_from_snapshot(no_skel, s2, f2));
-        std::cout << "PASS: snapshot -> controller scene (camera frame, FOV, bone map, project/measure agreement, tracking)\n";
+        // Target motion prediction: constant 4 m/s target, 16 ms snapshot cadence.
+        {
+            aim::Config pc;
+            pc.predict = true; pc.predict_ms = 40; pc.predict_smoothing = 0;
+            aim::Predictor pred;
+            aim::Scene moving;
+            aim::Target mt; mt.id = 42; mt.bones[0] = aim::Vec3{0, 1.8, 20};
+            moving.targets = {mt};
+            auto at = [&](double t_ms) {
+                aim::Scene sc = moving;
+                sc.targets[0].bones[0] = aim::Vec3{4.0 * t_ms / 1000.0, 1.8, 20};
+                sc.age_ms = 0;
+                aim::Scene prepared = sc;
+                pred.apply(sc, pc, t_ms);
+                return std::make_pair(sc.targets[0].bones[0].value(), prepared.targets[0].bones[0].value());
+            };
+            auto first = at(0);
+            CHECK(approx_eq(first.first.x, first.second.x, 1e-9)); // first sight: no velocity yet
+            aim::Scene last;
+            for (int i = 1; i <= 8; ++i) {
+                double t = i * 16.0;
+                aim::Scene sc = moving;
+                sc.targets[0].bones[0] = aim::Vec3{4.0 * t / 1000.0, 1.8, 20};
+                pred.apply(sc, pc, t);
+                last = sc;
+            }
+            // After 8 samples the smoothed velocity is ~4 m/s and the bone leads by ~4 * 0.04 = 0.16 m.
+            CHECK(pred.speed(42) > 2.5 && pred.speed(42) <= 4.0001);
+            CHECK(last.targets[0].bones[0]->x > 4.0 * 0.128 + 0.08);
+            CHECK(pred.lead(42) > 0.08 && pred.lead(42) <= 0.16 + 1e-6);
+            CHECK(approx_eq(last.targets[0].bones[0]->y, 1.8, 1e-9) && approx_eq(last.targets[0].bones[0]->z, 20, 1e-9));
+            // Snapshot age extends the lead; a stale scene is capped by the lead bound.
+            aim::Scene aged = moving; aged.targets[0].bones[0] = aim::Vec3{4.0 * 0.144, 1.8, 20}; aged.age_ms = 40;
+            pred.apply(aged, pc, 144.0);
+            CHECK(pred.lead(42) > 0.2 && pred.lead(42) <= 0.5);
+            // Disabled prediction leaves the scene untouched.
+            aim::Config off = pc; off.predict = false;
+            aim::Scene raw; raw.targets = {mt}; raw.targets[0].bones[0] = aim::Vec3{0.256, 1.8, 20};
+            aim::Scene copy = raw; pred.apply(raw, off, 144.0);
+            CHECK(approx_eq(raw.targets[0].bones[0]->x, copy.targets[0].bones[0]->x, 1e-12) && pred.speed(42) == 0);
+            // Teleport jump (> max speed) resets velocity; a long gap also resets it.
+            aim::Predictor pt; aim::Config c0 = pc; c0.predict_ms = 40;
+            for (int i = 0; i < 6; ++i) {
+                aim::Scene sc = moving; sc.targets[0].bones[0] = aim::Vec3{4.0 * i * 0.016, 1.8, 20}; pt.apply(sc, c0, i * 16.0);
+            }
+            CHECK(pt.speed(42) > 1.0);
+            aim::Scene jump = moving; jump.targets[0].bones[0] = aim::Vec3{200, 1.8, 20};
+            pt.apply(jump, c0, 6 * 16.0);
+            CHECK(pt.speed(42) == 0 && approx_eq(jump.targets[0].bones[0]->x, 200, 1e-9));
+            // Out-of-range settings are rejected.
+            aim::Config badp = pc; badp.predict_ms = 251; bool caught = false;
+            try { aim::validate(badp); } catch (const std::exception &) { caught = true; }
+            CHECK(caught);
+        }
+        std::cout << "PASS: snapshot -> controller scene (camera frame, FOV, bone map, project/measure agreement, tracking, motion prediction)\n";
         return 0;
     } catch (const std::exception &ex) {
         std::cerr << ex.what() << '\n';

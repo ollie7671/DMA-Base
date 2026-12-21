@@ -12,6 +12,7 @@
 #include "baseline/aim/presets.hpp"
 #include "baseline/aim/simulation.hpp"
 #include "baseline/aim/live_scene.hpp"
+#include "baseline/aim/prediction.hpp"
 #include "baseline/motion/abcurves_motion.hpp"
 #if __has_include(<makcu/makcu_c.h>)
 #include "baseline/devices/makcu.hpp"
@@ -306,6 +307,9 @@ struct Runtime {
     baseline::aim::Simulation aim_sim;
     // Live aim: the same pure controller stepped on the snapshot's 14-joint skeleton entity.
     baseline::aim::Controller live_ctrl;
+    baseline::aim::Predictor live_predictor;
+    std::uint64_t live_pred_seq = 0;
+    std::optional<baseline::aim::Scene> live_pred_scene;
     baseline::aim::Output live_output;
     double live_accum = 0, live_dropped_ms = 0;
     int live_frame_dx = 0, live_frame_dy = 0, live_frame_ticks = 0;
@@ -390,6 +394,17 @@ struct Runtime {
     std::array<baseline::MouseReport, 256> abc_hist{};
     std::size_t abc_hist_pos = 0;
     std::uint64_t abc_hist_total = 0, abc_hist_prepared = 0, abc_sent = 0;
+    // ABCurves visualizer trace: one sample per 1 ms shaped tick (controller intent in/out counts).
+    struct AbcTraceSample { float in_x{}, in_y{}, out_x{}, out_y{}; bool shaped = false; };
+    std::array<AbcTraceSample, 256> abc_trace{};
+    std::size_t abc_trace_pos = 0;
+    std::uint64_t abc_trace_total = 0;
+    void abc_trace_push(double ix, double iy, double ox, double oy, bool shaped) {
+        abc_trace[abc_trace_pos] = {static_cast<float>(ix), static_cast<float>(iy), static_cast<float>(ox), static_cast<float>(oy), shaped};
+        abc_trace_pos = (abc_trace_pos + 1) % abc_trace.size();
+        ++abc_trace_total;
+    }
+    void abc_trace_clear() { abc_trace_pos = 0; abc_trace_total = 0; }
     bool aim_latched = false, ads = false;
     // Real per-frame aim output telemetry for the Misc monitor: |dx|+|dy| of the last 60 frames.
     std::array<int, 60> out_hist{};
@@ -572,6 +587,9 @@ struct Runtime {
         live_output = {};
         live_output.status = baseline::aim::Status::Inactive;
         sim_reports_seen = aim_sim.report_total;
+        live_predictor.reset();
+        live_pred_seq = 0;
+        live_pred_scene.reset();
         if (abc_motion) abc_motion->stop();
     }
 
@@ -682,6 +700,7 @@ struct Runtime {
     // Called from the render tick only; the MAKCU wrapper owns the serial device.
     void aim_dispatch(const baseline::aim::LabConfig &cfg, int dx, int dy) {
         if (dx == 0 && dy == 0) {
+            if (cfg.abc_enabled) abc_trace_push(0, 0, 0, 0, false);
             if (abc_motion && abc_motion->active()) abc_motion->stop();
             return;
         }
@@ -711,7 +730,9 @@ struct Runtime {
                     try {
                         if (!abc_motion->active()) abc_motion->begin(++abc_seed);
                         const double ang = cfg.abc_curve * 0.5;
-                        const double k = cfg.abc_strength * (1.0 - 0.5 * cfg.abc_smoothing);
+                        // Linked strength: ABCurves shaping follows the aim Response strength.
+                        const double abc_strength = cfg.abc_link_strength ? cfg.aim.strength : cfg.abc_strength;
+                        const double k = abc_strength * (1.0 - 0.5 * cfg.abc_smoothing);
                         sx = (dx * std::cos(ang) - dy * std::sin(ang)) * k;
                         sy = (dx * std::sin(ang) + dy * std::cos(ang)) * k;
                         if (cfg.abc_jitter > 0) {
@@ -727,6 +748,7 @@ struct Runtime {
                         abc_last_dx = rep.dx;
                         abc_last_dy = rep.dy;
                         ++abc_sent;
+                        abc_trace_push(dx, dy, rep.dx, rep.dy, true);
                         return;
                     } catch (const std::exception &e) {
                         notice = e.what();
@@ -739,8 +761,12 @@ struct Runtime {
         }
         const int ix = std::clamp(static_cast<int>(std::lround(sx)), -32767, 32767);
         const int iy = std::clamp(static_cast<int>(std::lround(sy)), -32767, 32767);
-        if (ix == 0 && iy == 0) return;
+        if (ix == 0 && iy == 0) {
+            if (cfg.abc_enabled) abc_trace_push(dx, dy, 0, 0, false);
+            return;
+        }
         if (!out.move(ix, iy)) {
+            if (cfg.abc_enabled) abc_trace_push(dx, dy, 0, 0, false);
             notice = "move failed: " + out.error();
 #ifdef GOJI_HAVE_MAKCU
             if (abc_use_makcu) ++makcu_move_fail;
@@ -749,6 +775,7 @@ struct Runtime {
             abc_last_dx = ix;
             abc_last_dy = iy;
             ++abc_sent;
+            if (cfg.abc_enabled) abc_trace_push(dx, dy, ix, iy, false);
 #ifdef GOJI_HAVE_MAKCU
             if (abc_use_makcu) ++makcu_moves;
 #endif
@@ -766,6 +793,23 @@ struct Runtime {
         double hfov = 0;
         live_scene_ok = snapshot && snapshot->world_ready && aim::scene_from_snapshot(*snapshot, scene, hfov);
         live_fov_deg = hfov;
+        if (live_scene_ok) {
+            // Predict target motion once per newly captured snapshot (extrapolate bones by their
+            // estimated velocity); later render frames of the same snapshot reuse that scene with
+            // the refreshed snapshot age so the velocity estimate is never fed duplicate frames.
+            if (snapshot->sequence != live_pred_seq) {
+                const double ms = std::chrono::duration<double, std::milli>(snapshot->captured.time_since_epoch()).count();
+                live_predictor.apply(scene, cfg.aim, ms);
+                live_pred_seq = snapshot->sequence;
+                live_pred_scene = scene;
+            } else if (live_pred_scene) {
+                scene = *live_pred_scene;
+                scene.age_ms = std::chrono::duration<double, std::milli>(Clock::now() - snapshot->captured).count();
+            }
+        } else {
+            live_pred_scene.reset();
+            live_pred_seq = 0;
+        }
         if (!live_scene_ok || !cfg.aim.enabled || !active) {
             live_ctrl.reset();
             live_accum = 0;

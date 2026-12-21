@@ -242,7 +242,7 @@ void draw(Host &host, State &st) {
         // Scrollable content region (below the page title, right of the icon rail).
         static int last_page = -1;
         if (st.page != last_page) {
-            st.scroll = st.scroll_target = 0.f;
+            st.scroll = st.scroll_target = last_page < 0 ? st.initial_scroll : 0.f;
             last_page = st.page;
         }
         const float maxScroll = page_scroll_max(st.page);

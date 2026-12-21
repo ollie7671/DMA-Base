@@ -1,9 +1,12 @@
 #pragma once
 #include "baseline/aim/controller.hpp"
+#include "baseline/aim/prediction.hpp"
 namespace baseline::aim {
 // Deliberately owns its own fixtures and camera. No external snapshot/device input.
 class Simulation {
     Controller controller_;
+    Predictor predictor_;
+    Scene aimed_; // scene after target-motion prediction (what the controller actually sees)
     double time_{},accumulator_{};
 public:
     Camera camera;
@@ -32,10 +35,17 @@ public:
             s.targets.push_back(t);
         }return s;
     }
-    void suspend(){controller_.reset();accumulator_=0;frame_dx=frame_dy=frame_ticks=0;output={};output.status=Status::Inactive;}
+    // Controller-facing scene for the last tick: fixture positions extrapolated by the predictor.
+    const Scene& aimed_scene()const{return aimed_;}
+    double predicted_speed()const{return predictor_.speed(output.target);}
+    double predicted_lead()const{return predictor_.lead(output.target);}
+    void suspend(){controller_.reset();predictor_.reset();aimed_=Scene{};accumulator_=0;frame_dx=frame_dy=frame_ticks=0;output={};output.status=Status::Inactive;}
     void reset(){suspend();camera.yaw=camera.pitch=0;time_=0;ticks=0;dropped_ms=0;report_total=0;++generation;}
     void tick(const Config& cfg,bool active,bool focused,bool ads){
-        output=controller_.step(scene(cfg),cfg,.001,active,focused,ads);
+        Scene s=scene(cfg);
+        predictor_.apply(s,cfg,time_*1000.0);
+        aimed_=s;
+        output=controller_.step(s,cfg,.001,active,focused,ads);
         recent[report_total%recent.size()]={output.dx,output.dy};++report_total;
         camera.yaw=wrap(camera.yaw+output.dx*output.scale.yaw_per_count);
         camera.pitch=std::clamp(camera.pitch-output.dy*output.scale.pitch_per_count*(cfg.invert_y?-1:1),-89.0,89.0);

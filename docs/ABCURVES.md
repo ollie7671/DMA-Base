@@ -117,3 +117,12 @@ not equivalent to implementing them.
 
 The upstream project also discusses classifier experiments. This baseline makes
 no detection-evasion, human-equivalence or anti-cheat compatibility claims.
+
+## GojiWare integration extras (not upstream)
+
+- `include/baseline/aim/prediction.hpp`: per-bone target motion prediction (velocity
+  estimate from snapshot timestamps, configurable lead in ms + smoothing) applied before the
+  aim controller on both the fixture and live scenes.
+- ABCurves strength follows the aim Response strength when "Strength linked to Response" is on.
+- Aim page > "ABCurves visualizer": live controller-intent vs ABCurves-output motion trail,
+  per-tick magnitude strip and shaping telemetry.

@@ -29,7 +29,11 @@ struct Config {
     double half_life_ms=90,half_life_y_ms=90,strength=1,max_speed_deg_s=120,max_speed_y_deg_s=120,max_accel_deg_s2=1500;
     int dpi=800,max_counts=128;
     double hip_cm360=40,ads_cm360=60,vertical_ratio=1;
-    auto values()const{return std::tie(enabled,lock_target,require_visible,skip_friendly,invert_y,bone,priority,acquire_deg,release_deg,deadzone_deg,max_distance,stale_ms,half_life_ms,half_life_y_ms,strength,max_speed_deg_s,max_speed_y_deg_s,max_accel_deg_s2,dpi,max_counts,hip_cm360,ads_cm360,vertical_ratio);}
+    // Target motion prediction: extrapolate each bone by its estimated velocity for predict_ms
+    // (plus snapshot age).  predict_smoothing 0..1 filters the velocity estimate (10..110 ms).
+    bool predict=true;
+    double predict_ms=40,predict_smoothing=0.5;
+    auto values()const{return std::tie(enabled,lock_target,require_visible,skip_friendly,invert_y,bone,priority,acquire_deg,release_deg,deadzone_deg,max_distance,stale_ms,half_life_ms,half_life_y_ms,strength,max_speed_deg_s,max_speed_y_deg_s,max_accel_deg_s2,dpi,max_counts,hip_cm360,ads_cm360,vertical_ratio,predict,predict_ms,predict_smoothing);}
     bool operator==(const Config& b)const{return values()==b.values();}
 };
 inline void validate(const Config& c){
@@ -38,7 +42,7 @@ inline void validate(const Config& c){
        !in(c.acquire_deg,.1,45)||!in(c.release_deg,c.acquire_deg,60)||!in(c.deadzone_deg,0,c.acquire_deg)||
        !in(c.max_distance,1,10000)||!in(c.stale_ms,1,5000)||!in(c.half_life_ms,0,2000)||!in(c.half_life_y_ms,0,2000)||!in(c.strength,0,1)||
        !in(c.max_speed_deg_s,.1,2000)||!in(c.max_speed_y_deg_s,.1,2000)||!in(c.max_accel_deg_s2,1,50000)||c.dpi<50||c.dpi>64000||c.max_counts<1||c.max_counts>32767||
-       !in(c.hip_cm360,1,1000)||!in(c.ads_cm360,1,1000)||!in(c.vertical_ratio,.1,10))throw std::invalid_argument("Virtual aim setting outside supported range");
+       !in(c.hip_cm360,1,1000)||!in(c.ads_cm360,1,1000)||!in(c.vertical_ratio,.1,10)||!in(c.predict_ms,0,250)||!in(c.predict_smoothing,0,1))throw std::invalid_argument("Virtual aim setting outside supported range");
 }
 struct Calibration {double yaw_per_count{},pitch_per_count{};};
 inline Calibration calibration(const Config& c,bool ads){

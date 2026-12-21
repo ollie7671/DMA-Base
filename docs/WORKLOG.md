@@ -1348,3 +1348,30 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   skeleton lines when custom; More popup in Visuals category tabs gets "Custom skeleton color" +
   ColorEdit4 "Skeleton color".  encode/decode/validate updated (old presets keep text colour).
   Behind-wall/different-when-occluded colour still needs the vischeck port (phase 3).
+
+## 2026-12-20 (14) - ABCurves visualizer, strength linked to Response strength, target motion prediction
+
+- Target motion prediction (`include/baseline/aim/prediction.hpp`): `Predictor` estimates each
+  target bone's world velocity from successive snapshot timestamps (exponential smoothing
+  10..110 ms, 0.08 m/s deadband, 20 m/s teleport rejection, lead capped at 300 ms / 2 m) and
+  extrapolates bones by `predict_ms + snapshot age`.  `aim::Config` gained `predict` (default
+  on), `predict_ms` (40), `predict_smoothing` (0.5); validated and saved in aim presets.
+  Applied in the fixture `Simulation::tick` and in `Runtime::tick_live_aim` (once per new
+  snapshot `sequence`; later render frames reuse the predicted scene with refreshed age so
+  velocity is never fed duplicate frames).  Tests: `live_scene_tests` (velocity/lead math,
+  age lead, disabled pass-through, teleport/long-gap reset, validation) and `aim_tests`
+  (prediction lowers steady-state tracking error on the moving fixture).
+- ABCurves strength linked to Response strength: `LabConfig.abc_link_strength` (default on)
+  makes the shaping multiplier `k = aim strength * (1 - 0.5 * abc_smoothing)` instead of the
+  independent `abc_strength`; the ABCurves card and lab popup Strength slider edit the shared
+  Response strength while linked; unlink restores the independent 0.05..3 slider.
+- ABCurves visualizer card on the Aim page (below the Output card, full width): rolling
+  256-sample 1 ms trace of controller intent vs ABCurves output - auto-scaled cumulative
+  motion trail (rose intent, cyan output) + per-tick magnitude strip - with telemetry:
+  shaping state, effective strength and link, curve/smoothing/jitter, gain (output/intent),
+  last intent/output counts, peak, prediction config + tracked target speed/lead, history
+  window.  Verified via `--capture` screenshot (streaming, gain 0.97, linked strength 1.00,
+  tracked target 2.0 m/s lead 0.08 m, window 67/256).
+- `--capture` extras: optional 5th arg = initial page scroll (`Host.startScroll` ->
+  `State.initial_scroll`); capture shots force the aim lab enabled/held so the reticle
+  preview, prediction marker and ABCurves visualizer stream shaped ticks in screenshots.

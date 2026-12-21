@@ -11,6 +11,7 @@ struct Host {
     float artAspect = 1.0f;
     bool minimize = false, close = false;
     int startPage = 0, startTab = 0;
+    float startScroll = 0.f;
     bool startPink = false;
     goji_app::Runtime* runtime = nullptr;
     double frame_ms = 16.0;
