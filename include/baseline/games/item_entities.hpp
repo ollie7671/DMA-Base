@@ -20,6 +20,7 @@
 // Discovery walks rec_slice records per tick round-robin over the 0x2000 master pool slots.
 #include "baseline/games/direct_skeleton.hpp"
 #include "baseline/games/loot_tables.hpp"
+#include "baseline/games/loot_names.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -180,6 +181,16 @@ inline Lane discover_lane(Backend &backend, Address base, State &st, const std::
 // Exact-match a record word against the ref def table (containers / world objects), else a
 // field-blob u16 against the item table (loose items).
 inline void classify(const std::uint8_t *rec, Track &t) {
+    // SObject+0xA8 archetype tag (colleague's container_archetype_names / items_named tables).
+    const std::uint32_t a8 = u32(rec, 0xA8);
+    if (a8 != 0xFFFFFFFFu) {
+        if (const char *cn = loot::container_archetype_name(a8); cn && *cn) {
+            t.def = a8; t.category = 0xFF; t.tier = 0; t.is_item = false; t.name = cn; return;
+        }
+        if (const char *in = loot::item_def_name(a8); in && *in) {
+            t.def = a8; t.category = 0xFF; t.tier = 0; t.is_item = true; t.name = in; return;
+        }
+    }
     for (std::uint32_t off = 0; off + 4 <= master_stride; off += 4) {
         if (const auto *d = loot::find_def(u32(rec, off)); d) {
             t.def = d->def;

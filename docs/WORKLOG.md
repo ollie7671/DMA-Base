@@ -1488,3 +1488,21 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   Multi-Mark 4I, _carryall.bkpk, Tier 12 Expedition Rewards, ...).
 - Containers (kind 9/13) still unresolved (lootdef=0): record+0xA8 is a 0x80AADxxx hash not in
   the 352-entry loot_defs table - container name needs ref's def lookup path.
+
+## 2026-12-21 (5) - colleague name tables integrated: container archetype names (SObject+0xA8)
+
+- Generated include/baseline/games/loot_names.hpp from colleague TSV dumps:
+  container_names (180 nameDefTag->en), container_archetype_names (1614 def_tag->en),
+  container_archetype_candidates (13667 (def_tag,nameDefTag)->en pairs), items_named (3731
+  item def_tag->en), npc_names (126 name_key->en); sorted binary-search lookups.
+- classify(): SObject+0xA8 archetype tag looked up in container_archetype_names (container)
+  and item_def_name (item) before the old record-word/item-id heuristics.
+  Live outpost verified: lootdef=171/982 -> names like Strongbox, Sprint Kit, Crash Cart,
+  Ignitor; Loadout Override items resolved via item id.
+- Catalogue (Visuals > Loot) also lists the 1614 container archetype names + 3731 item def
+  names (def_key) so they can be searched / toggled / favourited.
+- Still unresolved live (591 rows, label "Loot"): a8 tags like 0x80A9E5EB (327), 0x80B0931B,
+  0x80B0C60F ... are not in any colleague TSV column, and 147 item rows have a8=0xFFFFFFFF.
+  Per colleague the exact display name needs the SObject pose handle -> edge class
+  0x8080A095 child first DWORD (nameDefTag) -> (archetypeTag, nameDefTag) pair lookup;
+  graph edge traversal still to be implemented (also NPC NameTag edge 0x80809912 / 0x80805C1F).

@@ -142,6 +142,10 @@ void UI::visual() {
                 add(d.name, std::min<std::uint8_t>(d.category, 5), d.tier, false, baseline::loot::def_key(d.def));
             for (const auto &it : baseline::loot::loot_items)
                 if (it.id) add(it.name, std::min<std::uint8_t>(it.category, 5), it.tier, true, baseline::loot::item_key(it.id));
+            for (const auto &ca : baseline::loot::container_archetypes)
+                add(ca.en, 5, 0, false, baseline::loot::def_key(ca.def));
+            for (const auto &id : baseline::loot::item_def_names)
+                add(id.en, 5, 0, true, baseline::loot::def_key(id.def));
             return v;
         }();
         static char search[64] = {};
@@ -288,7 +292,7 @@ void UI::visual() {
             if (name_click) set_group_on(e, !on);
             tip("Click to toggle this entry on / off");
             text(cx0 + 430, ry, e.is_item ? "Item" : "Container", e.is_item ? accent : label, 12);
-            text(cx0 + 540, ry, e.category < 5 ? baseline::loot::category_names[e.category] : "Unknown", label, 12);
+            text(cx0 + 540, ry, e.category < 5 ? baseline::loot::category_names[e.category] : (e.is_item ? "Item" : "Container"), label, 12);
             char tb[16];
             if (e.tier_min == e.tier_max) std::snprintf(tb, sizeof(tb), "T%u", unsigned(e.tier_max));
             else std::snprintf(tb, sizeof(tb), "T%u-%u", unsigned(e.tier_min), unsigned(e.tier_max));
