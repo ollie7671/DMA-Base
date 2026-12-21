@@ -106,12 +106,13 @@ void UI::visual() {
         card(102, 151, 485, 246, on ? "Player box (live ESP)" : "Enemy box (live ESP)", Icon::Box);
         toggle("Draw category", a.enabled, 526, 178, 40, false);
         tip(on ? "Draw / hide live Player entities" : "Draw / hide live Enemy entities");
+        toggle("Box", a.box, x, 214, w);
         int style = a.corner ? 0 : 1;
-        combo("Box style", style, {"Corners", "Full"}, x, 240, w);
+        combo("Box style", style, {"Corners", "Full"}, x, 252, w);
         if ((style == 0) != a.corner) a.corner = style == 0;
-        slider("Thickness", a.box_thickness, 1, 5, .1f, "%.1f px", x, 284, w);
-        toggle("Fill box", a.fill, x, 328, w);
-        color_swatch("Box color", a.color, a.custom_color, x, 368, w);
+        slider("Thickness", a.box_thickness, 1, 5, .1f, "%.1f px", x, 292, w);
+        toggle("Fill box", a.fill, x, 332, w);
+        color_swatch("Box color", a.color, a.custom_color, x, 372, w);
         card(102, 415, 485, 225, "Labels & indicators", Icon::Tag);
         if (tool("extras", Icon::Sliders, 550, 442, "More label settings"))
             ImGui::OpenPopup("More");
