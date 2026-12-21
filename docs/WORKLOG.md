@@ -1166,3 +1166,14 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   count fields and bone-array offset (longest 0x20-byte [unit quat][pos w=1] run), and
   prints the C++ lines to paste into direct_skeleton.hpp / player_array.hpp plus a
   PASS/CHANGED table.  Verified against a synthetic fake-VMM fixture (PASS).
+
+## 2026-12-20 - all PlayerArray actors are players; Astra notes docs/22
+
+- direct_skeleton: is_player_rig() now returns true for every rig count.  Live lobby
+  evidence: six actors with local rigs 26/26/40/30/30/30 were all human players (rig
+  count is the character model); the 26=Player / 30+40=AI rule mislabelled them.
+  AI/enemy entities do not come from PlayerArray; no AI source yet.
+- Astra notes repo (marathon-layout-notes) updated: new docs/22-direct-skeleton-component-chain.md
+  (live-verified direct chain, layout, 14-joint local-rig tables, camera two-object
+  aspect/dynamic FOV notes, colleague health/name fields with open base object,
+  update-recovery recipe), README index, docs/05 update; pushed d626319.

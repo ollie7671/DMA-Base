@@ -269,7 +269,8 @@ void test_direct_chain() {
     const auto m40 = skeleton::direct::local_joint_index_for(40);
     CHECK(m30 == (std::array<int, 14>{2, 12, 13, 1, 16, 20, 22, 18, 21, 24, 7, 10, 8, 11}));
     CHECK(m40 == (std::array<int, 14>{2, 18, 20, 1, 24, 28, 33, 26, 30, 35, 7, 13, 9, 16}));
-    CHECK(skeleton::direct::is_player_rig(26) && !skeleton::direct::is_player_rig(30) && !skeleton::direct::is_player_rig(40));
+    // all PlayerArray rig counts (character models 26/28/30/40) are players -> kind Player
+    CHECK(skeleton::direct::is_player_rig(26) && skeleton::direct::is_player_rig(30) && skeleton::direct::is_player_rig(40));
 }
 }
 

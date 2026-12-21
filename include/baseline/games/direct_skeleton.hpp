@@ -71,9 +71,12 @@ inline std::array<int, 14> local_joint_index_for(std::int64_t count) {
     if (count > 26) return t30;
     return t26;
 }
-// The local player's own rig is the 26-bone local rig (live slot 30, 2026-12-20) -> that is the
-// player model, 30/40-bone local rigs are AI (same rule as the 81-bone world rigs before).
-inline bool is_player_rig(std::int64_t count) { return count == 26; }
+// Every actor resolved through PlayerArray is a player: the local rig bone count is only the
+// character model (live 2026-12-20 lobby: six actors with local rigs 26/26/40/30/30/30, all
+// human players, no AI in PlayerArray; the previous 26=Player / 30+40=AI rule mislabelled
+// players as enemies).  Enemies/AI are not sourced from PlayerArray yet; the direct chain
+// therefore labels every resolved actor as Player.
+inline bool is_player_rig(std::int64_t) { return true; }
 
 struct DescEntry {
     std::uint64_t base = 0;
