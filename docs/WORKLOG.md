@@ -1477,3 +1477,14 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   kind 9/13 (0xFFFFFFFF for kind 19) - NOT a loot_defs table hash, so the record-word def
   heuristic resolves 0 names (lootdef=0).  Specific item/container names still need ref's
   entity-cache/loadout-field resolution for def -> (name, category, tier) / item_id.
+
+## 2026-12-21 (4) - loose item names live: item id is record +0xBC (u16)
+
+- Live probe: master pool records (cipher 0xD0 / stub 0xF0 confirmed) carry the item id at
+  record+0xBC (u16): 23/23 kind-19 records matched loot_items (e.g. 0x14a Cosmetics,
+  0x15c 24XS Ammo Pack, 0x107/0x108 Arachne Loadout Override).  classify() now scans
+  0xBC..0xD0 for the item id.  Live verified: loot=50/50, lootunk=2 (was 41/43), ESP labels
+  now show specific item names (CyberAcme Loadout Override, MIDA Loadout Override,
+  Multi-Mark 4I, _carryall.bkpk, Tier 12 Expedition Rewards, ...).
+- Containers (kind 9/13) still unresolved (lootdef=0): record+0xA8 is a 0x80AADxxx hash not in
+  the 352-entry loot_defs table - container name needs ref's def lookup path.

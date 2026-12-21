@@ -190,7 +190,9 @@ inline void classify(const std::uint8_t *rec, Track &t) {
             return;
         }
     }
-    for (std::uint32_t off = 0xC0; off + 2 <= 0xD0; off += 2) {
+    // rec+0xBC..0xBE is the item id for loose items live (0x14a Cosmetics, 0x15c 24XS Ammo Pack, ...);
+    // the 0xC0..0xCF field blob is the ref loadout-field area kept as a secondary candidate.
+    for (std::uint32_t off = 0xBC; off + 2 <= 0xD0; off += 2) {
         if (const auto *it = loot::find_item(u16(rec, off)); it && it->id != 0) {
             t.item_id = it->id;
             t.category = it->category;
