@@ -644,7 +644,7 @@ inline std::string feed_status(const FeedState &st, bool cam) {
            " drej=" + std::to_string(st.direct.rejected) + " ddesc=" + std::to_string(st.direct.desc_refresh) +
            " names=" + std::to_string(st.direct.names_named) + "/" + std::to_string(st.direct.names_reads) +
            " ai=" + std::to_string(st.ai.entities.size()) + "/" + std::to_string(st.ai.tracks.size()) +
-           " aislot=" + (st.ai.row_ok ? std::to_string(st.ai.row) : std::string("-")) + ":" + std::to_string(st.ai.cursor) +
+           " aislot=" + std::to_string(st.ai.nrows) + ":" + std::to_string(st.ai.row_cursor) + "/" + std::to_string(st.ai.cursor) +
            " win=" + [&] { char wb[24]; std::snprintf(wb, sizeof wb, "0x%llx", static_cast<unsigned long long>(st.window_start)); return std::string(wb); }() +
            " autowin=" + std::to_string(st.auto_window) +
            " hunt=" + (st.hunt_cursor ? [&] { char hb[24]; std::snprintf(hb, sizeof hb, "0x%llx", static_cast<unsigned long long>(st.hunt_cursor)); return std::string(hb); }() : std::string("-"));

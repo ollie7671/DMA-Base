@@ -1274,3 +1274,13 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   and w 1..8.  Live: ai=17/17, tick 8ms, entities 17 AI + 3 players.
 - Name parser now accepts bytes >= 0x80 (UTF-8 player names were rejected before ->
   "player" fallback for non-ASCII names).
+
+## 2026-12-20 (8) - AI missing fix: AI comps live in 5 descriptor rows (0x209087A..0x209087E)
+
+- Probe during a live match: AI-def components were spread over row 0x3C0 (id
+  0x209087E, 28 comps), 0x3C1 (0x209087D, 1), 0x3C3 (0x209087B, 1).  GojiWare only
+  scanned the 0x209087E row -> missed AI in the sibling rows ("died to AI I didn't see").
+- ai_entities: row discovery now collects all desc rows with id in 0x209087A..0x209087E,
+  stride 0x20, mask 0xffffffff (5 rows), discovery round-robins rows+256-slot slices,
+  handles include the row index ((row<<13)|slot).  Live: ai=31/31 entities, nrows=5,
+  tick 5 ms.  Position sanity kept (|z|>1, w 1..8), track timeout 1 s.

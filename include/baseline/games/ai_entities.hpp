@@ -1,43 +1,45 @@
 #pragma once
-// AI / enemy ESP: AI entity components resolved through poolB descriptor 0x209087E.
+// AI / enemy ESP: AI entity components resolved through the 0x209087A..0x209087E component pools.
 //
 // Live-verified chain (2026-12-20, Marathon PID 30116, build 249798):
-//   poolB descriptor row with id 0x209087E (row 0x3C0), stride 0x20, mask 0xFFFFFFFF
+//   poolB descriptor rows with ids 0x209087A..0x209087E (rows 0x3C4..0x3C0), stride 0x20,
+//   mask 0xFFFFFFFF.  AI components are spread over ALL of these rows (live match: 28 in row
+//   0x3C0, 1 in row 0x3C1, 1 in row 0x3C3) - scanning only 0x209087E missed most AI.
 //   handle = (row << 13) | slot, slot 0..0x1FFF
 //   raw = desc.base + slot * 0x20; backPtr = *(u64*)(raw + 8)
 //   comp = raw - (int32)(backPtr & mask)             (same back-pointer rule as the skeleton rows)
 //   comp + 0x04  u32 def_id   (0x80A636E6 Recruit, 0x80A97319 Grenadier, 0x80A96705 Assault
 //                              Trooper, 0x80A96C46 Grenadier Cmdr, ...)
 //   comp + 0x20  u32 schema   (0x80A63676 / 0x80A961F3 / 0x80A9660C ...)
-//   comp + 0x28  u32 posoff   -> float4 {x, y, z, w} at comp + posoff
+//   comp + 0x28  u32 posoff   -> float4 {x, y, z, w} at comp + posoff (w 2.11..3.43)
 //   health anchor (float 0..1) by schema:
 //      0x80A63676 -> 0x1BB8   0x80A961F3 -> 0x1F18   0x80A9660C -> 0x1F78
 //   unknown schemas: scanned once (seven-float stat block, see find_anchor).
-// Every slot of the descriptor row carries a back-pointer, so discovery validates comp+0x04
-// against the AI def-id set; the scan walks 256 slots per tick round-robin.
+// Discovery walks 256 slots per tick round-robin over the 5 rows and validates comp+0x04
+// against the AI def-id set.
 #include "baseline/games/direct_skeleton.hpp"
 #include "baseline/games/ref_tables.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <vector>
-#include <cstdio>
 
 namespace baseline::skeleton::ai {
 
-inline constexpr std::uint32_t desc_ai_component = 0x209087Eu;
+inline constexpr std::uint32_t desc_ai_min = 0x209087Au, desc_ai_max = 0x209087Eu;
 inline constexpr std::uint32_t ai_slots = 0x2000;   // slot mask 0x1FFF
 inline constexpr std::uint32_t ai_stride = 0x20;
 inline constexpr std::uint32_t off_defid = 0x04, off_schema = 0x20, off_posoff = 0x28;
 inline constexpr double row_refresh_ms = 30000.0;
-inline constexpr double track_expire_ms = 1500.0;
 inline constexpr std::uint32_t disc_slice = 256;
 inline constexpr float ai_height = 1.90f;
 inline constexpr float ai_pos_z_offset = -0.5f; // comp position float4 z sits ~0.5 m above the feet (matches ref /ai z)
 inline constexpr double track_timeout_ms = 1000.0;
 inline constexpr std::uint64_t ai_entity_id_base = 0x4149000000000000ULL;
+inline constexpr int max_ai_rows = 8;
 
 inline bool known_ai_def(std::uint32_t d) {
     static constexpr std::uint32_t ids[] = {0x80A96705u, 0x80A636E6u, 0x80A97319u, 0x80A96C46u,
@@ -48,30 +50,27 @@ inline bool known_ai_def(std::uint32_t d) {
     return false;
 }
 
-// AI component plausibility: the descriptor row holds AI components only, so any schema-shaped
-// comp with a sane position offset is accepted (new enemy types with unknown def-ids show up as
-// "AI <def>" instead of being dropped).
 inline bool plausible_ai_comp(std::uint32_t def, std::uint32_t schema, std::uint32_t posoff) {
-    // The pool row holds many other 0x80xxxxxx components; the AI def-id set is the reliable
-    // discriminator (a looser shape check let ~380 non-AI components in and slowed the tick).
     if (!known_ai_def(def)) return false;
     if (posoff < 0x100 || posoff > 0x2000) return false;
     return (schema >> 24) == 0x80;
 }
 
 struct Track {
-    std::uint32_t slot = 0, handle = 0;
+    std::uint32_t row = 0, slot = 0, handle = 0;
     std::uint64_t comp = 0;
     std::uint32_t def_id = 0, schema = 0, posoff = 0, anchor = 0;
     double seen_ms = 0, ok_ms = 0;
 };
 
 struct State {
-    bool row_ok = false;
-    double row_ms = -1e9;
-    std::uint32_t row = 0, row_stride = 0, row_mask = 0;
-    std::uint64_t row_base = 0;
-    std::uint32_t cursor = 0;
+    bool rows_ok = false;
+    double rows_ms = -1e9;
+    std::uint32_t nrows = 0;
+    std::array<std::uint32_t, max_ai_rows> row_index{};
+    std::array<std::uint64_t, max_ai_rows> row_base{};
+    std::array<std::uint32_t, max_ai_rows> row_mask{};
+    std::uint32_t row_cursor = 0, cursor = 0; // discovery position (row index, slot)
     int disc_scans = 0, disc_adds = 0, live = 0;
     std::vector<Track> tracks;
     std::vector<Entity> entities;
@@ -127,15 +126,15 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
     st.entities.clear();
     st.live = 0;
     if (!direct::ensure_meta(backend, base, dirst, now)) return;
-    if (!st.row_ok || now - st.row_ms > row_refresh_ms) {
-        st.row_ms = now;
+    if (!st.rows_ok || now - st.rows_ms > row_refresh_ms) {
+        st.rows_ms = now;
         std::vector<Read> rs;
         rs.reserve(direct::desc_rows);
         for (std::uint32_t r = 0; r < direct::desc_rows; ++r)
             rs.emplace_back(dirst.desc_table + std::uint64_t(r) * direct::desc_stride, direct::desc_stride);
         scatter(backend, rs);
-        st.row_ok = false;
-        for (std::uint32_t r = 0; r < direct::desc_rows && r < rs.size(); ++r) {
+        st.nrows = 0;
+        for (std::uint32_t r = 0; r < direct::desc_rows && r < rs.size() && st.nrows < max_ai_rows; ++r) {
             if (!rs[r].ok()) continue;
             const auto *b = rs[r].data.data();
             std::uint64_t bse = 0;
@@ -144,25 +143,30 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
             std::memcpy(&stride, b + direct::desc_off_stride, 4);
             std::memcpy(&mask, b + direct::desc_off_mask, 4);
             std::memcpy(&id, b + direct::desc_off_id, 4);
-            if (id == desc_ai_component && stride == ai_stride && mask == 0xFFFFFFFFu && direct::plausible_ptr(bse)) {
-                st.row = r;
-                st.row_base = bse;
-                st.row_stride = stride;
-                st.row_mask = mask;
-                st.row_ok = true;
-                break;
+            if (id >= desc_ai_min && id <= desc_ai_max && stride == ai_stride && mask == 0xFFFFFFFFu &&
+                direct::plausible_ptr(bse)) {
+                st.row_index[st.nrows] = r;
+                st.row_base[st.nrows] = bse;
+                st.row_mask[st.nrows] = mask;
+                ++st.nrows;
             }
         }
-        if (!st.row_ok) {
+        st.rows_ok = st.nrows > 0;
+        if (!st.rows_ok) {
             st.tracks.clear();
             return;
         }
+        if (st.row_cursor >= st.nrows) st.row_cursor = 0;
     }
 
-    // Discovery: validate comp+0x04 (def_id) for one slice of slots per tick.
+    // Discovery: validate comp+0x04 (def_id) for one slice of one row per tick (rows round-robin).
     {
+        const std::uint32_t ri = st.row_cursor % st.nrows;
+        const std::uint64_t rb = st.row_base[ri];
+        const std::uint32_t rmask = st.row_mask[ri];
+        const std::uint32_t rindex = st.row_index[ri];
         std::vector<Read> rs;
-        rs.emplace_back(st.row_base + std::uint64_t(st.cursor) * ai_stride, disc_slice * ai_stride);
+        rs.emplace_back(rb + std::uint64_t(st.cursor) * ai_stride, disc_slice * ai_stride);
         scatter(backend, rs);
         if (!rs.empty() && rs[0].ok() && rs[0].data.size() == disc_slice * ai_stride) {
             struct Cand {
@@ -170,6 +174,7 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
                 std::uint64_t comp;
             };
             std::vector<Cand> cand;
+            cand.reserve(disc_slice);
             for (std::uint32_t k = 0; k < disc_slice; ++k) {
                 const std::uint32_t slot = st.cursor + k;
                 if (slot >= ai_slots) break;
@@ -177,13 +182,13 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
                 std::uint64_t bp = 0;
                 std::memcpy(&bp, e + 8, 8);
                 if (bp == 0 || bp == 0xFFFFFFFFFFFFFFFFULL) continue;
-                const std::int32_t off = static_cast<std::int32_t>(static_cast<std::uint32_t>(bp & st.row_mask));
-                const std::uint64_t raw = st.row_base + std::uint64_t(slot) * ai_stride;
+                const std::int32_t off = static_cast<std::int32_t>(static_cast<std::uint32_t>(bp & rmask));
+                const std::uint64_t raw = rb + std::uint64_t(slot) * ai_stride;
                 const std::uint64_t comp = raw - static_cast<std::uint64_t>(static_cast<std::int64_t>(off));
                 if (!direct::plausible_ptr(comp)) continue;
                 bool have = false;
                 for (const auto &t : st.tracks)
-                    if (t.slot == slot && t.comp == comp) {
+                    if (t.row == rindex && t.slot == slot && t.comp == comp) {
                         have = true;
                         break;
                     }
@@ -192,18 +197,16 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
             if (!cand.empty()) {
                 std::vector<Read> cr;
                 cr.reserve(cand.size());
-                for (const auto &c : cand) cr.emplace_back(c.comp, 0x30u);
+                for (const auto &c : cand) cr.emplace_back(c.comp + off_defid, 4u);
                 scatter(backend, cr);
                 for (std::size_t i = 0; i < cand.size() && i < cr.size(); ++i) {
-                    if (!cr[i].ok() || cr[i].data.size() < 0x30) continue;
-                    std::uint32_t def = 0, schema = 0, poff = 0;
-                    std::memcpy(&def, cr[i].data.data() + off_defid, 4);
-                    std::memcpy(&schema, cr[i].data.data() + off_schema, 4);
-                    std::memcpy(&poff, cr[i].data.data() + off_posoff, 4);
-                    if (!plausible_ai_comp(def, schema, poff)) continue;
+                    if (!cr[i].ok() || cr[i].data.size() != 4) continue;
+                    std::uint32_t def = 0;
+                    std::memcpy(&def, cr[i].data.data(), 4);
+                    if (!known_ai_def(def)) continue;
                     Track *ex = nullptr;
                     for (auto &t : st.tracks)
-                        if (t.slot == cand[i].slot) {
+                        if (t.row == rindex && t.slot == cand[i].slot) {
                             ex = &t;
                             break;
                         }
@@ -213,8 +216,9 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
                         ex->seen_ms = now;
                     } else {
                         Track t;
+                        t.row = rindex;
                         t.slot = cand[i].slot;
-                        t.handle = (st.row << 13) | cand[i].slot;
+                        t.handle = (rindex << 13) | cand[i].slot;
                         t.comp = cand[i].comp;
                         t.def_id = def;
                         t.seen_ms = now;
@@ -227,6 +231,7 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
         st.cursor += disc_slice;
         if (st.cursor >= ai_slots) {
             st.cursor = 0;
+            st.row_cursor = (st.row_cursor + 1) % st.nrows;
             ++st.disc_scans;
         }
     }
@@ -254,15 +259,6 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
             t.posoff = posoff;
             t.ok_ms = now;
             keep.push_back(t);
-        }
-        for (const auto &t0 : st.tracks) {
-            bool present = false;
-            for (const auto &t : keep)
-                if (t.slot == t0.slot) {
-                    present = true;
-                    break;
-                }
-            if (!present && now - t0.ok_ms < track_timeout_ms && now - t0.seen_ms < track_timeout_ms) keep.push_back(t0);
         }
         st.tracks.swap(keep);
     }
@@ -308,6 +304,7 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
                 std::memcpy(&h, rs[2 * i + 1].data.data(), 4);
                 if (std::isfinite(h) && h >= -0.01f && h <= 1.5f) hp = std::clamp(h, 0.f, 1.f);
             }
+            if (t.anchor && hp <= 0.01f) continue; // dead
             Entity e;
             e.id = ai_entity_id_base | t.handle;
             e.kind = EntityKind::AI;
@@ -315,7 +312,6 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
             if (const char *nm = games::ref_tables::ai_display_name(t.def_id, 0)) e.name = nm;
             else if (known_ai_def(t.def_id)) e.name = "AI";
             else { char nb[24]; std::snprintf(nb, sizeof nb, "AI %08X", t.def_id); e.name = nb; }
-            if (t.anchor && hp <= 0.01f) continue; // dead
             e.health = hp * 100.f;
             const double fz = double(f[2]) + double(ai_pos_z_offset);
             e.feet = baseline::Vec3{double(f[0]), double(f[1]), fz};
