@@ -1177,3 +1177,24 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   (live-verified direct chain, layout, 14-joint local-rig tables, camera two-object
   aspect/dynamic FOV notes, colleague health/name fields with open base object,
   update-recovery recipe), README index, docs/05 update; pushed d626319.
+
+## 2026-12-20 - ref live state + debug HTTP captured (docs/REF-LIVE-STATE.md)
+
+- ref Universal attached to Marathon (PID 30116): read its payload state
+  (payload `~<pid>.tmp` base 0x7FFBA4000000; state RVA 0xCC2DF8, 0x12EF0 bytes)
+  via ReadProcessMemory and all its localhost debug HTTP endpoints
+  (127.0.0.1:27183) via scripts/ref_live_capture.py.
+- State anchors: game base, PlayerArray header 0x34F047C0, master/roster
+  header 0x34600F28..38, poolB global 0x3659B6B0.  Cached vectors: 32x0x370
+  PlayerArray copy, 0x180 AI records (handle +0x10, def_id +0x1C, name_hash
+  +0x20, ASCII name +0x24), 0x180 world objects (turret/claymore), 0x150 SObjects.
+- HTTP dumps: /entities (names, normalized health/shield, downed_va,
+  pose_handle, shell_pose_entity, shell_hull_entity, entity_root=slot row),
+  /ai, /loot, /skeletons, /doors, /quests, /quest_targets, /modules, /regions.
+  Health layouts are signature-validated stat tables with per-entity anchors
+  (player +0x1968..0x2098, AI +0x1F18/+0x2278/+0x22D8); names are plain ASCII
+  in a heap name cluster (0x13209931148..0x13209932A38, name at block+0x30).
+- Captures saved in workspace ref-live-capture/ (1846-full, 1855, 1900-match).
+  Sanitized write-up in marathon-layout-notes docs/23 (pushed d349365) and
+  docs/REF-LIVE-STATE.md.  New Ghidra project ghidra_ref_new for the Dec 19
+  20:50 payload; helper scripts REFScan/REFRefs/REFStr/DecompFile.
