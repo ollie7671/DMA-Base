@@ -64,7 +64,8 @@ inline constexpr std::uint32_t slot_off_player_id = 0x18;
 inline constexpr std::uint64_t name_cluster_candidate = 0x13209931140ULL;
 inline constexpr std::uint32_t name_entry_stride = 0x1C8, name_entry_count = 16;
 inline constexpr std::uint32_t name_off_magic = 0x08, name_off_pid = 0x20, name_off_text = 0x30;
-inline constexpr std::uint64_t name_magic = 0xBEEF357F2486568BULL;
+inline constexpr std::uint64_t name_magic = 0xBEEF357F2486568BULL; // example value; only the top 0xBEEF is fixed
+inline constexpr std::uint16_t name_magic_prefix = 0xBEEF;       // low 48 bits are randomized per game session
 inline constexpr double names_refresh_ms = 2000.0;
 
 // Local rig 14-joint tables (contract order: pelvis, chest, neck, head, l_sh, l_el, l_hand,
@@ -233,7 +234,7 @@ inline void ensure_names(Backend &backend, State &st, double now) {
         const auto *e = rs[i].data.data();
         std::uint64_t magic = 0;
         std::memcpy(&magic, e + name_off_magic, 8);
-        if (magic != name_magic) continue;
+        if ((magic >> 48) != name_magic_prefix) continue;
         std::uint32_t pid = 0;
         std::memcpy(&pid, e + name_off_pid, 4);
         char buf[48]{};

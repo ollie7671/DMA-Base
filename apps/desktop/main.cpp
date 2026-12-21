@@ -336,16 +336,43 @@ std::filesystem::path find_memprocfs_dir() {
     }
     std::error_code ec;
     const std::filesystem::path home = std::getenv("USERPROFILE") ? std::filesystem::path(std::getenv("USERPROFILE")) : std::filesystem::path();
+    long long scanned = 0;
+    std::string scan_err;
     if (!home.empty()) {
         const auto downloads = home / "Downloads";
         if (std::filesystem::exists(downloads, ec)) {
             try {
-                for (const auto &e : std::filesystem::directory_iterator(downloads, ec)) {
-                    const auto name = e.path().filename().string();
-                    if (e.is_directory(ec) && name.rfind("MemProcFS", 0) == 0) cands.push_back(e.path());
+                std::error_code iec;
+                for (const auto &e : std::filesystem::directory_iterator(downloads, iec)) {
+                    ++scanned;
+                    try {
+                        // Wide filename: narrow .string() throws on non-ANSI names elsewhere in Downloads
+                        // ("No mapping for the Unicode character exists in the target multi-byte code page").
+                        const auto name = e.path().filename().wstring();
+                        std::error_code dec;
+                        if (e.is_directory(dec) && name.rfind(L"MemProcFS", 0) == 0) cands.push_back(e.path());
+                    } catch (...) {
+                    }
                 }
+                if (iec) scan_err = iec.message();
+            } catch (const std::exception &ex) {
+                scan_err = ex.what();
             } catch (...) {
+                scan_err = "unknown";
             }
+        }
+    }
+    std::string dbg;
+    for (const auto &c : cands) {
+        const bool o = ok(c);
+        dbg += " cand=" + c.u8string() + (o ? " OK" : " no");
+    }
+    if (const char *tmp = std::getenv("TEMP"); tmp) {
+        std::string lp = std::string(tmp) + "\\goji-findmp.txt";
+        if (FILE *f = nullptr; fopen_s(&f, lp.c_str(), "w") == 0 && f) {
+            std::fprintf(f, "home=%s downloads_exists=%d scanned=%lld scan_err=%s candidates=%zu%s\n", home.u8string().c_str(),
+                         int(std::filesystem::exists(home / "Downloads", ec)), scanned, scan_err.c_str(), cands.size(), dbg.c_str());
+            std::fclose(f);
         }
     }
     for (const auto &c : cands)
@@ -431,12 +458,24 @@ Options parse_options(Surface &s) {
         std::filesystem::path prof = "profiles\\marathon-camera-test.json";
         if (!std::filesystem::exists(prof, ec)) prof = "profiles\\marathon.template.json";
         const auto mp = find_memprocfs_dir();
-        if (std::filesystem::exists(prof, ec) && !mp.empty()) {
+        const bool prof_ok = std::filesystem::exists(prof, ec);
+        if (prof_ok && !mp.empty()) {
             o.demo = false;
             o.preview = false;
             o.profile_path = prof;
             o.profile_given = true;
             o.runtime_dir = mp.u8string();
+        }
+        // Launch diagnostics: why the no-argument launch chose live or demo.
+        {
+            const char *tmp = std::getenv("TEMP");
+            std::string lp = std::string(tmp ? tmp : ".") + "\\goji-launch.txt";
+            if (FILE *f = nullptr; fopen_s(&f, lp.c_str(), "w") == 0 && f) {
+                std::fprintf(f, "no_args=%d prof_ok=%d prof=%s mp=%s demo=%d cwd=%s\n", int(no_args), int(prof_ok),
+                             prof.u8string().c_str(), mp.u8string().c_str(), int(o.demo),
+                             std::filesystem::current_path(ec).u8string().c_str());
+                std::fclose(f);
+            }
         }
     }
     return o;

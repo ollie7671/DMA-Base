@@ -1229,3 +1229,16 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   updated; box top / skeleton head joint now uses it.  (Live crouch: head 0.91 m.)
 - HP still hardcoded 100: health lives in ref's per-player "player table" stat object
   (anchor varies per player) - not yet wired.
+
+## 2026-12-20 (4) - no-arg launch fell into DEMO (Downloads unicode filename) + name magic is per-session 0xBEEF
+
+- "no ESP at all": GojiWare ran in DEMO because find_memprocfs_dir() returned empty
+  (directory_iterator over Downloads threw on a non-ANSI filename when calling
+  filename().string()); now uses filename().wstring() per entry and logs the launch
+  decision to %TEMP%\goji-launch.txt / goji-findmp.txt.  Live launch verified (pid
+  17544 attached PID 30116, dir=10/0, names=12/16, entities carry names).
+- Name cluster magic: only the high 16 bits 0xBEEF are fixed; low 48 are randomized
+  per session (was 0xbEEF357f2486568b, now 0xbeefa826e279cc66).  ensure_names checks
+  (magic >> 48) == 0xBEEF.  Verified live: names=12/16 mapped to entities (MidevalNASA,
+  griffball343, ...).
+- debug line now prints entity name=; head heights now ~1.4 m above feet (head bone 14).

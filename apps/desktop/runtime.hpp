@@ -187,8 +187,8 @@ public:
                                         std::fprintf(f, "status: %s\nworld_ready: %d entities: %zu sample_ms: %.1f tick_max_ms: %.0f\n", snapshot.status.c_str(), int(snapshot.world_ready), snapshot.entities.size(), snapshot.sample_ms, dbg_max_tick_ms);
                                         dbg_max_tick_ms = 0;
                                         for (const auto &e : snapshot.entities) {
-                                            std::fprintf(f, "entity id=%llx label=%s kind=%s rig=%u health=%.1f bones=%zu feet=(%.2f,%.2f,%.2f) head=(%.2f,%.2f,%.2f)\n",
-                                                (unsigned long long)e.id, e.label.c_str(), baseline::entity_kind_name(e.kind),
+                                            std::fprintf(f, "entity id=%llx label=%s name=%s kind=%s rig=%u health=%.1f bones=%zu feet=(%.2f,%.2f,%.2f) head=(%.2f,%.2f,%.2f)\n",
+                                                (unsigned long long)e.id, e.label.c_str(), e.name.c_str(), baseline::entity_kind_name(e.kind),
                                                 unsigned(e.rig_bones), e.health, e.bones.size(), e.feet.x, e.feet.y, e.feet.z, e.head.x, e.head.y, e.head.z);
                                             for (std::size_t i = 0; i < e.bones.size(); ++i)
                                                 std::fprintf(f, "  bone %zu: %.3f %.3f %.3f\n", i, e.bones[i].x, e.bones[i].y, e.bones[i].z);
