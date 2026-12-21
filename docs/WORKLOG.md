@@ -1198,3 +1198,21 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   Sanitized write-up in marathon-layout-notes docs/23 (pushed d349365) and
   docs/REF-LIVE-STATE.md.  New Ghidra project ghidra_ref_new for the Dec 19
   20:50 payload; helper scripts REFScan/REFRefs/REFStr/DecompFile.
+
+## 2026-12-20 (2) - steal ref work into GojiWare: player names (cluster) + AI name table + AI chain notes
+
+- Player names now come from the game-heap name cluster ref resolved: 16 entries x
+  0x1C8 at candidate 0x13209931140; entry+0x08 magic 0xBEEF357F2486568B,
+  +0x20 player id, +0x30 ASCII name.  PlayerArray slot +0x18 (u32) is the
+  player id (validated live via ref /read + /entities).  direct_skeleton now
+  reads the cluster every 2 s (ensure_names), maps pid -> name into the new
+  Entity.name, draw_entities shows the name above the player (falls back to
+  "player" when the cluster is absent).  feed status shows names=N.
+- ref AI name table (type_hash/def_id/name_hash -> UESC ...) added as
+  include/baseline/games/ref_tables.hpp (for the AI ESP pass).
+- AI entity chain identified via ref's poolB: /ai handle resolves to desc id
+  0x209087E component (+0x04 def_id, +0x1F18 health 1.0); handle sits at
+  master-table entry +0x4C (pool 0x1338AD9EE80 stride 0x150 0x2000 entries,
+  header RVA 0x34600F28).  Position field not pinned yet.
+- skeleton_tests + ctest 18/18 pass; exe copied to GojiWare-LATEST (live
+  verification pending FPGA free from ref).

@@ -54,6 +54,19 @@ inline constexpr double desc_refresh_ms = 1000.0;
 inline constexpr double standing_height = 1.66, big_rig_height = 2.27;
 inline constexpr std::uint64_t entity_id_base = 0x44520000ULL; // direct entity id = base + array slot
 
+// Player identity: PlayerArray slot +0x18 (u32, duplicated at +0x28) is the player id
+// (== ref /entities "player_id").  Player names live in a separate game-heap "name cluster"
+// of 16 entries x 0x1C8 bytes: entry+0x08 magic 0xBEEF357F2486568B, entry+0x20 player id,
+// entry+0x30 ASCII name.  Observed live (PID 30116) at 0x13209931140 (ref's names.cache
+// stores cluster+8 and cluster+8+16*0x1C8).  Discovery is by the magic; the candidate is
+// tried first and validated, names stay empty when it is not there.
+inline constexpr std::uint32_t slot_off_player_id = 0x18;
+inline constexpr std::uint64_t name_cluster_candidate = 0x13209931140ULL;
+inline constexpr std::uint32_t name_entry_stride = 0x1C8, name_entry_count = 16;
+inline constexpr std::uint32_t name_off_magic = 0x08, name_off_pid = 0x20, name_off_text = 0x30;
+inline constexpr std::uint64_t name_magic = 0xBEEF357F2486568BULL;
+inline constexpr double names_refresh_ms = 2000.0;
+
 // Local rig 14-joint tables (contract order: pelvis, chest, neck, head, l_sh, l_el, l_hand,
 // r_sh, r_el, r_hand, l_knee, l_foot, r_knee, r_foot). Derived live from the standing idle
 // pose of the 40/30/26-bone local rigs: the 26-bone rig is the 40-bone rig with 14 helper bones
@@ -98,6 +111,12 @@ struct State {
     std::vector<Entity> entities; // published by the feed this tick
     int ok = 0, fail = 0, reused = 0, rejected = 0, desc_refresh = 0;
     double step_ms = 0;
+    // Player-name cluster (roster names): refreshed every names_refresh_ms.
+    std::uint64_t name_cluster = 0;
+    bool names_ok = false;
+    double names_ms = -1e9;
+    std::size_t names_named = 0;
+    std::vector<std::pair<std::uint32_t, std::string>> names;
 };
 
 inline double now_ms() {
@@ -180,6 +199,64 @@ inline void ensure_rows(Backend &backend, State &st, const std::vector<std::uint
     }
 }
 
+// Refresh the player-name cluster (player_id -> ASCII display name). One read of 16 entries;
+// entries are validated by the 64-bit magic and the name must be printable ASCII. Names stay
+// empty (label fallback) when the cluster is not at the candidate address.
+inline void ensure_names(Backend &backend, State &st, double now) {
+    if (st.names_ok && now - st.names_ms < names_refresh_ms) return;
+    st.names_ms = now;
+    if (!st.name_cluster) st.name_cluster = name_cluster_candidate;
+    std::vector<Read> rs;
+    rs.emplace_back(st.name_cluster, name_entry_count * name_entry_stride);
+    bool called = true;
+    try {
+        backend.read_many(rs, Phase::Details);
+    } catch (...) {
+        called = false;
+    }
+    if (!called || rs.empty() || !rs[0].ok() || rs[0].data.size() != std::size_t(name_entry_count) * name_entry_stride) {
+        st.names_ok = false;
+        st.names_named = 0;
+        st.names.clear();
+        return;
+    }
+    const auto *blob = rs[0].data.data();
+    st.names.clear();
+    st.names_named = 0;
+    for (std::uint32_t i = 0; i < name_entry_count; ++i) {
+        const auto *e = blob + std::size_t(i) * name_entry_stride;
+        std::uint64_t magic = 0;
+        std::memcpy(&magic, e + name_off_magic, 8);
+        if (magic != name_magic) continue;
+        std::uint32_t pid = 0;
+        std::memcpy(&pid, e + name_off_pid, 4);
+        char buf[48]{};
+        std::memcpy(buf, e + name_off_text, sizeof(buf));
+        std::string name;
+        for (char ch : buf) {
+            if (ch == '\0') break;
+            const auto c = static_cast<unsigned char>(ch);
+            if (c < 0x20 || c > 0x7e) {
+                name.clear();
+                break;
+            }
+            name.push_back(ch);
+            if (name.size() >= 32) break;
+        }
+        if (pid != 0 && !name.empty()) {
+            st.names.emplace_back(pid, std::move(name));
+            ++st.names_named;
+        }
+    }
+    st.names_ok = st.names_named > 0;
+}
+
+inline const std::string *lookup_name(const State &st, std::uint32_t pid) {
+    for (const auto &kv : st.names)
+        if (kv.first == pid) return &kv.second;
+    return nullptr;
+}
+
 inline Vec3 qrot(const float q[4], const float p[3]) {
     const double x = q[0], y = q[1], z = q[2], w = q[3];
     const double vx = p[0], vy = p[1], vz = p[2];
@@ -217,17 +294,21 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
         int index;
         float root[3];
         std::uint32_t pose;
+        std::uint32_t pid;
     };
     std::vector<Item> items;
     for (std::size_t i = 0; i < arr.players.size(); ++i) {
         const auto &p = arr.players[i];
         if (p.local || p.index < 0 || p.index >= static_cast<int>(player_array::slots)) continue;
-        std::uint32_t pose = 0;
-        std::memcpy(&pose, raw.data() + std::size_t(p.index) * player_array::stride + slot_off_pose_handle, 4);
+        const auto *row = raw.data() + std::size_t(p.index) * player_array::stride;
+        std::uint32_t pose = 0, pid = 0;
+        std::memcpy(&pose, row + slot_off_pose_handle, 4);
+        std::memcpy(&pid, row + slot_off_player_id, 4);
         if (pose == 0 || pose == 0xffffffffu) continue;
-        items.push_back({i, p.index, {p.pos[0], p.pos[1], p.pos[2]}, pose});
+        items.push_back({i, p.index, {p.pos[0], p.pos[1], p.pos[2]}, pose, pid});
     }
     if (items.empty()) return 0;
+    ensure_names(backend, st, now);
 
     // Transient failure of a slot whose SObject handle is unchanged: reuse the last good skeleton,
     // re-anchored to the fresh PlayerArray root (no flicker / empty skeleton).
@@ -273,6 +354,7 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
         int index;
         float root[3];
         std::uint32_t pose;
+        std::uint32_t pid;
         float quat[4];
         std::uint32_t skh;
         std::uint64_t raw_skel; // dataBase + stride * slot
@@ -326,6 +408,7 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
                 c.index = so[k].it->index;
                 std::memcpy(c.root, so[k].it->root, 12);
                 c.pose = so[k].it->pose;
+                c.pid = so[k].it->pid;
                 std::memcpy(c.quat, q, 16);
                 c.skh = skh;
                 cands.push_back(c);
@@ -490,6 +573,7 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
             e.id = entity_id_base + static_cast<std::uint64_t>(c.index & 0xFFFF);
             e.kind = player ? EntityKind::Player : EntityKind::AI;
             e.label = player ? "player" : "ai";
+            if (const auto *nm = lookup_name(st, c.pid)) e.name = *nm;
             e.health = 100.f;
             e.rig_bones = static_cast<std::uint16_t>(c.count);
             e.bones.reserve(14);

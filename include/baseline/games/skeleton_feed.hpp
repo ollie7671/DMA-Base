@@ -640,6 +640,7 @@ inline std::string feed_status(const FeedState &st, bool cam) {
            " dir=" + std::to_string(st.direct.ok) + "/" + std::to_string(st.direct.fail) + " dirents=" +
            std::to_string(st.direct.entities.size()) + " dreuse=" + std::to_string(st.direct.reused) +
            " drej=" + std::to_string(st.direct.rejected) + " ddesc=" + std::to_string(st.direct.desc_refresh) +
+           " names=" + std::to_string(st.direct.names_named) +
            " win=" + [&] { char wb[24]; std::snprintf(wb, sizeof wb, "0x%llx", static_cast<unsigned long long>(st.window_start)); return std::string(wb); }() +
            " autowin=" + std::to_string(st.auto_window) +
            " hunt=" + (st.hunt_cursor ? [&] { char hb[24]; std::snprintf(hb, sizeof hb, "0x%llx", static_cast<unsigned long long>(st.hunt_cursor)); return std::string(hb); }() : std::string("-"));

@@ -994,7 +994,7 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
         if (show_label) {
             std::string label;
             if (show_name) {
-                label = e.label;
+                label = e.name.empty() ? e.label : e.name;
                 label += " | " + std::to_string(static_cast<int>(std::clamp(e.health, 0.f, 1000000.f))) + " HP";
             }
             if (show_dist) {

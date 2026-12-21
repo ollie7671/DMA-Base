@@ -263,6 +263,33 @@ baked into the ref payload `.rdata` (e.g. "UESC Recruit" at payload RVA
 captured in `/ai`.)  For GojiWare the table can be embedded as a static
 hash->name map, with the hash fallback shown if unknown.
 
+## 4c. AI entity chain found through ref's poolB (live 2026-12-20 19:xx)
+
+The `/ai` handle is a **poolB handle** and resolves:
+
+- `handle 0x76F804AE` -> desc row `0x3C0` (row = (h>>13)&0x3FF), slot `0x4AE`,
+  desc `{base 0x1338B342D00, stride 0x20, mask 0xFFFFFFFF, id 0x209087E}`;
+  back-pointer -> **AI entity component** `0x1338DDE08F0` (same back-pointer
+  rule as the skeleton descriptor).
+- component `+0x04` = `def_id` (`0x80A97319` = UESC Grenadier, matches
+  `/ai`), `+0x30` = `0x80A961F3`, `+0x34` = `0x80809FB7` (name/type hash?),
+  `+0x1F18` = `0x3F800000` (1.0f = health, matches `/ai health 1.0`; the
+  `/ai` "Health layout found AI ... anchor=+0x1F18" line).
+- position floats around `component + 0x8F0` / `+0x910` / `+0xB20`
+  (e.g. 109.108, 5.570, -10.004 vs `/ai` x=109.146 y=5.339 z=-10.5);
+  the exact field and the anchor variants (+0x2278 / +0x22D8) are not pinned
+  yet.
+- Where the handle comes from: the **master-table pool** (`0x1338AD9EE80`,
+  stride 0x150, 0x2000 entries) holds a 0x150 entry per pose/AI object; the
+  AI handle sits at **entry + 0x4C** (hit for `0x76F804AE` at
+  `0x1338AEB89EC` -> entry 3434 @ `0x1338AEB89A0`), type hash at entry+0x80
+  (`0x80A8E093`), self handle at +0x0C, quat-like floats at +0xC0.  ref's
+  `ai_pool_count 6583` == master header `+0x18` (`0x19B7`), so its AI
+  discovery walks these 0x2000 pool entries (`ai_discovery_cursor`).
+  This is the game-side AI source for GojiWare: master header RVA
+  `0x34600F28` -> pool ptr; entry+0x4C handle -> desc id 0x209087E ->
+  component -> def_id/health/position.
+
 ## 5. Reproduce
 
 - `python scripts/ref_live_capture.py --out <dir>` while ref is attached

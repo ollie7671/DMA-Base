@@ -1,4 +1,5 @@
 #include "baseline/games/skeleton_feed.hpp"
+#include "baseline/games/ref_tables.hpp"
 #include <cmath>
 #include <iostream>
 #include <map>
@@ -222,6 +223,16 @@ void test_direct_chain() {
     arr.raw.assign(std::size_t(player_array::stride) * player_array::slots, 0);
     {
         std::memcpy(arr.raw.data() + 4 * player_array::stride + skeleton::direct::slot_off_pose_handle, &pose, 4);
+        // player id -> name cluster entry (magic, pid at +0x20, ASCII name at +0x30)
+        const std::uint64_t tmp_magic = skeleton::direct::name_magic;
+        const std::uint32_t pid = 0x71752DAC;
+        std::memcpy(arr.raw.data() + 4 * player_array::stride + skeleton::direct::slot_off_player_id, &pid, 4);
+        auto &nc = m->blocks[skeleton::direct::name_cluster_candidate];
+        nc.assign(std::size_t(skeleton::direct::name_entry_count) * skeleton::direct::name_entry_stride, 0);
+        auto *e = nc.data() + 3 * skeleton::direct::name_entry_stride;
+        std::memcpy(e + skeleton::direct::name_off_magic, &tmp_magic, 8);
+        std::memcpy(e + skeleton::direct::name_off_pid, &pid, 4);
+        std::memcpy(e + skeleton::direct::name_off_text, "Karna", 5);
         player_array::Slot s;
         s.index = 4;
         s.local = false;
@@ -235,6 +246,7 @@ void test_direct_chain() {
     CHECK(skeleton::direct::step(bk, base, arr, ds) == 1 && ds.entities.size() == 1);
     CHECK(ds.entities[0].bones.size() == 14 && ds.entities[0].rig_bones == 26);
     CHECK(ds.entities[0].kind == EntityKind::Player && ds.entities[0].label == "player");
+    CHECK(ds.names_named == 1 && ds.names_ok && ds.entities[0].name == "Karna");
     CHECK(near(ds.entities[0].feet.x, 10.0) && near(ds.entities[0].feet.z, 30.0));
     CHECK(near(ds.entities[0].head.z, 31.66) && near(ds.entities[0].bones[3].z, 31.66));
     CHECK(near(ds.entities[0].bones[6].x, 10.3) && near(ds.entities[0].bones[6].y, 20.1));
@@ -271,6 +283,9 @@ void test_direct_chain() {
     CHECK(m40 == (std::array<int, 14>{2, 18, 20, 1, 24, 28, 33, 26, 30, 35, 7, 13, 9, 16}));
     // all PlayerArray rig counts (character models 26/28/30/40) are players -> kind Player
     CHECK(skeleton::direct::is_player_rig(26) && skeleton::direct::is_player_rig(30) && skeleton::direct::is_player_rig(40));
+    // ref-derived AI name table (hash -> display name)
+    CHECK(games::ref_tables::ai_display_name(0x80A97319u, 0x8D9CB3B4u) == std::string("UESC Grenadier"));
+    CHECK(games::ref_tables::ai_display_name(0x80A636E6u, 0xB924EAC8u) == std::string("UESC Recruit"));
 }
 }
 
