@@ -1330,3 +1330,11 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   drawn when visuals.player_list is on (main.cpp).
 - ctest 18/18, exe copied.  Note: slot +0x120 team values still to be verified live in a team
   match (outpost/lobby may show all same team).
+
+## 2026-12-20 (12) - team id = PlayerArray slot +0x130 (not +0x120)
+
+- Live probe: slot +0x120 is a random per-player id, not team.  +0x130 is the team id:
+  local Mr.Manatee and Geosix share 14 while all other lobby players differ (9,8,13,15...).
+  +0x134 looks like a secondary/squad value (0xffffffff when absent).
+  player_array::off_team 0x120 -> 0x130; Entity.team from it verified live: Geosix team=1,
+  others team=0.  Debug line now prints team=.

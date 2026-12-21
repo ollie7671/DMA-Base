@@ -33,7 +33,7 @@ inline constexpr std::uint64_t rva_player_list = 0x34F047C8ULL;
 inline constexpr std::uint64_t rva_local_pos = 0x369A9560ULL;
 inline constexpr std::uint64_t rva_view_matrix = 0x3526EF50ULL;
 inline constexpr std::uint32_t stride = 0x370, slots = 32;
-inline constexpr std::uint32_t off_enc = 0x100, off_key_rva = 0x124, off_team = 0x120, off_plain = 0x310;
+inline constexpr std::uint32_t off_enc = 0x100, off_key_rva = 0x124, off_team = 0x130, off_plain = 0x310; // +0x130 = team id (live: teammates share it); +0x134 = squad/secondary id
 inline constexpr std::uint64_t max_key_rva = 0x24000000ULL; // module image span holding the key stubs
 
 struct Slot {
