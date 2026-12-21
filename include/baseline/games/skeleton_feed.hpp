@@ -1147,6 +1147,11 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             if (covered) continue;
             const std::uint64_t id = 0x504C0000ULL + static_cast<std::uint64_t>(p.index & 0xFFFF);
             auto with_name = [&](Entity e) {
+                bool have_local_team = false;
+                std::uint32_t local_team = 0;
+                for (const auto &pl : st.arr.players)
+                    if (pl.local) { local_team = pl.team; have_local_team = true; break; }
+                e.team = have_local_team && p.team == local_team;
                 if (st.arr.raw.size() == std::size_t(player_array::stride) * player_array::slots &&
                     p.index >= 0 && p.index < static_cast<int>(player_array::slots)) {
                     std::uint32_t pid = 0;

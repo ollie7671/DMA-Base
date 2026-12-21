@@ -696,6 +696,9 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
         if (runtime.show_entities && runtime.snapshot)
             goji_app::draw_entities(bg, runtime.snapshot.get(), settings, &state.cfg().visuals, true, {0, 0},
                                     io.DisplaySize, 1.f);
+        if (runtime.show_entities && runtime.snapshot && state.cfg().visuals.player_list)
+            goji_app::draw_player_list(bg, runtime.snapshot.get(), settings, &state.cfg().visuals,
+                                       {16.f, 44.f}, 1.f);
         if (!runtime.menu_visible && !capture)
             bg->AddText(ImGui::GetFont(), 15.f * ui.scale, {16.f * ui.scale, 14.f * ui.scale},
                         IM_COL32(255, 255, 255, 210),

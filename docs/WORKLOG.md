@@ -1312,3 +1312,21 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
 - ai::step: 4 extra scatter stages (pose -> skeleton entry -> counts -> bones), FK
   world = root + qrot(quat, local); e.bones = 14 joints, e.head = head joint; status
   aiskel=<n>.  Live: 25 AI entities all bones=14, aiskel=25, tick 10 ms.
+
+## 2026-12-20 (11) - Team ESP category + Server player list (team colour coded)
+
+- visuals: new ActorStyle `team` (same fields as players/ai: enabled, box, corner, fill, box thickness,
+  colour, name, distance, health, skeleton, label size, skeleton thickness...), default colour green
+  (0.38,1,0.55); encode/decode/validate/preset profiles include team + player_list; snapshot-look
+  apply includes team.
+- Entity.team: direct chain compares PlayerArray slot +0x120 team with the local player's slot
+  team; synthetic fallback entities do the same. draw_entities picks vis->team for teammates
+  (vis->players = enemy players, vis->ai = AI); filters/previews per tab updated.
+- Visuals tabs: Players | Team | Enemies | World | Server.  Team tab = full per-category style
+  editor (same controls as Players/Enemies).  Server tab = player list of every player in the
+  snapshot sorted team-first then distance, colour-coded by team colour (default green vs rose,
+  or the custom category colour), with health + distance; toggle "Show on overlay".
+  Overlay: goji_app::draw_player_list (top-left panel "PLAYERS N", colour dot + name + HP + dist)
+  drawn when visuals.player_list is on (main.cpp).
+- ctest 18/18, exe copied.  Note: slot +0x120 team values still to be verified live in a team
+  match (outpost/lobby may show all same team).

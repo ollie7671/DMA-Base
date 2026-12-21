@@ -97,10 +97,10 @@ void UI::header() {
 void UI::title() {
     text(102, 111, pages[state.page], white, 27, bold);
     if (state.page == 0) {
-        const int widths[] = {90, 86, 75};
-        float x = 228;
-        fill(207, 99, 1, 24, edge);
-        for (int i = 0; i < 3; ++i) {
+        const int widths[] = {90, 72, 86, 76, 84};
+        float x = 222;
+        fill(201, 99, 1, 24, edge);
+        for (int i = 0; i < 5; ++i) {
             float w = float(widths[i]);
             if (hit(visualTabs[i], x, 93, w, 36))
                 state.tab = i;
@@ -160,9 +160,12 @@ void UI::searchBox() {
         {0, 0, "Visuals / Players"}, {0, 0, "Player box style and thickness"},
         {0, 0, "Player box color and fill"}, {0, 0, "Player name, distance and health bar"},
         {0, 0, "Player skeleton and label size"}, {0, 0, "Draw category filter"},
-        {0, 1, "Enemies / draw category"}, {0, 1, "Enemy box style, color, skeleton"},
-        {0, 1, "Enemy name, distance and health bar"}, {0, 2, "World / Radar"},
-        {0, 2, "Radar range"}, {0, 2, "Radar labels and distance"}, {0, 2, "Radar camera FOV wedge"},
+        {0, 1, "Team / teammate box style, color, skeleton"},
+        {0, 1, "Team name, distance and health bar"},
+        {0, 2, "Enemies / draw category"}, {0, 2, "Enemy box style, color, skeleton"},
+        {0, 2, "Enemy name, distance and health bar"}, {0, 3, "World / Radar"},
+        {0, 3, "Radar range"}, {0, 3, "Radar labels and distance"}, {0, 3, "Radar camera FOV wedge"},
+        {0, 4, "Server / player list"}, {0, 4, "Overlay player list"},
         {1, 0, "Aim / Aimbot"}, {1, 0, "Enable aimbot"}, {1, 0, "Aim at live skeleton"},
         {1, 0, "Activation and local key"}, {1, 0, "Target bone and priority"}, {1, 0, "Aim cones"},
         {1, 0, "Response / half-life / speed / acceleration"}, {1, 0, "Counts per tick and stale threshold"},

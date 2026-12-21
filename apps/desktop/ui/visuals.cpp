@@ -21,7 +21,7 @@ SnapshotLook snapshot_look(const goji_app::UiProfile &p) {
 // controls changes, both live categories (Players, AI) inherit the new look; the Players / AI
 // tabs can then be tuned independently.
 void apply_snapshot_look(goji_app::UiProfile &p) {
-    for (auto *a : {&p.visuals.players, &p.visuals.ai}) {
+    for (auto *a : {&p.visuals.players, &p.visuals.team, &p.visuals.ai}) {
         a->box = p.settings.boxes;
         a->corner = p.settings.corner_boxes;
         a->fill = p.settings.filled;
@@ -39,7 +39,7 @@ void apply_snapshot_look(goji_app::UiProfile &p) {
 void UI::visual() {
     auto &p = state.cfg();
     auto &vis = p.visuals;
-    const bool world = state.tab == 2, snapshotTab = state.tab == 3;
+    const bool world = state.tab == 3, snapshotTab = false, server = state.tab == 4;
     constexpr float x = 123, w = 443;
     ImGui::PushID(state.tab);
     if (snapshotTab) {
@@ -75,6 +75,51 @@ void UI::visual() {
         toggle("Read skeleton", p.settings.skeletons, x, 575, w);
         toggle("Corner box", p.settings.corner_boxes, x, 616, w);
         if (!(before == snapshot_look(p))) apply_snapshot_look(p);
+    } else if (server) {
+        // Visuals > Server: player list of everyone in the round, colour coded by team.
+        card(102, 151, 932, 489, "Server player list", Icon::User);
+        auto snap = host.runtime ? host.runtime->snapshot : nullptr;
+        const bool have = snap && snap->world_ready;
+        toggle("Show on overlay", vis.player_list, 900, 178, 40, false);
+        tip("Draw the player list on the overlay as well");
+        baseline::Vec3 eye{};
+        const bool have_eye = have && baseline::skeleton::camera_eye_from_vp(snap->view_projection, eye);
+        struct Row { const baseline::Entity *e; double dist; };
+        std::vector<Row> rows;
+        if (have)
+            for (const auto &e : snap->entities) {
+                if (e.kind == baseline::EntityKind::AI) continue;
+                double dist = 0;
+                if (have_eye) { const double dx = e.feet.x - eye.x, dy = e.feet.y - eye.y, dz = e.feet.z - eye.z; dist = std::sqrt(dx * dx + dy * dy + dz * dz); }
+                rows.push_back({&e, dist});
+            }
+        std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
+            if (a.e->team != b.e->team) return a.e->team > b.e->team;
+            return a.dist < b.dist;
+        });
+        text(123, 214, have ? "Name" : "", muted, 13, bold);
+        text(560, 214, "Team", muted, 13, bold);
+        text(690, 214, "Health", muted, 13, bold);
+        text(800, 214, "Distance", muted, 13, bold);
+        if (!have) center(568, 390, snap ? "Waiting for snapshot data" : "No snapshot", muted, 16);
+        else if (rows.empty()) center(568, 390, "No players in snapshot", muted, 16);
+        int ri = 0;
+        for (const auto &r : rows) {
+            if (ri >= 10) break;
+            const float y = 246 + ri * 34;
+            const auto &e = *r.e;
+            const auto &st = e.team ? vis.team : vis.players;
+            const Color c = st.custom_color ? ImGui::ColorConvertFloat4ToU32(ImVec4(st.color[0], st.color[1], st.color[2], 1.f))
+                                            : (e.team ? rgb(97, 255, 140) : rose);
+            dot(131, y, 5, c);
+            text(150, y, e.name.empty() ? "player" : e.name.c_str(), white, 15, bold);
+            text(560, y, e.team ? "Team" : "Enemy", c, 14, bold);
+            char hb[32]; std::snprintf(hb, sizeof hb, "%.0f HP", e.health);
+            text(690, y, hb, label, 14);
+            char db[32]; std::snprintf(db, sizeof db, "%.0f m", r.dist);
+            text(800, y, db, label, 14);
+            ++ri;
+        }
     } else if (world) {
         // Visuals > World: a real radar of the live snapshot entities (the snapshot has no loot or
         // server data, so those mock controls are gone).
@@ -101,11 +146,10 @@ void UI::visual() {
         text(x, 590, snap && snap->world_ready ? "Radar follows the snapshot camera eye and view-projection." : "Waiting for a world-ready snapshot.", muted, 13);
     } else {
         // Visuals > Players / AI: real per-category ESP style for the live snapshot entities.
-        auto &a = state.tab == 0 ? vis.players : vis.ai;
-        const bool on = state.tab == 0;
-        card(102, 151, 485, 246, on ? "Player box (live ESP)" : "Enemy box (live ESP)", Icon::Box);
+        auto &a = state.tab == 0 ? vis.players : state.tab == 1 ? vis.team : vis.ai;
+        card(102, 151, 485, 246, state.tab == 0 ? "Player box (enemy players)" : state.tab == 1 ? "Team box (teammates)" : "Enemy box (AI)", Icon::Box);
         toggle("Draw category", a.enabled, 526, 178, 40, false);
-        tip(on ? "Draw / hide live Player entities" : "Draw / hide live Enemy entities");
+        tip(state.tab == 0 ? "Draw / hide enemy players" : state.tab == 1 ? "Draw / hide teammates" : "Draw / hide AI enemies");
         toggle("Box", a.box, x, 214, w);
         int style = a.corner ? 0 : 1;
         combo("Box style", style, {"Corners", "Full"}, x, 252, w);
@@ -139,18 +183,18 @@ void UI::visual() {
 
 void UI::preview(bool big) {
     auto &p = state.cfg();
-    const bool world = state.tab == 2, snapshotTab = state.tab == 3;
+    const bool world = state.tab == 3, snapshotTab = false, server = state.tab == 4;
     const float x = big ? 12 : 605, y = big ? 12 : 151, w = big ? 1036 : 429, h = big ? 642 : 489;
     const float mid = x + w / 2, top = y + 54, bottom = y + h - 1, available = bottom - top;
-    card(x, y, w, h, world ? "Radar (live snapshot)" : snapshotTab ? "Live snapshot" : state.tab == 0 ? "Players (live snapshot)" : "AI (live snapshot)", Icon::Scan);
-    if (!snapshotTab) {
+    card(x, y, w, h, world ? "Radar (live snapshot)" : server ? "Server players" : snapshotTab ? "Live snapshot" : state.tab == 0 ? "Players (live snapshot)" : state.tab == 1 ? "Team (live snapshot)" : "AI (live snapshot)", Icon::Scan);
+    if (!snapshotTab && !server) {
         auto &vis0 = state.cfg().visuals;
         if (world) {
             if (tool("show", vis0.loot ? Icon::Eye : Icon::Hide, x + w - 67, y + 27,
                      vis0.loot ? "Hide indicators" : "Show indicators"))
                 vis0.loot = !vis0.loot;
         } else {
-            auto &a = state.tab == 0 ? vis0.players : vis0.ai;
+            auto &a = state.tab == 0 ? vis0.players : state.tab == 1 ? vis0.team : vis0.ai;
             if (tool("show", a.enabled ? Icon::Eye : Icon::Hide, x + w - 67, y + 27,
                      a.enabled ? "Hide category" : "Draw category"))
                 a.enabled = !a.enabled;
@@ -163,13 +207,45 @@ void UI::preview(bool big) {
     fill(x + 1, top, w - 2, available, black, 11);
     fill(x + 1, top, w - 2, 14, black);
     d->PushClipRect(pt(x + 1, top), pt(x + w - 1, bottom - 5), true);
+    if (server) {
+        auto snap = host.runtime ? host.runtime->snapshot : nullptr;
+        if (!snap || !snap->world_ready) {
+            center(mid, top + available * .5f, snap ? "Waiting for snapshot data" : "No snapshot", muted, 16);
+        } else {
+            struct PRow { const baseline::Entity *e; };
+            std::vector<PRow> rows;
+            for (const auto &e : snap->entities)
+                if (e.kind != baseline::EntityKind::AI) rows.push_back({&e});
+            std::sort(rows.begin(), rows.end(), [](const PRow &a, const PRow &b) { return a.e->team > b.e->team; });
+            const auto &vis0 = p.visuals;
+            int ri = 0;
+            for (const auto &r : rows) {
+                if (ri >= 14) break;
+                const auto &e = *r.e;
+                const auto &st = e.team ? vis0.team : vis0.players;
+                const Color c = st.custom_color ? ImGui::ColorConvertFloat4ToU32(ImVec4(st.color[0], st.color[1], st.color[2], 1.f))
+                                                : (e.team ? rgb(97, 255, 140) : rose);
+                const float ry = top + 24 + ri * 30;
+                dot(x + 26, ry, 5, c);
+                text(x + 42, ry, e.name.empty() ? "player" : e.name.c_str(), white, 15, bold);
+                text(x + w - 150, ry, e.team ? "Team" : "Enemy", c, 13, bold);
+                char hb[32]; std::snprintf(hb, sizeof hb, "%.0f HP", e.health);
+                right(x + w - 20, ry, hb, label, 13);
+                ++ri;
+            }
+            if (!ri) center(mid, top + available * .5f, "No players in snapshot", muted, 16);
+        }
+        d->PopClipRect();
+        return;
+    }
     if (!world) {
-        // Live snapshot preview (Snapshot tab: everything; Players / AI tabs: that category only).
+        // Live snapshot preview (team / players / AI tabs: that category only).
         auto snap = host.runtime ? host.runtime->snapshot : nullptr;
         if (snap && snap->world_ready && !snap->entities.empty()) {
             baseline::visuals::Settings filtered = p.visuals;
-            if (state.tab == 0) filtered.ai.enabled = false;
-            else if (state.tab == 1) filtered.players.enabled = false;
+            if (state.tab == 0) { filtered.team.enabled = false; filtered.ai.enabled = false; }
+            else if (state.tab == 1) { filtered.players.enabled = false; filtered.ai.enabled = false; }
+            else if (state.tab == 2) { filtered.players.enabled = false; filtered.team.enabled = false; }
             goji_app::draw_entities(d, snap.get(), p.settings, &filtered, true, pt(x + 1, top), sz(w - 2, available), s);
         } else {
             center(mid, top + available * .5f, snap ? "Waiting for snapshot data" : "No snapshot", muted, 16);
@@ -235,7 +311,7 @@ void UI::preview(bool big) {
             ImVec2 p2;
             double dist = 0;
             if (!to_radar(e.feet, p2, dist)) continue;
-            const Color c = e.kind == baseline::EntityKind::AI ? rose : accent;
+            const Color c = e.kind == baseline::EntityKind::AI ? rose : (e.team ? rgb(97, 255, 140) : accent);
             dot(p2.x, p2.y, 10, alpha(c, 50));
             dot(p2.x, p2.y, 4.5f, c);
             if (vis.radar_labels) {

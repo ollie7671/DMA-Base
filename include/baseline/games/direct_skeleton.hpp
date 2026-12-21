@@ -302,7 +302,16 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
         float root[3];
         std::uint32_t pose;
         std::uint32_t pid;
+        bool team;
     };
+    std::uint32_t local_team = 0;
+    bool have_local_team = false;
+    for (const auto &pl : arr.players)
+        if (pl.local) {
+            local_team = pl.team;
+            have_local_team = true;
+            break;
+        }
     std::vector<Item> items;
     for (std::size_t i = 0; i < arr.players.size(); ++i) {
         const auto &p = arr.players[i];
@@ -312,7 +321,7 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
         std::memcpy(&pose, row + slot_off_pose_handle, 4);
         std::memcpy(&pid, row + slot_off_player_id, 4);
         if (pose == 0 || pose == 0xffffffffu) continue;
-        items.push_back({i, p.index, {p.pos[0], p.pos[1], p.pos[2]}, pose, pid});
+        items.push_back({i, p.index, {p.pos[0], p.pos[1], p.pos[2]}, pose, pid, have_local_team && p.team == local_team});
     }
     if (items.empty()) return 0;
     ensure_names(backend, st, now);
@@ -362,6 +371,7 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
         float root[3];
         std::uint32_t pose;
         std::uint32_t pid;
+        bool team;
         float quat[4];
         std::uint32_t skh;
         std::uint64_t raw_skel; // dataBase + stride * slot
@@ -416,6 +426,7 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
                 std::memcpy(c.root, so[k].it->root, 12);
                 c.pose = so[k].it->pose;
                 c.pid = so[k].it->pid;
+                c.team = so[k].it->team;
                 std::memcpy(c.quat, q, 16);
                 c.skh = skh;
                 cands.push_back(c);
@@ -580,6 +591,7 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
             e.id = entity_id_base + static_cast<std::uint64_t>(c.index & 0xFFFF);
             e.kind = player ? EntityKind::Player : EntityKind::AI;
             e.label = player ? "player" : "ai";
+            e.team = player && c.team;
             if (const auto *nm = lookup_name(st, c.pid)) e.name = *nm;
             e.health = 100.f;
             e.rig_bones = static_cast<std::uint16_t>(c.count);

@@ -43,8 +43,8 @@ struct ActorStyle {
     std::array<float,4> color{.15f,.77f,1.f,1.f};
 };
 struct Settings {
-    ActorStyle players,ai;
-    bool loot=true,radar=true,servers=true,loot_distance=true,virtual_passthrough=false;
+    ActorStyle players,team,ai;
+    bool loot=true,radar=true,servers=true,loot_distance=true,virtual_passthrough=false,player_list=true;
     int min_rarity=0,loot_type=0; // legacy synthetic-fixture loot filters (kept for preset compatibility)
     double radar_range=30;
     // Live snapshot radar (Visuals > World): labels/distance per entity and camera FOV wedge.

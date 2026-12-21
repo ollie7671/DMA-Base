@@ -470,7 +470,7 @@ struct Runtime {
         p.settings.font_px = 14.f;
         // Visuals > Players / AI start in sync with the Snapshot tab: both categories are drawn
         // with the same defaults until the user changes a category tab (real live filters).
-        for (auto* a : {&p.visuals.players, &p.visuals.ai}) {
+        for (auto* a : {&p.visuals.players, &p.visuals.team, &p.visuals.ai}) {
             a->enabled = true;
             a->box = p.settings.boxes;
             a->corner = p.settings.corner_boxes;
@@ -490,6 +490,7 @@ struct Runtime {
             a->label_size = 14.f;
         }
         p.visuals.ai.corner = false;
+        p.visuals.team.color = {0.38f, 1.f, 0.55f, 1.f}; // teammates default green
         p.aim.aim.enabled = false;
         p.aim.key = baseline::aim::vk_lbutton; // hold left mouse button (Mouse 1) to aim
         p.aim.aim.acquire_deg = 16;
@@ -502,7 +503,7 @@ struct Runtime {
         p.aim.aim.require_visible = true;
         p.aim.aim.skip_friendly = true;
         if (i == 1) {
-            for (auto* a : {&p.visuals.players, &p.visuals.ai}) {
+            for (auto* a : {&p.visuals.players, &p.visuals.team, &p.visuals.ai}) {
                 a->health = false;
                 a->distance = false;
                 a->skeleton = false;
@@ -512,7 +513,7 @@ struct Runtime {
             p.settings.skeletons = false;
             p.settings.box_thickness = 1.f;
         } else if (i == 2) {
-            for (auto* a : {&p.visuals.players, &p.visuals.ai}) {
+            for (auto* a : {&p.visuals.players, &p.visuals.team, &p.visuals.ai}) {
                 a->box_thickness = 2.f;
                 a->fill = true;
                 a->skeleton = true;
@@ -942,7 +943,7 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
     for (const auto& e : s->entities) {
         const bool stagger = (index++ & 1) != 0;
         const baseline::visuals::ActorStyle* a =
-            vis ? (e.kind == EntityKind::AI ? &vis->ai : &vis->players) : nullptr;
+            vis ? (e.kind == EntityKind::AI ? &vis->ai : (e.team ? &vis->team : &vis->players)) : nullptr;
         if (a && !a->enabled) continue; // category filter
         const bool show_box = cfg.boxes && (!a || a->box);
         const bool show_fill = a ? a->fill : cfg.filled;
@@ -1016,6 +1017,64 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
         }
     }
     draw->PopClipRect();
+}
+
+
+// Overlay player list: every player in the snapshot (non-AI), colour coded by team, sorted
+// teammates first then by distance; shows health and distance.
+inline void draw_player_list(ImDrawList* draw, const Snapshot* s, const baseline::ui::Settings& cfg,
+                             const baseline::visuals::Settings* vis, ImVec2 origin, float scale = 1.f) {
+    if (!s || !s->world_ready) return;
+    if (std::chrono::duration<double, std::milli>(Clock::now() - s->captured).count() > cfg.stale_ms) return;
+    Vec3 eye{};
+    const bool have_eye = skeleton::camera_eye_from_vp(s->view_projection, eye);
+    struct Row {
+        const Entity* e;
+        double dist;
+    };
+    std::vector<Row> rows;
+    for (const auto& e : s->entities) {
+        if (e.kind == EntityKind::AI) continue;
+        double dist = 0;
+        if (have_eye) {
+            const double dx = e.feet.x - eye.x, dy = e.feet.y - eye.y, dz = e.feet.z - eye.z;
+            dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+        }
+        rows.push_back({&e, dist});
+    }
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
+        if (a.e->team != b.e->team) return a.e->team > b.e->team;
+        return a.dist < b.dist;
+    });
+    const float fs = 14.f * scale, line = 20.f * scale;
+    const float width = 250.f * scale, h = (30.f + rows.size() * line + 8.f) * scale;
+    draw->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + h), IM_COL32(8, 12, 18, 190), 6.f * scale);
+    draw->AddRect(origin, ImVec2(origin.x + width, origin.y + h), IM_COL32(70, 80, 100, 160), 6.f * scale);
+    char hd[48];
+    std::snprintf(hd, sizeof hd, "PLAYERS %d", static_cast<int>(rows.size()));
+    draw->AddText(nullptr, fs, ImVec2(origin.x + 10.f * scale, origin.y + 6.f * scale), IM_COL32(255, 255, 255, 235), hd);
+    float y = origin.y + 30.f * scale;
+    for (const auto& r : rows) {
+        const Entity& e = *r.e;
+        ImU32 c;
+        if (e.team) {
+            c = (vis && vis->team.custom_color)
+                    ? ImGui::ColorConvertFloat4ToU32(ImVec4(vis->team.color[0], vis->team.color[1], vis->team.color[2], 1.f))
+                    : IM_COL32(97, 255, 140, 255);
+        } else {
+            c = (vis && vis->players.custom_color)
+                    ? ImGui::ColorConvertFloat4ToU32(ImVec4(vis->players.color[0], vis->players.color[1], vis->players.color[2], 1.f))
+                    : IM_COL32(255, 94, 172, 255);
+        }
+        draw->AddCircleFilled(ImVec2(origin.x + 14.f * scale, y + fs * 0.5f), 3.5f * scale, c);
+        const std::string nm = e.name.empty() ? "player" : e.name;
+        draw->AddText(nullptr, fs, ImVec2(origin.x + 24.f * scale, y), c, nm.c_str());
+        char tail[40];
+        std::snprintf(tail, sizeof tail, "%.0f HP  %.0fm", e.health, r.dist);
+        const float tw = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0, tail).x;
+        draw->AddText(nullptr, fs, ImVec2(origin.x + width - 10.f * scale - tw, y), IM_COL32(230, 235, 245, 230), tail);
+        y += line;
+    }
 }
 
 } // namespace goji_app
