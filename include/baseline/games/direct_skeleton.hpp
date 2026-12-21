@@ -291,6 +291,18 @@ inline void ensure_names(Backend &backend, State &st, double now) {
             found = r.address + entry;
         }
         if (found) {
+            // The sweep can land on any entry of the contiguous 16-entry cluster: walk back to the first.
+            for (int k = 0; k < static_cast<int>(name_entry_count) - 1 && found > name_entry_stride; ++k) {
+                Read pr(found - name_entry_stride, 0x40);
+                if (!read_one(backend, pr.address, pr.size, pr)) break;
+                std::uint64_t m = 0; std::memcpy(&m, pr.data.data() + 8, 8);
+                if ((m >> 48) != 0xBEEF) break;
+                const char *nm = reinterpret_cast<const char *>(pr.data.data() + 0x30);
+                std::size_t len = 0; bool okn = true;
+                for (; len < 24 && nm[len]; ++len) { const unsigned char c = nm[len]; if (c < 0x20 || c >= 0x7f) { okn = false; break; } }
+                if (!okn || len < 1) break;
+                found -= name_entry_stride;
+            }
             st.name_cluster = found; st.name_cluster_used = found; st.names_scan = found; st.names_scan_done = true;
             ++st.names_scan_hits; st.names_ms = -1e9; st.names_ok = false;
             return;

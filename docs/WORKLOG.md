@@ -1529,3 +1529,13 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   direct chain rejects the tick (synthetic fallback entities then still get real names).
 - Live verified: names=2/16 discovered dynamically after start (arr=0 at that moment as the
   game was between spawns).
+
+## 2026-12-21 (8) - name cluster sweep lands mid-cluster -> walk back to first entry
+
+- The heap sweep could match any of the 16 cluster entries (names=3/16: only the tail found).
+  After a hit, ensure_names now walks backwards in 0x1C8 steps while the previous entry has
+  0xBEEF magic + a printable name, so name_cluster points at the first entry.
+  Live verified: names=6/16 and player entities show real names (ITO, dex440i4, NaMReH, puro).
+- Observed: direct chain currently rejects all candidates (dir=0/4, drej=4) -> players come
+  from the synthetic fallback (rig=0, mannequin bones), which explains skeletons not lining
+  up with animated models.  Next: fix direct-chain rejection.
