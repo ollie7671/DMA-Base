@@ -1375,3 +1375,15 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
 - `--capture` extras: optional 5th arg = initial page scroll (`Host.startScroll` ->
   `State.initial_scroll`); capture shots force the aim lab enabled/held so the reticle
   preview, prediction marker and ABCurves visualizer stream shaped ticks in screenshots.
+
+## 2026-12-20 (15) - skeleton colour swatch directly on Players / Team / Enemies tabs
+
+- Skeleton colour was only inside the small "More label settings" popup.  It is now a first-class
+  "Skeleton color" swatch row in the category style card (Players / Team / Enemies tabs), right
+  under "Box color": click the hex swatch to open the colour picker (sets custom_skeleton_color),
+  the reset icon returns to the label text colour.  color_swatch() gained an optional fallback
+  colour so the swatch previews the colour actually used when not customised (#E6F2FF = text).
+- Category card grew to 270 px (rows 212..402) and Labels & indicators moved to y=439, h=216 so
+  everything still fits without scrolling.  More popup keeps label size / skeleton toggle /
+  skeleton thickness; duplicate colour editors removed.
+- Verified via --capture Visuals page (Players tab): Skeleton color row shows #E6F2FF + reset.

@@ -136,15 +136,20 @@ bool UI::combo(const char *id, int &value, std::initializer_list<const char *> i
     text(x, cy, id);
     return choose(id, value, items.begin(), int(items.size()), x + w - 184, cy, 184);
 }
-void UI::color_swatch(const char *id, std::array<float, 4> &v, bool &vCustom, float x, float cy, float w) {
+void UI::color_swatch(const char *id, std::array<float, 4> &v, bool &vCustom, float x, float cy, float w,
+                      const std::array<float, 4> *fallback) {
     ImGui::PushID(id);
     text(x, cy, id);
     if (!vCustom) {
-        auto a = ImGui::ColorConvertU32ToFloat4(accent);
-        v[0] = a.x;
-        v[1] = a.y;
-        v[2] = a.z;
-        v[3] = 1.f;
+        if (fallback) {
+            v = *fallback; // not custom: the swatch shows the colour actually used (theme default / label colour)
+        } else {
+            auto a = ImGui::ColorConvertU32ToFloat4(accent);
+            v[0] = a.x;
+            v[1] = a.y;
+            v[2] = a.z;
+            v[3] = 1.f;
+        }
     }
     const float left = x + w - 184;
     if (hit("color", left, cy - 16, 140, 32))
@@ -166,7 +171,7 @@ void UI::color_swatch(const char *id, std::array<float, 4> &v, bool &vCustom, fl
         ImGui::EndPopup();
     }
     ImGui::PopStyleVar();
-    if (tool("reset color", Icon::Reset, x + w - 16, cy, "Use theme color"))
+    if (tool("reset color", Icon::Reset, x + w - 16, cy, fallback ? "Use default color" : "Use theme color"))
         vCustom = false;
     ImGui::PopID();
 }

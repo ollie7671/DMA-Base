@@ -147,18 +147,20 @@ void UI::visual() {
     } else {
         // Visuals > Players / AI: real per-category ESP style for the live snapshot entities.
         auto &a = state.tab == 0 ? vis.players : state.tab == 1 ? vis.team : vis.ai;
-        card(102, 151, 485, 246, state.tab == 0 ? "Player box (enemy players)" : state.tab == 1 ? "Team box (teammates)" : "Enemy box (AI)", Icon::Box);
+        card(102, 151, 485, 270, state.tab == 0 ? "Player box (enemy players)" : state.tab == 1 ? "Team box (teammates)" : "Enemy box (AI)", Icon::Box);
         toggle("Draw category", a.enabled, 526, 178, 40, false);
         tip(state.tab == 0 ? "Draw / hide enemy players" : state.tab == 1 ? "Draw / hide teammates" : "Draw / hide AI enemies");
-        toggle("Box", a.box, x, 214, w);
+        toggle("Box", a.box, x, 212, w);
         int style = a.corner ? 0 : 1;
-        combo("Box style", style, {"Corners", "Full"}, x, 252, w);
+        combo("Box style", style, {"Corners", "Full"}, x, 250, w);
         if ((style == 0) != a.corner) a.corner = style == 0;
-        slider("Thickness", a.box_thickness, 1, 5, .1f, "%.1f px", x, 292, w);
-        toggle("Fill box", a.fill, x, 332, w);
-        color_swatch("Box color", a.color, a.custom_color, x, 372, w);
-        card(102, 415, 485, 225, "Labels & indicators", Icon::Tag);
-        if (tool("extras", Icon::Sliders, 550, 442, "More label settings"))
+        slider("Thickness", a.box_thickness, 1, 5, .1f, "%.1f px", x, 288, w);
+        toggle("Fill box", a.fill, x, 326, w);
+        color_swatch("Box color", a.color, a.custom_color, x, 364, w);
+        // First-class skeleton colour swatch (reset returns to the label text colour).
+        color_swatch("Skeleton color", a.skeleton_color, a.custom_skeleton_color, x, 402, w, &p.settings.text_color);
+        card(102, 439, 485, 216, "Labels & indicators", Icon::Tag);
+        if (tool("extras", Icon::Sliders, 550, 466, "More label settings"))
             ImGui::OpenPopup("More");
         if (ImGui::BeginPopup("More")) {
             ImGui::PushItemWidth(221 * s);
@@ -169,15 +171,13 @@ void UI::visual() {
             ImGui::TextDisabled("(live 14-joint bones)");
             ImGui::TextUnformatted("Skeleton thickness");
             ImGui::SliderFloat("##bones", &a.skeleton_thickness, 1, 5, "%.1f px");
-            ImGui::Checkbox("Custom skeleton color", &a.custom_skeleton_color);
-            ImGui::ColorEdit4("Skeleton color", a.skeleton_color.data(), ImGuiColorEditFlags_NoInputs);
             ImGui::PopItemWidth();
             ImGui::EndPopup();
         }
-        toggle("Name", a.name, x, 493, w);
-        toggle("Distance", a.distance, x, 534, w);
-        toggle("Health bar", a.health, x, 575, w);
-        toggle("Read skeleton", a.skeleton, x, 616, w);
+        toggle("Name", a.name, x, 509, w);
+        toggle("Distance", a.distance, x, 545, w);
+        toggle("Health bar", a.health, x, 581, w);
+        toggle("Read skeleton", a.skeleton, x, 617, w);
     }
     preview(false);
     ImGui::PopID();

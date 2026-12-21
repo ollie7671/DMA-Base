@@ -122,7 +122,8 @@ struct UI {
                 Icon leading = Icon::Chevron, bool theme = false);
     bool combo(const char *id, int &value, std::initializer_list<const char *> items, float x, float cy,
                float w);
-    void color_swatch(const char *id, std::array<float, 4> &color, bool &custom, float x, float cy, float w);
+    void color_swatch(const char *id, std::array<float, 4> &color, bool &custom, float x, float cy, float w,
+                      const std::array<float, 4> *fallback = nullptr);
     // Custom key bind: shows the bound key name (VK code), click and press any key to rebind; Esc cancels.
     bool key_bind(const char *id, int &key, float x, float cy, float w, const int *conflict1 = nullptr,
                   const int *conflict2 = nullptr, bool lab = false);
