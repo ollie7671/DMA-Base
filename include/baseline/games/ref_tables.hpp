@@ -23,6 +23,11 @@ inline constexpr AiName ai_names[] = {
     {0x80A8E093u, 0x80A636E6u, 0xB924EAC8u, "UESC Recruit"},
     {0x80A8E093u, 0x00000000u, 0xB924EAC8u, "UESC Recruit"},
     {0x80A8E093u, 0x80AB0D66u, 0x9B7A8CFBu, "UESC TOX Warden"},
+    // def_ids confirmed from ref's [ai] log lines (name_hash not captured for these)
+    {0x80A8E093u, 0x80A97383u, 0u, "UESC Assault Cmdr"},
+    {0x80A8E093u, 0x80A62D82u, 0u, "UESC Ghost"},
+    {0x80A8E093u, 0x80A97676u, 0u, "UESC Scout"},
+    {0x80A8E093u, 0x80A96533u, 0u, "UESC Ghost Cmdr"},
 };
 
 inline const char *ai_display_name(std::uint32_t def_id, std::uint32_t name_hash) {

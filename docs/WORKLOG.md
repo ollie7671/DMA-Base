@@ -1242,3 +1242,17 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   (magic >> 48) == 0xBEEF.  Verified live: names=12/16 mapped to entities (MidevalNASA,
   griffball343, ...).
 - debug line now prints entity name=; head heights now ~1.4 m above feet (head bone 14).
+
+## 2026-12-20 (5) - AI / Enemies ESP live
+
+- AI chain implemented in include/baseline/games/ai_entities.hpp: poolB descriptor
+  row id 0x209087E (row 0x3C0, stride 0x20, mask 0xFFFFFFFF); slot handle -> backPtr
+  -> comp (comp+0x04 def_id, comp+0x20 schema, comp+0x28 posoff, pos float4 at
+  comp+posoff, health anchor by schema: 0x80A63676->0x1BB8, 0x80A961F3->0x1F18,
+  0x80A9660C->0x1F78; unknown schema one-time stat-block scan).  Discovery walks
+  256 slots/tick round-robin, validates comp+4 def_id.  Entities appended to the
+  snapshot with kind=AI, name from ref_tables (def_id), health*100, head=feet+1.8.
+- ref_tables: added def_ids from ref [ai] log (Assault Cmdr, Ghost, Scout, Ghost Cmdr).
+- Live test (match with AI): GojiWare shows 14 AI entities with names (UESC Recruit,
+  Grenadier, Grenadier Cmdr, Assault Trooper), positions and health 100 (status
+  ai=14/14 aislot=960:4096).  No skeleton bones yet (box + name + health bar).
