@@ -1145,9 +1145,18 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                 }
             if (covered) continue;
             const std::uint64_t id = 0x504C0000ULL + static_cast<std::uint64_t>(p.index & 0xFFFF);
+            auto with_name = [&](Entity e) {
+                if (st.arr.raw.size() == std::size_t(player_array::stride) * player_array::slots &&
+                    p.index >= 0 && p.index < static_cast<int>(player_array::slots)) {
+                    std::uint32_t pid = 0;
+                    std::memcpy(&pid, st.arr.raw.data() + std::size_t(p.index) * player_array::stride + direct::slot_off_player_id, 4);
+                    if (const auto *nm = direct::lookup_name(st.direct, pid)) e.name = *nm;
+                }
+                return e;
+            };
             if (i < st.comp_ok.size() && st.comp_ok[i])
-                snap.entities.push_back(make_entity(st.comp_joints[i], root, id, st.comp_height[i], EntityKind::Player,
-                                                    st.comp_count[i]));
+                snap.entities.push_back(with_name(make_entity(st.comp_joints[i], root, id, st.comp_height[i], EntityKind::Player,
+                                                              st.comp_count[i])));
             else {
                 // No skeleton bones yet: synthetic mannequin, but the decoded body points from the
                 // player-array record (torso ~+1.15 m, head ~+1.5 m) replace the guessed joints
@@ -1162,7 +1171,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
                                          p.torso[2] + (p.head[2] - p.torso[2]) * 0.8};
                     }
                 }
-                snap.entities.push_back(make_entity(joints, root, id, rig_height, EntityKind::Player, 0));
+                snap.entities.push_back(with_name(make_entity(joints, root, id, rig_height, EntityKind::Player, 0)));
             }
         }
     status = feed_status(st, st.cam_ok);

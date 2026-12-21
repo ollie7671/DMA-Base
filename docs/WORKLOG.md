@@ -1284,3 +1284,17 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   stride 0x20, mask 0xffffffff (5 rows), discovery round-robins rows+256-slot slices,
   handles include the row index ((row<<13)|slot).  Live: ai=31/31 entities, nrows=5,
   tick 5 ms.  Position sanity kept (|z|>1, w 1..8), track timeout 1 s.
+
+## 2026-12-20 (9) - AI heights per schema, Ghost/Scout anchors, fallback player names
+
+- Box heights now follow the ref skeleton capture head-top dz per schema (Recruit 1.58,
+  Grenadier/Cmdr/TOX 1.52, Assault 1.72; default 1.9) instead of 1.9 for all; feet
+  stay at comp z - 0.5 (ground truth from 1900-match capture: /ai z = ground).
+- Ghost (schema 0x80A62B06 -> anchor 0x2478) and Scout (0x80A96C72 -> 0x1CF8) health
+  anchors added; stat-block fallback scan window widened to comp+0x1000..0x2800.
+  These types previously had no anchor -> hp always 1.0 -> a dead Ghost/Scout stayed
+  visible.
+- Player-array synthetic fallback entities (slots whose direct skeleton read failed on
+  the tick) now get the player name from the same pid->name cluster map (they were the
+  unnamed "player" boxes).
+- Live: ai=49/49, names=3/16.

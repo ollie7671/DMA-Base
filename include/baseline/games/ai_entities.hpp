@@ -93,7 +93,19 @@ inline std::uint32_t builtin_anchor(std::uint32_t schema) {
     case 0x80A63676u: return 0x1BB8u;
     case 0x80A961F3u: return 0x1F18u;
     case 0x80A9660Cu: return 0x1F78u;
+    case 0x80A62B06u: return 0x2478u; // Ghost / Ghost Cmdr
+    case 0x80A96C72u: return 0x1CF8u; // Scout
     default: return 0;
+    }
+}
+
+// Skill/type height above the feet (skeleton head-top dz from the 1900-match capture).
+inline float ai_height_for(std::uint32_t schema) {
+    switch (schema) {
+    case 0x80A63676u: return 1.58f; // Recruit
+    case 0x80A961F3u: return 1.52f; // Grenadier / Grenadier Cmdr / TOX Warden
+    case 0x80A9660Cu: return 1.72f; // Assault Trooper / Assault Cmdr
+    default: return ai_height;
     }
 }
 
@@ -101,12 +113,12 @@ inline std::uint32_t builtin_anchor(std::uint32_t schema) {
 // comp + 0x1000 .. comp + 0x2400; the block starts with health (0..1), most entries 1.0.
 inline std::uint32_t find_anchor(Backend &backend, std::uint64_t comp) {
     std::vector<Read> rs;
-    rs.emplace_back(comp + 0x1000u, 0x1400u);
+    rs.emplace_back(comp + 0x1000u, 0x1800u);
     scatter(backend, rs);
-    if (rs.empty() || !rs[0].ok() || rs[0].data.size() != 0x1400u) return 0;
+    if (rs.empty() || !rs[0].ok() || rs[0].data.size() != 0x1800u) return 0;
     const auto *b = reinterpret_cast<const float *>(rs[0].data.data());
     static constexpr int rel[7] = {0, 0x58, 0xA8, 0xE4, 0x134, 0x1EC, 0x224};
-    for (int o = 0x800 / 4; o < 0x1300 / 4; ++o) {
+    for (int o = 0x800 / 4; o < 0x1700 / 4; ++o) {
         bool ok = true;
         int ones = 0;
         for (int r = 0; r < 7; ++r) {
@@ -315,7 +327,7 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
             e.health = hp * 100.f;
             const double fz = double(f[2]) + double(ai_pos_z_offset);
             e.feet = baseline::Vec3{double(f[0]), double(f[1]), fz};
-            e.head = baseline::Vec3{double(f[0]), double(f[1]), fz + ai_height};
+            e.head = baseline::Vec3{double(f[0]), double(f[1]), fz + double(ai_height_for(t.schema))};
             st.entities.push_back(std::move(e));
             ++st.live;
         }
