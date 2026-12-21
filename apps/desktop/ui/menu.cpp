@@ -97,10 +97,10 @@ void UI::header() {
 void UI::title() {
     text(102, 111, pages[state.page], white, 27, bold);
     if (state.page == 0) {
-        const int widths[] = {90, 72, 86, 76, 84};
+        const int widths[] = {90, 72, 86, 70, 78, 86};
         float x = 222;
         fill(201, 99, 1, 24, edge);
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 6; ++i) {
             float w = float(widths[i]);
             if (hit(visualTabs[i], x, 93, w, 36))
                 state.tab = i;

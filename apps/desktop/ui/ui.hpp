@@ -23,7 +23,7 @@ inline Color alpha(Color c, int a) { return (c & ~IM_COL32_A_MASK) | (a << IM_CO
 // Player-facing pages only: the lab / performance / diagnostics / misc / fuser pages were
 // development tools and are no longer part of the menu.
 inline const char *pages[] = {"Visuals", "Aim", "Connection", "Settings"};
-inline const char *visualTabs[] = {"Players", "Team", "Enemies", "World", "Server"};
+inline const char *visualTabs[] = {"Players", "Team", "Enemies", "Loot", "World", "Server"};
 inline const char *profiles[] = {"Default profile", "Minimal", "Detailed"};
 inline constexpr Icon pageIcons[] = {Icon::Eye, Icon::Aim, Icon::Plug, Icon::Settings};
 constexpr int page_count = 4;
@@ -45,7 +45,7 @@ struct State {
         if (i == profile) pink = cfg().settings.evolved;
     }
     explicit State(Host &h, goji_app::Runtime *rt)
-        : runtime(rt), page(std::clamp(h.startPage, 0, page_count - 1)), tab(std::clamp(h.startTab, 0, 4)) {
+        : runtime(rt), page(std::clamp(h.startPage, 0, page_count - 1)), tab(std::clamp(h.startTab, 0, 5)) {
         if (h.startPink) cfg().settings.evolved = true;
         pink = cfg().settings.evolved;
         initial_scroll = h.startScroll;

@@ -1387,3 +1387,35 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   everything still fits without scrolling.  More popup keeps label size / skeleton toggle /
   skeleton thickness; duplicate colour editors removed.
 - Verified via --capture Visuals page (Players tab): Skeleton color row shows #E6F2FF + reset.
+
+## 2026-12-20 (16) - Loot / item ESP: offline port + Loot tab (live verification pending, ref was running)
+
+- Reverse-engineered ref's loot chain offline (no FPGA/live probe; ref kept running):
+  - `/loot` + `/unknown_containers` JSON builders: FUN_180220650 / FUN_180189df0; master scan
+    FUN_1801a4990; position lane finder FUN_1801834e0; position decrypt FUN_180187240 /
+    FUN_1801cd170 (XOR float4 with 64-bit key stub, w==1.0f sentinel).
+  - master pool: RVA 0x34600F20 (ptr@+8, stride@+0x10 = 0x150, count@+0x14 = 0x2000);
+    record +0x08 pool_kind (9/13/19 = loot rows, bitmask 0x82200), +0x4C handle u32;
+    position lane is dynamic (cipher + stub offsets re-found by the 1.0f sentinel).
+  - ref baked tables dumped from payload .data: `loot_defs` @RVA 0x49caa0 (352 entries:
+    def hash -> name, category, tier; containers/objects) and `loot_items` @RVA 0x484130
+    (3824 entries: item id -> name, tier code, class byte -> category via ref switch).
+  - Verified offline against capture: 230/230 def-table loot entries match capture name/category/tier;
+    all 189 item-id rows match the item table. is_item split: def-table = containers/objects,
+    item-table = loose items.
+- New `include/baseline/games/loot_tables.hpp` (generated, sorted lookups find_def / find_item).
+- New `include/baseline/games/item_entities.hpp`: master header read, round-robin 192 records/tick,
+  dynamic position-lane discovery (same sentinel + KeyEval scheme as player positions), XOR decrypt,
+  track expiry 6 s, classification by def-table word match / item-table field-blob match (heuristic,
+  PROVISIONAL until live check).  EntityKind::Loot + Entity loot fields (def/item_id/category/
+  tier/is_item/opened).  Wired into feed_step (status: loot=ents/tracks lootlane=cipher/stub
+  lootdef= lootunk= lootev=).
+- Visuals: LootStyle (enabled, items/containers/objects, hide_opened, marker/label/distance,
+  min_tier, max_distance, colour by category + 5 category colours, per-category enables) in
+  model/settings (encode/decode/validate, preset round-trip tested).
+- UI: new "Loot" tab in Visuals (Players, Team, Enemies, Loot, World, Server) with master toggle,
+  Loose items / Containers / World objects / Hide opened / Show markers / Show names / Show distance,
+  category toggles (Munitions, Weapons, Valuables, Supplies, Special) with colour dots, Min tier,
+  Max distance, Colour by category, live counts and nearby-loot preview list.  Overlay draws loot
+  markers + labels per filters.  Verified via --capture screenshot; ctest 18/18.
+- Live validation (lane discovery / def source / item id source) still pending - no live probe done.

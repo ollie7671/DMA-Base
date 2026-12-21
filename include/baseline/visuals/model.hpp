@@ -44,8 +44,22 @@ struct ActorStyle {
     bool custom_skeleton_color=false;
     std::array<float,4> skeleton_color{.85f,.89f,.97f,1.f};
 };
+// Loot / container ESP style (Visuals > Loot tab): per-category enables + colours, item vs
+// container/object toggles, distance/tier filters, hide-opened.
+struct LootStyle {
+    bool enabled=true,items=true,containers=true,objects=true;
+    bool hide_opened=true;
+    bool marker=true,label=true,distance=true;
+    std::uint8_t min_tier=0; // 0..5
+    double max_distance=75;  // metres
+    bool color_by_category=true;
+    std::array<std::array<float,4>,5> category_colors={{{{1.f,.72f,.30f,1.f}},{{1.f,.42f,.42f,1.f}},{{.86f,.55f,1.f,1.f}},{{.45f,.90f,.62f,1.f}},{{.40f,.86f,1.f,1.f}}}};
+    std::array<float,4> color{.15f,.77f,1.f,1.f};
+    std::array<bool,5> category_on{{true,true,true,true,true}};
+};
 struct Settings {
     ActorStyle players,team,ai;
+    LootStyle loot_style;
     bool loot=true,radar=true,servers=true,loot_distance=true,virtual_passthrough=false,player_list=true;
     int min_rarity=0,loot_type=0; // legacy synthetic-fixture loot filters (kept for preset compatibility)
     double radar_range=30;

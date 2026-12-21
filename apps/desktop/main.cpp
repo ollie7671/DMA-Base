@@ -399,7 +399,7 @@ Options parse_options(Surface &s) {
                 s.output = path;
                 if (i + 2 < argc) s.ui.startPage = std::clamp(int(std::wcstol(argv[i + 2], nullptr, 10)), 0, 8);
                 if (i + 3 < argc) s.ui.startPink = !std::wcscmp(argv[i + 3], L"pink");
-                if (i + 4 < argc) s.ui.startTab = std::clamp(int(std::wcstol(argv[i + 4], nullptr, 10)), 0, 3);
+                if (i + 4 < argc) s.ui.startTab = std::clamp(int(std::wcstol(argv[i + 4], nullptr, 10)), 0, 5);
                 if (i + 5 < argc) s.ui.startScroll = std::clamp(float(std::wcstod(argv[i + 5], nullptr)), 0.f, 4000.f);
                 break;
             } else if (a == L"--preview") {

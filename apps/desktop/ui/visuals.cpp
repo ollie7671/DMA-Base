@@ -39,7 +39,7 @@ void apply_snapshot_look(goji_app::UiProfile &p) {
 void UI::visual() {
     auto &p = state.cfg();
     auto &vis = p.visuals;
-    const bool world = state.tab == 3, snapshotTab = false, server = state.tab == 4;
+    const bool loot_tab = state.tab == 3, world = state.tab == 4, snapshotTab = false, server = state.tab == 5;
     constexpr float x = 123, w = 443;
     ImGui::PushID(state.tab);
     if (snapshotTab) {
@@ -75,6 +75,38 @@ void UI::visual() {
         toggle("Read skeleton", p.settings.skeletons, x, 575, w);
         toggle("Corner box", p.settings.corner_boxes, x, 616, w);
         if (!(before == snapshot_look(p))) apply_snapshot_look(p);
+    } else if (loot_tab) {
+        // Visuals > Loot: loot / container / world-object ESP toggles, category filters and limits.
+        auto &ls = vis.loot_style;
+        card(102, 151, 485, 300, "Loot ESP", Icon::Box);
+        toggle("Loot ESP", ls.enabled, 526, 178, 40, false);
+        tip("Master switch for loot, containers and world objects (live master-table reader)");
+        toggle("Loose items", ls.items, x, 214, w);
+        toggle("Containers", ls.containers, x, 250, w);
+        toggle("World objects", ls.objects, x, 286, w);
+        toggle("Hide opened", ls.hide_opened, x, 322, w);
+        toggle("Show markers", ls.marker, x, 358, w);
+        toggle("Show names", ls.label, x, 394, w);
+        toggle("Show distance", ls.distance, x, 430, w);
+        card(102, 469, 485, 390, "Categories & filters", Icon::Sliders);
+        for (int c = 0; c < 5; ++c) {
+            toggle(baseline::loot::category_names[c], ls.category_on[c], x, 545 + c * 38, w);
+            const auto &cc = ls.category_colors[c];
+            dot(x + w - 22, 545 + c * 38, 6, rgb(int(cc[0] * 255), int(cc[1] * 255), int(cc[2] * 255)));
+        }
+        int tier = ls.min_tier;
+        slider_num("Min tier", tier, 0, 5, 1, "%.0f", x, 740, w);
+        ls.min_tier = static_cast<std::uint8_t>(std::clamp(tier, 0, 5));
+        float md = static_cast<float>(ls.max_distance);
+        slider("Max distance", md, 5, 200, 5, "%.0f m", x, 782, w);
+        ls.max_distance = md;
+        toggle("Colour by category", ls.color_by_category, x, 824, w);
+        auto snap = host.runtime ? host.runtime->snapshot : nullptr;
+        int n_items = 0, n_cont = 0, n_unk = 0;
+        if (snap) for (const auto &e : snap->entities) if (e.kind == baseline::EntityKind::Loot) { if (e.is_item) ++n_items; else if (e.def) ++n_cont; else ++n_unk; }
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "%d items | %d containers | %d unresolved", n_items, n_cont, n_unk);
+        text(x, 846, buf, muted, 12);
     } else if (server) {
         // Visuals > Server: player list of everyone in the round, colour coded by team.
         card(102, 151, 932, 489, "Server player list", Icon::User);
@@ -185,16 +217,20 @@ void UI::visual() {
 
 void UI::preview(bool big) {
     auto &p = state.cfg();
-    const bool world = state.tab == 3, snapshotTab = false, server = state.tab == 4;
+    const bool world = state.tab == 4, snapshotTab = false, server = state.tab == 5;
     const float x = big ? 12 : 605, y = big ? 12 : 151, w = big ? 1036 : 429, h = big ? 642 : 489;
     const float mid = x + w / 2, top = y + 54, bottom = y + h - 1, available = bottom - top;
-    card(x, y, w, h, world ? "Radar (live snapshot)" : server ? "Server players" : snapshotTab ? "Live snapshot" : state.tab == 0 ? "Players (live snapshot)" : state.tab == 1 ? "Team (live snapshot)" : "AI (live snapshot)", Icon::Scan);
+    card(x, y, w, h, world ? "Radar (live snapshot)" : server ? "Server players" : state.tab == 3 ? "Loot (live snapshot)" : snapshotTab ? "Live snapshot" : state.tab == 0 ? "Players (live snapshot)" : state.tab == 1 ? "Team (live snapshot)" : "AI (live snapshot)", Icon::Scan);
     if (!snapshotTab && !server) {
         auto &vis0 = state.cfg().visuals;
         if (world) {
             if (tool("show", vis0.loot ? Icon::Eye : Icon::Hide, x + w - 67, y + 27,
                      vis0.loot ? "Hide indicators" : "Show indicators"))
                 vis0.loot = !vis0.loot;
+        } else if (state.tab == 3) {
+            if (tool("show", vis0.loot_style.enabled ? Icon::Eye : Icon::Hide, x + w - 67, y + 27,
+                     vis0.loot_style.enabled ? "Hide loot ESP" : "Draw loot ESP"))
+                vis0.loot_style.enabled = !vis0.loot_style.enabled;
         } else {
             auto &a = state.tab == 0 ? vis0.players : state.tab == 1 ? vis0.team : vis0.ai;
             if (tool("show", a.enabled ? Icon::Eye : Icon::Hide, x + w - 67, y + 27,
@@ -240,11 +276,59 @@ void UI::preview(bool big) {
         d->PopClipRect();
         return;
     }
+    if (state.tab == 3) {
+        // Loot list: nearest live loot / containers in the snapshot.
+        auto snap = host.runtime ? host.runtime->snapshot : nullptr;
+        if (!snap || !snap->world_ready) {
+            center(mid, top + available * .5f, snap ? "Waiting for snapshot data" : "No snapshot", muted, 16);
+        } else {
+            baseline::Vec3 eye{};
+            const bool have_eye = baseline::skeleton::camera_eye_from_vp(snap->view_projection, eye);
+            struct LRow { const baseline::Entity *e; double dist; };
+            std::vector<LRow> rows;
+            for (const auto &e : snap->entities) {
+                if (e.kind != baseline::EntityKind::Loot) continue;
+                double dist = 0;
+                if (have_eye) { const double dx = e.feet.x - eye.x, dy = e.feet.y - eye.y, dz = e.feet.z - eye.z; dist = std::sqrt(dx * dx + dy * dy + dz * dz); }
+                rows.push_back({&e, dist});
+            }
+            std::sort(rows.begin(), rows.end(), [](const LRow &a, const LRow &b) { return a.dist < b.dist; });
+            const auto &ls = p.visuals.loot_style;
+            const int maxRows = big ? 16 : 12;
+            int ri = 0;
+            for (const auto &r : rows) {
+                if (ri >= maxRows) break;
+                const auto &e = *r.e;
+                const auto &cc = ls.color_by_category && e.category < 5 ? ls.category_colors[e.category] : ls.color;
+                const Color c = rgb(int(cc[0] * 255), int(cc[1] * 255), int(cc[2] * 255));
+                const float ry = top + 22 + ri * (big ? 34 : 34);
+                dot(x + 26, ry, 5, c);
+                text(x + 42, ry, e.name.empty() ? "Loot" : e.name.c_str(), white, big ? 16 : 14, bold);
+                char tb[48];
+                const char *cn = e.category < 5 ? baseline::loot::category_names[e.category] : "Unknown";
+                std::snprintf(tb, sizeof(tb), "%s | T%u", cn, unsigned(e.tier));
+                text(x + w - 250, ry, tb, label, 13);
+                char db[32];
+                std::snprintf(db, sizeof(db), "%.1f m", r.dist);
+                right(x + w - 20, ry, db, label, 13);
+                ++ri;
+            }
+            if (!ri) center(mid, top + available * .5f, "No loot in snapshot", muted, 16);
+            else {
+                char cnt[64];
+                std::snprintf(cnt, sizeof(cnt), "%zu nearby", rows.size());
+                right(x + w - 68, y + 27, cnt, muted, 12);
+            }
+        }
+        d->PopClipRect();
+        return;
+    }
     if (!world) {
         // Live snapshot preview (team / players / AI tabs: that category only).
         auto snap = host.runtime ? host.runtime->snapshot : nullptr;
         if (snap && snap->world_ready && !snap->entities.empty()) {
             baseline::visuals::Settings filtered = p.visuals;
+            filtered.loot_style.enabled = false;
             if (state.tab == 0) { filtered.team.enabled = false; filtered.ai.enabled = false; }
             else if (state.tab == 1) { filtered.players.enabled = false; filtered.ai.enabled = false; }
             else if (state.tab == 2) { filtered.players.enabled = false; filtered.team.enabled = false; }

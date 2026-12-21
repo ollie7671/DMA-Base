@@ -985,6 +985,43 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
     };
     std::size_t index = 0;
     for (const auto& e : s->entities) {
+        if (e.kind == EntityKind::Loot) {
+            // Loot / container markers: dot + ring, optional name (+ distance), per-category colour.
+            if (!vis || !vis->loot_style.enabled) continue;
+            const auto &ls = vis->loot_style;
+            if (e.is_item) { if (!ls.items) continue; }
+            else if (e.def) { if (!ls.containers) continue; }
+            else { if (!ls.objects) continue; }
+            if (ls.hide_opened && e.opened) continue;
+            if (e.category < 5 && !ls.category_on[e.category]) continue;
+            if (e.tier < ls.min_tier) continue;
+            double dist = 0;
+            if (have_eye) {
+                const double dx = e.feet.x - eye.x, dy = e.feet.y - eye.y, dz = e.feet.z - eye.z;
+                dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            }
+            if (dist > ls.max_distance) continue;
+            auto p = project(e.head, s->view_projection, size.x, size.y);
+            if (!p) continue;
+            const auto &cc = (ls.color_by_category && e.category < 5) ? ls.category_colors[e.category] : ls.color;
+            const ImU32 lc = color(cc);
+            const ImVec2 sp(origin.x + static_cast<float>(p->x), origin.y + static_cast<float>(p->y));
+            if (ls.marker) {
+                draw->AddCircleFilled(sp, 4.5f * scale, lc, 16);
+                draw->AddCircle(sp, 7.f * scale, lc, 16, 1.5f * scale);
+            }
+            if (ls.label) {
+                std::string lab = e.name.empty() ? std::string("Loot") : e.name;
+                if (ls.distance) {
+                    char b[32];
+                    std::snprintf(b, sizeof(b), " | %.0f m", dist);
+                    lab += b;
+                }
+                const float fs = 13.f * scale;
+                draw->AddText(nullptr, fs, ImVec2(sp.x + 10 * scale, sp.y - fs * 0.5f), lc, lab.c_str());
+            }
+            continue;
+        }
         const bool stagger = (index++ & 1) != 0;
         const baseline::visuals::ActorStyle* a =
             vis ? (e.kind == EntityKind::AI ? &vis->ai : (e.team ? &vis->team : &vis->players)) : nullptr;

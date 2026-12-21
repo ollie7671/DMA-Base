@@ -4,6 +4,7 @@
 #include "baseline/games/skeleton_scan.hpp"
 #include "baseline/games/direct_skeleton.hpp"
 #include "baseline/games/ai_entities.hpp"
+#include "baseline/games/item_entities.hpp"
 #include "baseline/games/player_array.hpp"
 #include "baseline/games/tiger_layout.hpp"
 #include <algorithm>
@@ -231,6 +232,7 @@ struct FeedState {
     std::vector<Found> tracked;     // skeletons seen recently (what the snapshot shows)
     std::vector<Found> published;   // tracked entries still within expire_ticks (= snapshot entities)
     player_array::State arr;        // fast player array (exact actor positions, 32 slots, 1 read/tick)
+    item::State loot;               // loot / container master-pool reader (master table 0x34600F20)
     std::vector<std::uint8_t> arr_used; // per-tick: array players already represented by a tracked rig
     double feed_ms = 0;                 // duration of the last feed_step (timing breakdown in the debug file)
     // Tiger / Destiny 2 style component probe: a pointer to the character's skeleton component
@@ -646,6 +648,10 @@ inline std::string feed_status(const FeedState &st, bool cam) {
            " ai=" + std::to_string(st.ai.entities.size()) + "/" + std::to_string(st.ai.tracks.size()) +
            " aislot=" + std::to_string(st.ai.nrows) + ":" + std::to_string(st.ai.row_cursor) + "/" + std::to_string(st.ai.cursor) +
            " aiskel=" + std::to_string(st.ai.skel_ok) +
+           " loot=" + std::to_string(st.loot.entities.size()) + "/" + std::to_string(st.loot.tracks.size()) +
+           " lootlane=" + (st.loot.lane.ok ? hex_str(st.loot.lane.cipher) + "/" + hex_str(st.loot.lane.stub) : std::string("-")) +
+           " lootdef=" + std::to_string(st.loot.decor) + " lootunk=" + std::to_string(st.loot.unknown) +
+           " lootev=" + std::to_string(st.loot.evals) +
            " win=" + [&] { char wb[24]; std::snprintf(wb, sizeof wb, "0x%llx", static_cast<unsigned long long>(st.window_start)); return std::string(wb); }() +
            " autowin=" + std::to_string(st.auto_window) +
            " hunt=" + (st.hunt_cursor ? [&] { char hb[24]; std::snprintf(hb, sizeof hb, "0x%llx", static_cast<unsigned long long>(st.hunt_cursor)); return std::string(hb); }() : std::string("-"));
@@ -704,6 +710,8 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
         direct_healthy = !st.direct.entities.empty();
         // AI / enemies: poolB descriptor id 0x209087E components (def_id, position, health).
         ai::step(backend, base, st.direct, st.ai, direct::now_ms());
+        // Loot / containers: master table 0x150 pool records (kind 9/13/19) with dynamic position lane.
+        item::step(backend, base, st.loot, direct::now_ms());
         // Skeleton-component probe (Tiger / Destiny 2 style: pointer in the 0x370 array entry):
         // fallback only, skipped while the direct chain is healthy (it is a 32 x 4 KiB batch every
         // 60 ticks and cost a tick spike).
@@ -1130,6 +1138,8 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
     }
     // AI / enemy entities (resolved through the AI descriptor row).
     for (const auto &e : st.ai.entities) snap.entities.push_back(e);
+    // Loot / container entities (master table records with loot pool kinds).
+    for (const auto &e : st.loot.entities) snap.entities.push_back(e);
     // Player-array actors whose skeleton rig is not read yet: exact box + synthetic joints.
     if (st.cam_ok)
         for (std::size_t i = 0; i < st.arr.players.size(); ++i) {
