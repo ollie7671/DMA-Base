@@ -118,7 +118,7 @@ struct State {
     int ok = 0, fail = 0, reused = 0, rejected = 0, desc_refresh = 0;
     double step_ms = 0;
     // Player-name cluster (roster names): refreshed every names_refresh_ms.
-    std::uint64_t name_cluster = 0;
+    std::uint64_t name_cluster = 0, name_cluster_used = 0;
     bool names_ok = false;
     double names_ms = -1e9;
     std::size_t names_named = 0;
@@ -213,6 +213,7 @@ inline void ensure_names(Backend &backend, State &st, double now) {
     if (st.names_ok && now - st.names_ms < names_refresh_ms) return;
     st.names_ms = now;
     if (!st.name_cluster) st.name_cluster = name_cluster_candidate;
+    if (st.name_cluster != st.name_cluster_used) { st.name_cluster_used = st.name_cluster; st.names_ok = false; st.names_ms = -1e9; }
     // One small read per entry (the cluster spans several pages; a single 7 KiB scatter entry
     // can fail as a whole if any page in the range rejects the read).
     std::vector<Read> rs;

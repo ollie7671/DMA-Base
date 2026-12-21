@@ -1463,3 +1463,17 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   Cand + synthetic fallback carry team_id.
 - Verified: ctest 18/18; --capture screenshots of Configs page and deduped catalogue
   (2500 matching / 2500 entries, repeats merged); server grouping compiled & shipped.
+
+## 2026-12-21 (3) - player names after game restart (dynamic name-cluster base) + live loot probe
+
+- Root cause of "player" labels again: game restarted (new PID/heap), name cluster moved with the
+  heap: old 0x13209931140 -> new 0x25809931140 = (heap region base | 0x09931140), where the
+  region base is the top bits of the handle-pool descriptor table.  direct::ensure_names now
+  re-targets the cluster from st.direct.desc_table high bits (re-validating via magic 0xBEEF);
+  live verified: names=9/16, entities WHIT3ARMOR / PitlerHrimeZ / ...
+- Live probe of loot (ref closed, GojiWare stopped briefly): master pool 0x150 records kind
+  9/13/19 = 64 records; position lane cipher +0xD0 / stub +0xF0 confirmed (GojiWare status
+  lootlane=0xd0/0xf0, loot=48/48 live).  Record +0x80 = 0x80A8E093, +0xA8 = 0x80AADxxx for
+  kind 9/13 (0xFFFFFFFF for kind 19) - NOT a loot_defs table hash, so the record-word def
+  heuristic resolves 0 names (lootdef=0).  Specific item/container names still need ref's
+  entity-cache/loadout-field resolution for def -> (name, category, tier) / item_id.

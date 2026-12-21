@@ -707,6 +707,10 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
         // bone array, each stage one scatter batch, descriptor metadata cached for 1 s. While it
         // returns skeletons for the live array actors the 1 MiB heap-chunk sweep is skipped.
         direct::step(backend, base, st.arr, st.direct);
+        // Name cluster lives at (heap region base | 0x09931140): the region base is the top bits of
+        // the handle-pool descriptor table (changes every game launch; low 32 bits are stable).
+        if (st.direct.desc_table)
+            st.direct.name_cluster = (st.direct.desc_table & ~0xFFFFFFFFULL) | (direct::name_cluster_candidate & 0xFFFFFFFFULL);
         direct_healthy = !st.direct.entities.empty();
         // AI / enemies: poolB descriptor id 0x209087E components (def_id, position, health).
         ai::step(backend, base, st.direct, st.ai, direct::now_ms());
