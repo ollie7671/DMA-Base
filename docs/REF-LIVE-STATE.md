@@ -240,6 +240,29 @@ of the game heap; the roster matches by name hash.  The colleague's
 located by ref; they remain open (verified only if we find the base
 object).
 
+## 4b. AI name table (hash -> display name, from /ai)
+
+`/ai` resolves display names from `(type_hash, def_id, name_hash)`; the AI
+name strings are **not** in game memory as plain text (heap/module
+`/findmany` for "UESC Recruit"/"UESC Grenadier" returned 0 hits) - they are
+baked into the ref payload `.rdata` (e.g. "UESC Recruit" at payload RVA
+`0x3FF6C7`, "UESC Grenadier" at `0x4003D0`, "UESC Assault Trooper" at
+`0x400448`, "Claymore Mine" at `0x3FE318`, "UESC Turret" at `0x3FF6FF`):
+
+| type_hash | def_id | name_hash | name |
+|---|---|---|---|
+| 0x80A8E093 | 0x80A96705 | 0x4E379230 | UESC Assault Trooper |
+| 0x80A8E093 | 0x0 | 0x60B8992D | UESC Ghost |
+| 0x80A8E093 | 0x80A97319 | 0x8D9CB3B4 | UESC Grenadier |
+| 0x80A8E093 | 0x80A96C46 | 0x2584C361 | UESC Grenadier Cmdr |
+| 0x80A8E093 | 0x80A636E6 | 0xB924EAC8 | UESC Recruit |
+| 0x80A8E093 | 0x0 | 0xB924EAC8 | UESC Recruit |
+| 0x80A8E093 | 0x80AB0D66 | 0x9B7A8CFB | UESC TOX Warden |
+
+("UESC Ghost Cmdr" also appears in the state AI vector, name_hash not
+captured in `/ai`.)  For GojiWare the table can be embedded as a static
+hash->name map, with the hash fallback shown if unknown.
+
 ## 5. Reproduce
 
 - `python scripts/ref_live_capture.py --out <dir>` while ref is attached
