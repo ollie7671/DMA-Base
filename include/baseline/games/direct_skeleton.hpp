@@ -73,10 +73,15 @@ inline constexpr double names_refresh_ms = 2000.0;
 // removed (indices 7 -> knee, 9 -> knee, 13/16 -> feet, 24/26 shoulders, 28/30 elbows, 33/35
 // hands in the 40-bone numbering). The 30-bone rig keeps indices 0..19 identical to the 40-bone
 // rig and its arm tail starts at 20 (elbows 20/21, hands 22/24).
+//
+// Head: local bone 1 (z ~ 1.66 with x ~ 0.2) is a FIXED standing-height marker - it does not
+// animate (crouched live pose: pelvis 0.46 m, every body bone drops, bone 1 stays 1.66 m).  The
+// animated head is the child of the neck: bone 14 for the 26/28/30-bone rigs (neck 13) and bone
+// 21 for the 40-bone rig (neck 20); crouch pose: 0.91 m (26/28) / 0.9x m (40) vs neck 0.82 m.
 inline std::array<int, 14> local_joint_index_for(std::int64_t count) {
-    static constexpr std::array<int, 14> t26{2, 12, 13, 1, 16, 20, 22, 18, 21, 23, 7, 10, 8, 11};
-    static constexpr std::array<int, 14> t30{2, 12, 13, 1, 16, 20, 22, 18, 21, 24, 7, 10, 8, 11};
-    static constexpr std::array<int, 14> t40{2, 18, 20, 1, 24, 28, 33, 26, 30, 35, 7, 13, 9, 16};
+    static constexpr std::array<int, 14> t26{2, 12, 13, 14, 16, 20, 22, 18, 21, 23, 7, 10, 8, 11};
+    static constexpr std::array<int, 14> t30{2, 12, 13, 14, 16, 20, 22, 18, 21, 24, 7, 10, 8, 11};
+    static constexpr std::array<int, 14> t40{2, 18, 20, 21, 24, 28, 33, 26, 30, 35, 7, 13, 9, 16};
     if (count == 26) return t26;
     if (count == 30) return t30;
     if (count == 40) return t40;
@@ -116,6 +121,7 @@ struct State {
     bool names_ok = false;
     double names_ms = -1e9;
     std::size_t names_named = 0;
+    std::size_t names_reads = 0; // cluster entries whose read succeeded (0..16)
     std::vector<std::pair<std::uint32_t, std::string>> names;
 };
 
@@ -206,25 +212,25 @@ inline void ensure_names(Backend &backend, State &st, double now) {
     if (st.names_ok && now - st.names_ms < names_refresh_ms) return;
     st.names_ms = now;
     if (!st.name_cluster) st.name_cluster = name_cluster_candidate;
+    // One small read per entry (the cluster spans several pages; a single 7 KiB scatter entry
+    // can fail as a whole if any page in the range rejects the read).
     std::vector<Read> rs;
-    rs.emplace_back(st.name_cluster, name_entry_count * name_entry_stride);
+    rs.reserve(name_entry_count);
+    for (std::uint32_t i = 0; i < name_entry_count; ++i)
+        rs.emplace_back(st.name_cluster + std::uint64_t(i) * name_entry_stride, name_entry_stride);
     bool called = true;
     try {
         backend.read_many(rs, Phase::Details);
     } catch (...) {
         called = false;
     }
-    if (!called || rs.empty() || !rs[0].ok() || rs[0].data.size() != std::size_t(name_entry_count) * name_entry_stride) {
-        st.names_ok = false;
-        st.names_named = 0;
-        st.names.clear();
-        return;
-    }
-    const auto *blob = rs[0].data.data();
     st.names.clear();
     st.names_named = 0;
-    for (std::uint32_t i = 0; i < name_entry_count; ++i) {
-        const auto *e = blob + std::size_t(i) * name_entry_stride;
+    st.names_reads = 0;
+    for (std::uint32_t i = 0; called && i < name_entry_count && i < rs.size(); ++i) {
+        if (!rs[i].ok() || rs[i].data.size() != name_entry_stride) continue;
+        ++st.names_reads;
+        const auto *e = rs[i].data.data();
         std::uint64_t magic = 0;
         std::memcpy(&magic, e + name_off_magic, 8);
         if (magic != name_magic) continue;

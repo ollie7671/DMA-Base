@@ -1216,3 +1216,16 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   header RVA 0x34600F28).  Position field not pinned yet.
 - skeleton_tests + ctest 18/18 pass; exe copied to GojiWare-LATEST (live
   verification pending FPGA free from ref).
+
+## 2026-12-20 (3) - fix names cluster read (per-entry) + animated head bone (bone 1 was a fixed marker)
+
+- GojiWare run showed names=0/16: the single 7 KiB scatter read of the name cluster
+  failed.  ensure_names now reads each of the 16 entries (0x1C8) separately; status
+  shows names=<used>/<read-ok> to diagnose.  Unit test still passes.
+- Crouched player head bug: local bone 1 (z~1.66, x~0.2) is a FIXED standing-height
+  marker (does not animate: live crouch pose kept it at 1.66 while pelvis dropped to
+  0.46 and all body bones dropped).  The animated head is the neck child: bone 14 for
+  26/28/30-bone rigs (neck 13) and bone 21 for the 40-bone rig (neck 20).  Tables
+  updated; box top / skeleton head joint now uses it.  (Live crouch: head 0.91 m.)
+- HP still hardcoded 100: health lives in ref's per-player "player table" stat object
+  (anchor varies per player) - not yet wired.

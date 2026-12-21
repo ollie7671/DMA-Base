@@ -211,7 +211,7 @@ void test_direct_chain() {
     };
     for (int i = 0; i < int(n); ++i) set_bone(i, 0.f, 0.f, 0.05f + 1.5f * float(i) / float(n));
     const auto map = skeleton::direct::local_joint_index_for(n);
-    CHECK(map == (std::array<int, 14>{2, 12, 13, 1, 16, 20, 22, 18, 21, 23, 7, 10, 8, 11}));
+    CHECK(map == (std::array<int, 14>{2, 12, 13, 14, 16, 20, 22, 18, 21, 23, 7, 10, 8, 11}));
     const float heights[14] = {0.97f, 1.17f, 1.44f, 1.66f, 1.35f, 1.13f, 0.98f, 1.35f, 1.13f, 0.98f, 0.48f, 0.03f, 0.48f, 0.03f};
     for (std::size_t j = 0; j < 14; ++j) set_bone(map[j], 0.1f * float(j), -0.05f * float(j), heights[j]);
     const std::array<float, 3> root{10.f, 20.f, 30.f};
@@ -279,8 +279,8 @@ void test_direct_chain() {
     // 30/40-bone joint tables: 0..19 same as the 26-bone rig; 40-bone rig uses its own tail.
     const auto m30 = skeleton::direct::local_joint_index_for(30);
     const auto m40 = skeleton::direct::local_joint_index_for(40);
-    CHECK(m30 == (std::array<int, 14>{2, 12, 13, 1, 16, 20, 22, 18, 21, 24, 7, 10, 8, 11}));
-    CHECK(m40 == (std::array<int, 14>{2, 18, 20, 1, 24, 28, 33, 26, 30, 35, 7, 13, 9, 16}));
+    CHECK(m30 == (std::array<int, 14>{2, 12, 13, 14, 16, 20, 22, 18, 21, 24, 7, 10, 8, 11}));
+    CHECK(m40 == (std::array<int, 14>{2, 18, 20, 21, 24, 28, 33, 26, 30, 35, 7, 13, 9, 16}));
     // all PlayerArray rig counts (character models 26/28/30/40) are players -> kind Player
     CHECK(skeleton::direct::is_player_rig(26) && skeleton::direct::is_player_rig(30) && skeleton::direct::is_player_rig(40));
     // ref-derived AI name table (hash -> display name)
