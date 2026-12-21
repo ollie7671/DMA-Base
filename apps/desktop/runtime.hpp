@@ -96,6 +96,7 @@ public:
                 try {
                     std::unique_ptr<ScatterDriver> driver;
                     FixtureDriver* fixture = nullptr;
+                    MemProcDriver* mp = nullptr;
                     Address base = 0x100000;
                     if (demo) {
                         auto d = std::make_unique<FixtureDriver>();
@@ -106,6 +107,7 @@ public:
                     else {
                         auto d = std::make_unique<MemProcDriver>(folder, profile.process, profile.module);
                         base = d->module_base();
+                        mp = d.get();
                         driver = std::move(d);
                     }
 #else
@@ -119,8 +121,12 @@ public:
                     }
                     auto start = Clock::now();
                     std::uint64_t sequence = 0;
+                    std::uint64_t reap_tick = 0;
                     while (running_) {
                         auto tick = Clock::now();
+                        // Auto-reattach: if the game restarted (new PID / module base) pick it up again
+                        // instead of reading a dead process until GojiWare is manually restarted.
+                        if (mp && ((++reap_tick % 40) == 0) && mp->reattach()) base = mp->module_base();
                         if (fixture) seed_demo(*fixture, std::chrono::duration<double>(tick - start).count());
                         Snapshot snapshot;
                         Matrix raw_vp{}; // raw adapter VP before the stabiliser (GOJI_TRACE diagnostics)
@@ -168,6 +174,8 @@ public:
                             // sweep the actor heap window a slice per tick and publish every humanoid skeleton
                             // (81..103-bone rigs -> 14 joints) found in the last completed sweep into snapshot.entities.
                             static baseline::skeleton::FeedState skel_state;
+                            static Address feed_base = 0;
+                            if (feed_base != base) { feed_base = base; skel_state = baseline::skeleton::FeedState{}; }
                             const std::string adapter_status = snapshot.status;
                             const bool adapter_ready = snapshot.world_ready;
                             baseline::skeleton::feed_step(snapshot, backend, skel_state, base, snapshot.status);

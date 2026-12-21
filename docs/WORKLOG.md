@@ -1506,3 +1506,14 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   Per colleague the exact display name needs the SObject pose handle -> edge class
   0x8080A095 child first DWORD (nameDefTag) -> (archetypeTag, nameDefTag) pair lookup;
   graph edge traversal still to be implemented (also NPC NameTag edge 0x80809912 / 0x80805C1F).
+
+## 2026-12-21 (6) - ESP disappeared: game restarted (new PID) -> GojiWare auto-reattach
+
+- GojiWare stayed attached to the old game PID after a game restart (cam=0, failing reads,
+  feedms 218) -> no ESP.  MemProcDriver::reattach() re-resolves the process by name and module
+  base every 40 ticks; when PID/base changed the scatter handle is reopened, base updated and
+  the skeleton feed state reset.  Same-lifetime recovery without restarting GojiWare.
+- Name cluster after this restart: the 4G-aligned heuristic (dt & ~0xFFFFFFFF | 0x09931140) did
+  not hit (heap region base now 0x20b80000000, not 4G-aligned; full VAD scan for the 0xBEEF
+  stride-0x1C8 cluster timed out without a hit) -> player names currently 0/0; next: dynamic
+  name-cluster finder.

@@ -25,6 +25,7 @@ class MemProcDriver final : public ScatterDriver {
     VMMDLL_SCATTER_HANDLE scatter_{};
     DWORD pid_{};
     Address base_{};
+    std::string process_, module_;
     decltype(&VMMDLL_Initialize) initialize_{};
     decltype(&VMMDLL_Close) close_vmm_{};
     decltype(&VMMDLL_PidGetFromName) pid_lookup_{};
@@ -74,6 +75,7 @@ public:
             if(handle&&GetModuleFileNameW(handle,location,32768))note("Loaded: "+std::filesystem::path(location).u8string());
             else note("Not loaded: "+std::filesystem::path(name).u8string());
         }};
+        process_=process; module_=module;
         dll_=LoadLibraryExW(path.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
         if(!dll_){auto error=GetLastError();note("LoadLibraryEx failed: "+std::to_string(error));throw std::runtime_error("Cannot load vmm.dll/dependencies; Windows error "+std::to_string(error)+". Log: "+startup_path.u8string());}
         try {
@@ -119,6 +121,19 @@ public:
     ~MemProcDriver() override { cleanup(); }
     Address module_base() const { return base_; }
     DWORD pid() const { return pid_; }
+    // Re-resolve the game process after it restarted (new PID / module base). Returns true when
+    // the attached PID or module base changed so the caller can refresh its base and caches.
+    bool reattach() {
+        if (!vmm_ || !pid_lookup_ || !module_lookup_) return false;
+        DWORD pid = 0;
+        if (!pid_lookup_(vmm_, process_.c_str(), &pid) || !pid) return false;
+        const Address base = module_lookup_(vmm_, pid, module_.c_str());
+        if (!base || (pid == pid_ && base == base_)) return false;
+        close();
+        pid_ = pid;
+        base_ = base;
+        return true;
+    }
     // Single synchronous read helper for diagnostics/offset discovery (read-only).
     // Not used by the acquisition worker, which keeps its scatter pipeline.
     bool read_memory(Address address, void* buffer, std::size_t size, std::size_t* received=nullptr,
