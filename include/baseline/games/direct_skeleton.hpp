@@ -293,7 +293,7 @@ inline void ensure_names(Backend &backend, State &st, double now) {
         if (found) {
             // The sweep can land on any entry of the contiguous 16-entry cluster: walk back to the first.
             for (int k = 0; k < static_cast<int>(name_entry_count) - 1 && found > name_entry_stride; ++k) {
-                Read pr(found - name_entry_stride, 0x40);
+                Read pr(found - name_entry_stride, 0x50); // entry header + magic(+8) + pid(+0x20) + 24-byte name(+0x30..0x47)
                 if (!read_one(backend, pr.address, pr.size, pr)) break;
                 std::uint64_t m = 0; std::memcpy(&m, pr.data.data() + 8, 8);
                 if ((m >> 48) != 0xBEEF) break;

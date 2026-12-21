@@ -1539,3 +1539,9 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
 - Observed: direct chain currently rejects all candidates (dir=0/4, drej=4) -> players come
   from the synthetic fallback (rig=0, mannequin bones), which explains skeletons not lining
   up with animated models.  Next: fix direct-chain rejection.
+
+## 2026-12-21 (9) - crash fix: name scan walk-back read 0x40 bytes but touched +0x30..+0x48
+
+- The dynamic name-cluster walk-back allocated a 0x40-byte Read buffer and read the 24-byte
+  name at +0x30..+0x47 -> 8-byte heap overread, crashing GojiWare a few seconds after start.
+  Buffer now 0x50.  Relaunched pid 7052, alive & responding after 25 s, names=10/16.
