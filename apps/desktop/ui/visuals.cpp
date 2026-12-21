@@ -107,6 +107,196 @@ void UI::visual() {
         char buf[96];
         std::snprintf(buf, sizeof(buf), "%d items | %d containers | %d unresolved", n_items, n_cont, n_unk);
         text(x, 846, buf, muted, 12);
+
+        // ---- Loot catalogue: search by name, filter by type / rarity, toggle specific entries,
+        // favourite entries (drawn with their own colour / size / marker style). ----
+        struct CatEntry { std::uint64_t key; const char *name; std::uint8_t category, tier; bool is_item; std::uint32_t def; std::uint16_t item_id; };
+        static const std::vector<CatEntry> cat = [] {
+            std::vector<CatEntry> v;
+            v.reserve(baseline::loot::def_count + baseline::loot::item_count);
+            for (const auto &d : baseline::loot::loot_defs)
+                v.push_back({baseline::loot::def_key(d.def), d.name, d.category, d.tier, false, d.def, 0});
+            for (const auto &it : baseline::loot::loot_items)
+                if (it.id) v.push_back({baseline::loot::item_key(it.id), it.name, it.category, it.tier, true, 0, it.id});
+            return v;
+        }();
+        static char search[64] = {};
+        static int type_filter = 0; // 0 all, 1 items, 2 containers, 3 objects, 4 favourites
+        static int tier_filter = -1; // -1 any, 0..5
+        static int page = 0;
+        auto lower = [](char c) { return (c >= 'A' && c <= 'Z') ? char(c - 'A' + 'a') : c; };
+        char q[64]{};
+        for (size_t i = 0; i < sizeof(search) - 1 && search[i]; ++i) q[i] = lower(search[i]);
+        auto match = [&](const CatEntry &e) {
+            const bool fav = ls.in_fav(e.key);
+            if (type_filter == 1 && !e.is_item) return false;
+            if (type_filter == 2 && (e.is_item || !e.def)) return false;
+            if (type_filter == 3 && e.is_item) return false;
+            if (type_filter == 4 && !fav) return false;
+            if (tier_filter >= 0 && e.tier != tier_filter) return false;
+            if (q[0]) {
+                const char *n = e.name;
+                char hl[128]{};
+                size_t j = 0;
+                for (; n[j] && j < sizeof(hl) - 1; ++j) hl[j] = lower(n[j]);
+                if (!std::strstr(hl, q)) return false;
+            }
+            return true;
+        };
+        std::vector<const CatEntry *> hits;
+        hits.reserve(128);
+        for (const auto &e : cat)
+            if (match(e)) hits.push_back(&e);
+        std::stable_sort(hits.begin(), hits.end(), [&](const CatEntry *a, const CatEntry *b) {
+            const bool fa = ls.in_fav(a->key), fb = ls.in_fav(b->key);
+            if (fa != fb) return fa;
+            if (type_filter != 4 && a->is_item != b->is_item) return !a->is_item;
+            if (a->category != b->category) return a->category < b->category;
+            return false;
+        });
+        constexpr int rows_per_page = 14;
+        const int pages = std::max(1, int((hits.size() + rows_per_page - 1) / rows_per_page));
+        page = std::clamp(page, 0, pages - 1);
+        const float cx0 = 102, cy0 = 880, cw = 932, ch = 712;
+        card(cx0, cy0, cw, ch, "Loot catalogue", Icon::Search);
+        {
+            char cnt[72];
+            std::snprintf(cnt, sizeof(cnt), "%zu matching / %zu entries", hits.size(), cat.size());
+            right(cx0 + cw - 22, cy0 + 27, cnt, muted, 12);
+        }
+        // Search field (ImGui widget placed at the logical position).
+        ImGui::SetCursorScreenPos(pt(cx0 + 22, cy0 + 64));
+        ImGui::SetNextItemWidth(330 * s);
+        ImGui::InputTextWithHint("##loot_search", "Search by name...", search, sizeof(search));
+        if (button("Clear", cx0 + 362, cy0 + 84, 70)) { search[0] = 0; page = 0; }
+        auto chip = [&](const char *id, float bx, float by, float bw, const char *txt, bool active) {
+            const bool pressed = hit(id, bx, by - 14, bw, 28);
+            fill(bx, by - 14, bw, 28, active ? alpha(accent, 40) : well, 7);
+            border(bx, by - 14, bw, 28, active ? accent : line, 7);
+            center(bx + bw * .5f, by, txt, active ? accent : goji::label, 12.5f, active ? bold : normal);
+            return pressed;
+        };
+        {
+            const char *types[] = {"All", "Items", "Containers", "Objects", "Favourites"};
+            float tx = cx0 + 450;
+            for (int i = 0; i < 5; ++i) {
+                const float bw = i == 4 ? 106.f : (i == 0 ? 48.f : (i == 2 ? 92.f : 70.f));
+                if (chip(types[i], tx, cy0 + 84, bw, types[i], type_filter == i)) { type_filter = i; page = 0; }
+                tx += bw + 6;
+            }
+        }
+        {
+            const char *tiers[] = {"Any tier", "T0", "T1", "T2", "T3", "T4", "T5"};
+            float tx = cx0 + 22;
+            for (int i = 0; i < 7; ++i) {
+                const float bw = i == 0 ? 72.f : 40.f;
+                if (chip(tiers[i], tx, cy0 + 122, bw, tiers[i], tier_filter == i - 1)) { tier_filter = i - 1; page = 0; }
+                tx += bw + 6;
+            }
+            text(tx + 10, cy0 + 122, "Star = favourite (custom colour, size, marker). Toggle = show/hide this entry.", muted, 12);
+        }
+        // Column headers.
+        const float ry0 = cy0 + 152;
+        text(cx0 + 30, ry0, "On", muted, 11, bold);
+        text(cx0 + 78, ry0, "Fav", muted, 11, bold);
+        text(cx0 + 128, ry0, "Name", muted, 11, bold);
+        text(cx0 + 430, ry0, "Type", muted, 11, bold);
+        text(cx0 + 540, ry0, "Category", muted, 11, bold);
+        text(cx0 + 650, ry0, "Tier", muted, 11, bold);
+        text(cx0 + 700, ry0, "ID", muted, 11, bold);
+        auto draw_star = [&](float sx, float sy, float r, Color c, bool filled) {
+            ImVec2 pts[10];
+            for (int i = 0; i < 10; ++i) {
+                const float ang = -1.5707963f + i * 0.62831853f;
+                const float rr = (i & 1) ? r * 0.45f : r;
+                pts[i] = pt(sx + std::cos(ang) * rr, sy + std::sin(ang) * rr);
+            }
+            if (filled)
+                for (int i = 0; i < 10; ++i)
+                    d->AddTriangleFilled(pt(sx, sy), pts[i], pts[(i + 1) % 10], c);
+            else
+                d->AddPolyline(pts, 10, c, ImDrawFlags_Closed, 1.3f * s);
+        };
+        const int first_row = page * rows_per_page;
+        for (int r = 0; r < rows_per_page && first_row + r < int(hits.size()); ++r) {
+            const CatEntry &e = *hits[first_row + r];
+            const float ry = ry0 + 32 + r * 31;
+            const bool fav = ls.in_fav(e.key);
+            const bool fallback = (e.is_item ? ls.items : (e.def ? ls.containers : ls.objects)) &&
+                                  (e.category >= 5 || ls.category_on[e.category]) && e.tier >= ls.min_tier;
+            const bool on = ls.is_on(e.key, fallback);
+            ImGui::PushID(int(e.key) ^ int(e.key >> 32) ^ (page * 131 + r));
+            if ((r & 1) == 0) fill(cx0 + 14, ry - 14, cw - 28, 30, alpha(well, 130), 6);
+            const bool toggle_click = hit("on", cx0 + 20, ry - 13, 28, 26);
+            fill(cx0 + 28, ry - 8, 16, 16, on ? accent : well, 4);
+            border(cx0 + 28, ry - 8, 16, 16, on ? accent : edge, 4);
+            if (on) glyph(Icon::Check, cx0 + 36, ry, 12, shell);
+            if (toggle_click) ls.set_on(e.key, !on);
+            tip("Show / hide this specific entry (overrides the category and tier filters)");
+            const auto &cc0 = e.category < 5 ? ls.category_colors[e.category] : ls.color;
+            const Color cc = rgb(int(cc0[0] * 255), int(cc0[1] * 255), int(cc0[2] * 255));
+            dot(cx0 + 62, ry, 5, fav ? rgb(int(ls.find_fav(e.key)->color[0] * 255), int(ls.find_fav(e.key)->color[1] * 255), int(ls.find_fav(e.key)->color[2] * 255)) : cc);
+            if (hit("fav", cx0 + 80, ry - 13, 28, 26)) {
+                ls.toggle_fav(e.key, cc0);
+                page = std::min(page, std::max(0, pages - 1));
+            }
+            draw_star(cx0 + 94, ry, 8.5f, fav ? rgb(255, 214, 92) : muted, fav);
+            tip("Add / remove from favourites");
+            const bool name_click = hit("name", cx0 + 124, ry - 13, 340, 26);
+            text(cx0 + 128, ry, e.name[0] ? e.name : "(unnamed)", fav ? rgb(255, 226, 140) : white, 13, fav ? bold : normal);
+            if (name_click) ls.set_on(e.key, !on);
+            tip("Click to toggle this entry on / off");
+            text(cx0 + 430, ry, e.is_item ? "Item" : (e.def ? "Container" : "Object"), e.is_item ? accent : label, 12);
+            text(cx0 + 540, ry, e.category < 5 ? baseline::loot::category_names[e.category] : "Unknown", label, 12);
+            text(cx0 + 650, ry, ("T" + std::to_string(e.tier)).c_str(), label, 12);
+            char idbuf[28];
+            if (e.is_item) std::snprintf(idbuf, sizeof(idbuf), "#%u", unsigned(e.item_id));
+            else std::snprintf(idbuf, sizeof(idbuf), "0x%08X", e.def);
+            text(cx0 + 700, ry, idbuf, muted, 12);
+            if (const auto *f = ls.find_fav(e.key)) {
+                if (hit("fcol", cx0 + 798, ry - 12, 44, 24)) ImGui::OpenPopup("Favourite colour");
+                fill(cx0 + 798, ry - 11, 44, 22, well, 5);
+                border(cx0 + 798, ry - 11, 44, 22, edge, 5);
+                fill(cx0 + 803, ry - 7, 34, 14, rgb(int(f->color[0] * 255), int(f->color[1] * 255), int(f->color[2] * 255)), 3);
+                ImGui::SetNextWindowPos(pt(cx0 + 820, ry + 16));
+                if (ImGui::BeginPopup("Favourite colour")) {
+                    ImGui::ColorPicker4("##favcol", const_cast<float *>(f->color.data()),
+                                        ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_DisplayHex);
+                    ImGui::EndPopup();
+                }
+                // size and marker style cycles
+                char sb[16];
+                std::snprintf(sb, sizeof(sb), "%.1fx", f->size);
+                if (hit("fsize", cx0 + 846, ry - 12, 38, 24)) {
+                    baseline::visuals::LootStyle::FavStyle *fm = nullptr;
+                    for (auto &x : ls.favs) if (x.key == e.key) fm = &x;
+                    if (fm) fm->size = fm->size >= 2.5f ? 0.75f : fm->size + 0.25f;
+                }
+                fill(cx0 + 846, ry - 11, 38, 22, well, 5);
+                center(cx0 + 865, ry, sb, white, 11.5f, bold);
+                static const char *styles[] = {"Dot", "Cross", "Ring"};
+                const int st = std::clamp(f->style, 0, 2);
+                if (hit("fstyle", cx0 + 888, ry - 12, 42, 24)) {
+                    for (auto &x : ls.favs) if (x.key == e.key) x.style = (x.style + 1) % 3;
+                }
+                fill(cx0 + 888, ry - 11, 42, 22, well, 5);
+                center(cx0 + 909, ry, styles[st], label, 11.5f, bold);
+            }
+            ImGui::PopID();
+        }
+        if (hits.empty())
+            center(cx0 + cw * .5f, ry0 + 160, "No loot entries match the search / filters", muted, 15);
+        // Pager + reset.
+        if (button("< Prev", cx0 + 22, cy0 + 678, 82) && page > 0) --page;
+        if (button("Next >", cx0 + 112, cy0 + 678, 82) && page + 1 < pages) ++page;
+        {
+            char pb[64];
+            std::snprintf(pb, sizeof(pb), "Page %d / %d", page + 1, pages);
+            center(cx0 + cw * .5f, cy0 + 678, pb, muted, 13, bold);
+        }
+        if (button("Reset on/off + favourites", cx0 + cw - 252, cy0 + 678, 230)) {
+            ls.on.clear(); ls.off.clear(); ls.favs.clear();
+        }
     } else if (server) {
         // Visuals > Server: player list of everyone in the round, colour coded by team.
         card(102, 151, 932, 489, "Server player list", Icon::User);

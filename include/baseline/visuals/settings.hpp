@@ -13,11 +13,36 @@ inline void validate(const Settings& s){
     if(s.min_rarity<0||s.min_rarity>4||s.loot_type<0||s.loot_type>4||!std::isfinite(s.radar_range)||s.radar_range<5||s.radar_range>1000)throw std::invalid_argument("Invalid world filter");
     {const auto&l=s.loot_style;if(l.min_tier>5||!std::isfinite(l.max_distance)||l.max_distance<5||l.max_distance>500)throw std::invalid_argument("Invalid loot filter");
      for(float v:l.color)if(!std::isfinite(v)||v<0||v>1)throw std::invalid_argument("Invalid loot color");
-     for(const auto&c:l.category_colors)for(float v:c)if(!std::isfinite(v)||v<0||v>1)throw std::invalid_argument("Invalid loot category color");}
+     for(const auto&c:l.category_colors)for(float v:c)if(!std::isfinite(v)||v<0||v>1)throw std::invalid_argument("Invalid loot category color");
+     for(const auto&f:l.favs){for(float v:f.color)if(!std::isfinite(v)||v<0||v>1)throw std::invalid_argument("Invalid loot favourite color");if(!std::isfinite(f.size)||f.size<0.5f||f.size>3.f||f.style<0||f.style>2)throw std::invalid_argument("Invalid loot favourite style");}}
 }
 inline Json encode(const ActorStyle& a){return {{"enabled",a.enabled},{"box",a.box},{"corner",a.corner},{"fill",a.fill},{"name",a.name},{"distance",a.distance},{"health",a.health},{"shield",a.shield},{"skeleton",a.skeleton},{"shell_icons",a.shell_icons},{"shell_names",a.shell_names},{"backpack",a.backpack},{"custom_color",a.custom_color},{"custom_skeleton_color",a.custom_skeleton_color},{"skeleton_color",a.skeleton_color},{"box_thickness",a.box_thickness},{"skeleton_thickness",a.skeleton_thickness},{"label_size",a.label_size},{"color",a.color}};}
-inline Json encode(const LootStyle& l){return {{"enabled",l.enabled},{"items",l.items},{"containers",l.containers},{"objects",l.objects},{"hide_opened",l.hide_opened},{"marker",l.marker},{"label",l.label},{"distance",l.distance},{"min_tier",l.min_tier},{"max_distance",l.max_distance},{"color_by_category",l.color_by_category},{"category_colors",l.category_colors},{"color",l.color},{"category_on",l.category_on}};}
-inline LootStyle loot_style(const Json& j){LootStyle l;l.enabled=j.value("enabled",true);l.items=j.value("items",true);l.containers=j.value("containers",true);l.objects=j.value("objects",true);l.hide_opened=j.value("hide_opened",true);l.marker=j.value("marker",true);l.label=j.value("label",true);l.distance=j.value("distance",true);l.min_tier=static_cast<std::uint8_t>(std::clamp(j.value("min_tier",0),0,5));l.max_distance=j.value("max_distance",75.0);l.color_by_category=j.value("color_by_category",true);if(j.contains("category_colors")&&j.at("category_colors").is_array()&&j.at("category_colors").size()==5)l.category_colors=j.at("category_colors").get<std::array<std::array<float,4>,5>>();if(j.contains("color")&&j.at("color").is_array()&&j.at("color").size()==4)l.color=j.at("color").get<std::array<float,4>>();if(j.contains("category_on")&&j.at("category_on").is_array()&&j.at("category_on").size()==5)l.category_on=j.at("category_on").get<std::array<bool,5>>();return l;}
+inline Json encode(const LootStyle& l){
+    Json favs = Json::array();
+    for(const auto&f:l.favs) favs.push_back({{"key",f.key},{"color",f.color},{"size",f.size},{"style",f.style}});
+    return {{"enabled",l.enabled},{"items",l.items},{"containers",l.containers},{"objects",l.objects},{"hide_opened",l.hide_opened},{"marker",l.marker},{"label",l.label},{"distance",l.distance},{"min_tier",l.min_tier},{"max_distance",l.max_distance},{"color_by_category",l.color_by_category},{"category_colors",l.category_colors},{"color",l.color},{"category_on",l.category_on},{"on",l.on},{"off",l.off},{"favs",favs}};
+}
+inline LootStyle loot_style(const Json& j){
+    LootStyle l;
+    l.enabled=j.value("enabled",true);l.items=j.value("items",true);l.containers=j.value("containers",true);l.objects=j.value("objects",true);
+    l.hide_opened=j.value("hide_opened",true);l.marker=j.value("marker",true);l.label=j.value("label",true);l.distance=j.value("distance",true);
+    l.min_tier=static_cast<std::uint8_t>(std::clamp(j.value("min_tier",0),0,5));l.max_distance=j.value("max_distance",75.0);l.color_by_category=j.value("color_by_category",true);
+    if(j.contains("category_colors")&&j.at("category_colors").is_array()&&j.at("category_colors").size()==5)l.category_colors=j.at("category_colors").get<std::array<std::array<float,4>,5>>();
+    if(j.contains("color")&&j.at("color").is_array()&&j.at("color").size()==4)l.color=j.at("color").get<std::array<float,4>>();
+    if(j.contains("category_on")&&j.at("category_on").is_array()&&j.at("category_on").size()==5)l.category_on=j.at("category_on").get<std::array<bool,5>>();
+    if(j.contains("on")&&j.at("on").is_array())l.on=j.at("on").get<std::vector<std::uint64_t>>();
+    if(j.contains("off")&&j.at("off").is_array())l.off=j.at("off").get<std::vector<std::uint64_t>>();
+    if(j.contains("favs")&&j.at("favs").is_array()){
+        for(const auto&f:j.at("favs")){
+            if(!f.is_object()||!f.contains("key"))continue;
+            LootStyle::FavStyle fs;fs.key=f.at("key").get<std::uint64_t>();
+            if(f.contains("color")&&f.at("color").is_array()&&f.at("color").size()==4)fs.color=f.at("color").get<std::array<float,4>>();
+            fs.size=f.value("size",1.f);fs.style=std::clamp(f.value("style",0),0,2);
+            l.favs.push_back(fs);
+        }
+    }
+    return l;
+}
 inline Json encode(const Settings& s){validate(s);return {{"format","gojiware-visual-features"},{"version",1},{"players",encode(s.players)},{"team",encode(s.team)},{"ai",encode(s.ai)},{"player_list",s.player_list},{"loot",s.loot},{"loot_style",encode(s.loot_style)},{"radar",s.radar},{"servers",s.servers},{"loot_distance",s.loot_distance},{"virtual_passthrough",s.virtual_passthrough},{"min_rarity",s.min_rarity},{"loot_type",s.loot_type},{"radar_range",s.radar_range},{"radar_labels",s.radar_labels},{"radar_fov",s.radar_fov}};}
 inline ActorStyle actor_style(const Json& j){ActorStyle a;
     a.enabled=j.at("enabled").get<bool>();a.box=j.at("box").get<bool>();a.corner=j.at("corner").get<bool>();a.fill=j.value("fill",false);a.name=j.at("name").get<bool>();a.distance=j.at("distance").get<bool>();a.health=j.at("health").get<bool>();a.shield=j.at("shield").get<bool>();a.skeleton=j.at("skeleton").get<bool>();a.shell_icons=j.at("shell_icons").get<bool>();a.shell_names=j.at("shell_names").get<bool>();a.backpack=j.at("backpack").get<bool>();a.custom_color=j.value("custom_color",false);a.custom_skeleton_color=j.value("custom_skeleton_color",false);if(j.contains("skeleton_color")&&j.at("skeleton_color").is_array()&&j.at("skeleton_color").size()==4)a.skeleton_color=j.at("skeleton_color").get<std::array<float,4>>();a.box_thickness=j.at("box_thickness").get<float>();a.skeleton_thickness=j.at("skeleton_thickness").get<float>();a.label_size=j.value("label_size",14.f);

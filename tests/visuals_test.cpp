@@ -16,6 +16,19 @@ int main(){try{using namespace baseline::visuals;Settings s;auto f=fixture(0,128
         s.loot_style.items = false; s.loot_style.category_on[2] = false; s.loot_style.min_tier = 3; s.loot_style.category_colors[1] = {0.1f, 0.2f, 0.3f, 1.f};
         auto j2 = encode(s); CHECK(encode(decode(j2)) == j2); auto d3 = decode(j2); CHECK(!d3.loot_style.items && !d3.loot_style.category_on[2] && d3.loot_style.min_tier == 3 && d3.loot_style.category_colors[1][2] == 0.3f);
         rejects([&]{auto b2 = j2; b2["loot_style"]["max_distance"] = 1; decode(b2);});
+        // Per-entry on/off overrides + favourites with custom colour / size / style round-trip.
+        { const std::uint64_t k_item = baseline::loot::item_key(2022), k_def = baseline::loot::def_key(0x80AA5303u);
+          s.loot_style.set_on(k_item, false); s.loot_style.set_on(k_def, true);
+          CHECK(!s.loot_style.is_on(k_item, true) && !s.loot_style.is_on(k_item, false));
+          CHECK(s.loot_style.is_on(k_def, false) && s.loot_style.is_on(12345, true) && !s.loot_style.is_on(12345, false));
+          s.loot_style.set_on(k_item, true); CHECK(s.loot_style.is_on(k_item, false) && !baseline::visuals::LootStyle::has_key(s.loot_style.off, k_item));
+          s.loot_style.toggle_fav(k_item, {1.f, 0.f, 0.f, 1.f}); CHECK(s.loot_style.in_fav(k_item));
+          s.loot_style.favs[0].color = {0.2f, 0.9f, 0.4f, 1.f}; s.loot_style.favs[0].size = 2.f; s.loot_style.favs[0].style = 2;
+          auto j3 = encode(s); auto d4 = decode(j3); CHECK(encode(d4) == j3);
+          const auto *fv = d4.loot_style.find_fav(k_item); CHECK(fv && fv->color[1] == 0.9f && fv->size == 2.f && fv->style == 2);
+          CHECK(d4.loot_style.in_fav(baseline::loot::def_key(0x80AA5303u)) == false);
+          rejects([&]{auto b3 = j3; b3["loot_style"]["favs"][0]["size"] = 9; decode(b3);});
+          d4.loot_style.toggle_fav(k_item, {1.f, 1.f, 1.f, 1.f}); CHECK(!d4.loot_style.in_fav(k_item)); }
     }
     std::cout<<"PASS: fixture fields, missing data, loot filters, feature settings, virtual relay gating and bounds\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

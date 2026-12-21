@@ -468,7 +468,32 @@ struct Runtime {
             profiles[0].aim = aim::decode(diag::read_document(root / "aim-presets" / "default.json", 65536));
             profiles[0].aim.aim.enabled = false;
         } catch (const std::exception& e) { notice = e.what(); }
+        // Global loot catalogue memory (on/off overrides, favourites + colours): loaded for every
+        // profile and auto-saved on change, so the item selections persist across sessions and games.
+        if (std::filesystem::exists(root / "loot-config.json")) try {
+            const auto j = diag::read_document(root / "loot-config.json", 512 * 1024);
+            auto ls = visuals::loot_style(j);
+            visuals::Settings chk;
+            chk.loot_style = ls;
+            visuals::validate(chk);
+            for (auto &pr : profiles) pr.visuals.loot_style = ls;
+            loot_cfg_saved = visuals::encode(ls).dump();
+        } catch (const std::exception& e) { notice = e.what(); }
         refresh_monitors();
+    }
+
+    std::string loot_cfg_saved;
+    // Auto-save the loot catalogue config whenever it changes (remembered across games/sessions).
+    void persist_loot_config(int profile_idx) {
+        if (profile_idx < 0 || profile_idx > 2) return;
+        try {
+            const auto j = visuals::encode(profiles[profile_idx].visuals.loot_style);
+            const std::string s = j.dump();
+            if (s == loot_cfg_saved) return;
+            diag::write_document(root / "loot-config.json", j);
+            loot_cfg_saved = s;
+        } catch (const std::exception&) {
+        }
     }
 
     void reset_profile(int i) {
@@ -845,6 +870,7 @@ struct Runtime {
     void tick_aim(double frame_ms, int profile_idx, bool focused, bool allow_input,
                   const std::array<bool, 256>& down, const std::array<bool, 256>& pressed) {
         if (profile_idx < 0 || profile_idx > 2) return;
+        persist_loot_config(profile_idx);
         auto& cfg = profiles[profile_idx].aim;
         auto before = aim::encode(cfg);
         // Activation key = captured Windows VK code, read from the global key poll
@@ -986,15 +1012,26 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
     std::size_t index = 0;
     for (const auto& e : s->entities) {
         if (e.kind == EntityKind::Loot) {
-            // Loot / container markers: dot + ring, optional name (+ distance), per-category colour.
+            // Loot / container markers: per-item on/off overrides, favourites with custom colour/size/
+            // style, otherwise the category / tier / item-container-object filters.
             if (!vis || !vis->loot_style.enabled) continue;
             const auto &ls = vis->loot_style;
-            if (e.is_item) { if (!ls.items) continue; }
-            else if (e.def) { if (!ls.containers) continue; }
-            else { if (!ls.objects) continue; }
+            const std::uint64_t key = (e.is_item && e.item_id) ? loot::item_key(e.item_id) : (e.def ? loot::def_key(e.def) : 0);
+            const auto *fav = key ? ls.find_fav(key) : nullptr;
+            if (!fav) {
+                if (key && baseline::visuals::LootStyle::has_key(ls.on, key)) {
+                    // explicitly enabled in the catalogue: beats category / tier rules
+                } else if (key && baseline::visuals::LootStyle::has_key(ls.off, key)) {
+                    continue;
+                } else {
+                    if (e.is_item) { if (!ls.items) continue; }
+                    else if (e.def) { if (!ls.containers) continue; }
+                    else { if (!ls.objects) continue; }
+                    if (e.category < 5 && !ls.category_on[e.category]) continue;
+                    if (e.tier < ls.min_tier) continue;
+                }
+            }
             if (ls.hide_opened && e.opened) continue;
-            if (e.category < 5 && !ls.category_on[e.category]) continue;
-            if (e.tier < ls.min_tier) continue;
             double dist = 0;
             if (have_eye) {
                 const double dx = e.feet.x - eye.x, dy = e.feet.y - eye.y, dz = e.feet.z - eye.z;
@@ -1003,12 +1040,25 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
             if (dist > ls.max_distance) continue;
             auto p = project(e.head, s->view_projection, size.x, size.y);
             if (!p) continue;
-            const auto &cc = (ls.color_by_category && e.category < 5) ? ls.category_colors[e.category] : ls.color;
+            const std::array<float, 4> cc = fav ? fav->color
+                : ((ls.color_by_category && e.category < 5) ? ls.category_colors[e.category] : ls.color);
             const ImU32 lc = color(cc);
+            const float mscale = fav ? std::clamp(fav->size, 0.5f, 3.f) : 1.f;
+            const int style = fav ? std::clamp(fav->style, 0, 2) : 0;
             const ImVec2 sp(origin.x + static_cast<float>(p->x), origin.y + static_cast<float>(p->y));
             if (ls.marker) {
-                draw->AddCircleFilled(sp, 4.5f * scale, lc, 16);
-                draw->AddCircle(sp, 7.f * scale, lc, 16, 1.5f * scale);
+                const float r = 4.5f * scale * mscale;
+                if (style == 1) {
+                    // cross / X marker
+                    const float d = r * 0.85f;
+                    draw->AddLine(ImVec2(sp.x - d, sp.y - d), ImVec2(sp.x + d, sp.y + d), lc, 1.8f * scale);
+                    draw->AddLine(ImVec2(sp.x - d, sp.y + d), ImVec2(sp.x + d, sp.y - d), lc, 1.8f * scale);
+                    draw->AddCircleFilled(sp, r * 0.38f, lc, 12);
+                } else {
+                    draw->AddCircleFilled(sp, r, lc, 16);
+                    if (style == 2) draw->AddCircle(sp, r * 1.25f, lc, 20, 1.5f * scale);
+                    else draw->AddCircle(sp, r * 1.55f, lc, 16, 1.5f * scale);
+                }
             }
             if (ls.label) {
                 std::string lab = e.name.empty() ? std::string("Loot") : e.name;
@@ -1017,7 +1067,7 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
                     std::snprintf(b, sizeof(b), " | %.0f m", dist);
                     lab += b;
                 }
-                const float fs = 13.f * scale;
+                const float fs = 13.f * scale * (fav ? 0.85f + 0.15f * mscale : 1.f);
                 draw->AddText(nullptr, fs, ImVec2(sp.x + 10 * scale, sp.y - fs * 0.5f), lc, lab.c_str());
             }
             continue;

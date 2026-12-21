@@ -1419,3 +1419,26 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   Max distance, Colour by category, live counts and nearby-loot preview list.  Overlay draws loot
   markers + labels per filters.  Verified via --capture screenshot; ctest 18/18.
 - Live validation (lane discovery / def source / item id source) still pending - no live probe done.
+
+## 2026-12-21 (1) - Loot catalogue menu (search / type / rarity / per-entry on-off / favourites) + global loot config memory
+
+- Visuals > Loot: full-width "Loot catalogue" card below the filters: every loot entry overall
+  (351 defs in loot_defs + 3824 item ids in loot_items = 4175 entries), independent of the map.
+  - Search bar (name, case-insensitive), Clear button.
+  - Type chips: All / Items / Containers / Objects / Favourites; rarity chips: Any tier, T0..T5.
+  - Rows: on/off checkbox (= per-entry override, loot_style.on / .off, beats category + tier),
+    colour dot, favourite star, name (click also toggles), type, category, tier, ID.
+  - Favourites sort first; favourite rows expose a colour swatch (ImGui ColorPicker4 popup),
+    size cycle (0.75x..2.75x) and marker style cycle (Dot / Cross / Ring) - drawn with that
+    colour/size/style in draw_entities (bypasses category/tier/item filters, obeys master
+    Loot ESP + max distance + hide opened).
+  - Pager (14 rows/page), match count, "Reset on/off + favourites" button.
+- Global loot config memory: `%LOCALAPPDATA%\DMA-Base\loot-config.json` auto-saved from
+  Runtime::persist_loot_config whenever loot_style changes (on/off, favourites + colours,
+  category colours/toggles, filters) and auto-loaded into all profiles on start, so the
+  selections persist across matches, maps, sessions and game profiles ("remembering config").
+  Feature presets still embed loot_style too.
+- Verified: ctest 18/18 (visuals_tests covers set_on/is_on/toggle_fav + encode/decode
+  round-trip incl. favs colour/size/style and validation rejects); --capture screenshots
+  show the catalogue + a favourite row with custom colour, "2.0x", "Ring"; second capture
+  with only loot-config.json (default preset removed) still shows the favourite = persisted.

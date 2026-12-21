@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include <cstdint>
 #include "baseline/aim/controller.hpp"
 #include <string>
 namespace baseline::visuals {
@@ -56,6 +58,26 @@ struct LootStyle {
     std::array<std::array<float,4>,5> category_colors={{{{1.f,.72f,.30f,1.f}},{{1.f,.42f,.42f,1.f}},{{.86f,.55f,1.f,1.f}},{{.45f,.90f,.62f,1.f}},{{.40f,.86f,1.f,1.f}}}};
     std::array<float,4> color{.15f,.77f,1.f,1.f};
     std::array<bool,5> category_on{{true,true,true,true,true}};
+    // Per-item catalogue overrides (keys: loot::item_key(id) for loose items, loot::def_key(def)
+    // for containers/objects; 0 = unresolved).  Explicit on/off beats the category/tier rules.
+    std::vector<std::uint64_t> on, off;
+    // Favourites: always drawn with their own colour/size/style; listed first in the catalogue.
+    struct FavStyle { std::uint64_t key{}; std::array<float,4> color{1.f,.86f,.35f,1.f}; float size=1.f; int style=0; };
+    std::vector<FavStyle> favs;
+    const FavStyle* find_fav(std::uint64_t k) const { for (const auto &f : favs) if (f.key == k) return &f; return nullptr; }
+    static bool has_key(const std::vector<std::uint64_t> &v, std::uint64_t k) { for (auto x : v) if (x == k) return true; return false; }
+    bool in_fav(std::uint64_t k) const { return find_fav(k) != nullptr; }
+    bool is_on(std::uint64_t k, bool fallback) const { if (!k) return fallback; if (has_key(on, k)) return true; if (has_key(off, k)) return false; return fallback; }
+    void set_on(std::uint64_t k, bool value) {
+        if (!k) return;
+        auto &a = value ? off : on, &b = value ? on : off;
+        a.erase(std::remove(a.begin(), a.end(), k), a.end());
+        if (!has_key(b, k)) b.push_back(k);
+    }
+    void toggle_fav(std::uint64_t k, const std::array<float,4> &init_color) {
+        for (auto it = favs.begin(); it != favs.end(); ++it) if (it->key == k) { favs.erase(it); return; }
+        FavStyle f; f.key = k; f.color = init_color; favs.push_back(f);
+    }
 };
 struct Settings {
     ActorStyle players,team,ai;

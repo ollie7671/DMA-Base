@@ -10,6 +10,11 @@ namespace baseline::loot {
 struct DefName { std::uint32_t def; const char* name; std::uint8_t category; std::uint8_t tier; };
 struct ItemName { std::uint16_t id; const char* name; std::uint8_t category; std::uint8_t tier; };
 inline constexpr const char* category_names[5] = {"Munitions", "Weapons", "Valuables", "Supplies", "Special"};
+// Per-item catalogue keys: loose items use their item id, containers/objects use the def hash
+// with bit 32 set.  Key 0 = unresolved (no per-item override).
+inline constexpr std::uint64_t def_key(std::uint32_t def) { return 0x100000000ULL | def; }
+inline constexpr std::uint64_t item_key(std::uint16_t id) { return id; }
+inline constexpr std::size_t def_count = 352, item_count = 3824;
 inline constexpr DefName loot_defs[] = {
   {0x80A5E382u, "Tick Nest", 4, 0},
   {0x80A5E384u, "Tick Nest", 4, 0},
