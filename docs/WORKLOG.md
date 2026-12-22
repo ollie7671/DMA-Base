@@ -1545,3 +1545,15 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
 - The dynamic name-cluster walk-back allocated a 0x40-byte Read buffer and read the 24-byte
   name at +0x30..+0x47 -> 8-byte heap overread, crashing GojiWare a few seconds after start.
   Buffer now 0x50.  Relaunched pid 7052, alive & responding after 25 s, names=10/16.
+
+## 2026-12-21 (10) - loot edge traversal probe (container nameDefTag)
+
+- Confirmed live: SObject+0x4C pose handle -> linked list of 0x20-byte edge records in pool row
+  0x3C1 (id 0x209087D): edge.dword[4] = owner pose handle, dword[5] = next edge handle,
+  dword[6] = edge class hash.  For a Trunk SObject (a8=0x80B0B5F8) the chain reaches an edge
+  with class 0x8080A095 at step 4 (0x22F82EBE -> 3FF82EBF(80809FB6) -> 1BF82EC0(80808673) ->
+  32F82EC1(8080B5AE) -> 10F82EC2(8080A095)); d1/d2 (e.g. 0xF0CC8E21/0xFD8D0320) are not pool
+  handles.  Next: locate the edge child (first DWORD = nameDefTag from container_names.tsv;
+  candidate tags for 0x80B0B5F8 e.g. 0x80A82A15 Trunk, 0x80AEE7BD Coffer, 0x80B06546 Arms
+  Locker) and the per-record active check (hundreds of duplicated kind-9 records look like
+  stale/free master slots: e.g. a8 0x80A9E5EB x327 with bc 0xFFFF).
