@@ -46,6 +46,7 @@ Docs: `docs/REF-PARITY-MAP.md` (feature status), `docs/REF-PORT-PLAN.md` (ordere
   roster/dynamic sweeps capped at 8 x 128 KiB chunks/tick (ref 8 ms budget pattern).
 - Auto-reattach to restarted game (MemProcDriver::reattach every 40 ticks, resets feed state).
 
+Done since last edit (offline, tests only): MVIS vischeck engine (vischeck.hpp, 19th ctest, real maps match ref log, optional aim vischeck via Settings::vis_map); shell/backpack/weapon Entity fields + badges/labels + shield bar + downed tag + AI icon badge + esp interpolation + world marker settings; ref native ESP icon names (ref_icons.hpp); editable ref settings mirror (REFOverrides + ref-overrides.json).  Still open offline: aimbot/trigger parity config surface, budgeted async feed workers.  Still open live (Marathon): stat-table base validation, 0x8080A095 container edge, 0x80809912 NPC NameTag, shell/backpack/weapon reads, world object readers.
 Done since last edit: fps cap parity (fps_cap_enabled + limit 30..360, Display toggle); crosshair overlay (crosshair_* defaults, overlay draw in draw_entities, World tab card, tests); ref radar style parity (shape/rotation/grid/rings/max entities/show_ai/show_team/edge clamp/colours, World tab card; visuals::Settings + tests); ref container type table (351 entries); loot mark-searched (opened).
 
 ## Open (next steps, in order)
