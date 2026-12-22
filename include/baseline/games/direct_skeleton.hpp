@@ -26,6 +26,7 @@
 #include "baseline/core/memory.hpp"
 #include "baseline/core/snapshot.hpp"
 #include "baseline/games/player_array.hpp"
+#include "baseline/games/ref_core.hpp"
 #include "baseline/games/skeleton_scan.hpp"
 #include <algorithm>
 #include <array>
@@ -202,12 +203,13 @@ inline void ensure_rows(Backend &backend, State &st, const std::vector<std::uint
             continue;
         }
         const auto *b = rs[k].data.data();
-        std::uint64_t bse = 0;
-        std::memcpy(&bse, b + desc_off_base, 8);
-        e.base = bse;
-        std::memcpy(&e.stride, b + desc_off_stride, 4);
+        // Descriptor header parsed through the shared ref core primitive (0x08 base, 0x30 stride, 0x38 id).
+        const auto pd = refcore::parse_desc(b);
+        const std::uint64_t bse = pd.base;
+        e.base = pd.base;
+        e.stride = pd.stride;
         std::memcpy(&e.mask, b + desc_off_mask, 4);
-        std::memcpy(&e.id, b + desc_off_id, 4);
+        e.id = pd.id;
         e.ms = now;
         e.ok = plausible_ptr(bse) && e.stride > 0 && e.stride <= 0x10000 &&
                bse + std::uint64_t(e.stride) * 0x2000ULL < 0x800000000000ULL;
