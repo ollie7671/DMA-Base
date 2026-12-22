@@ -21,6 +21,7 @@
 #include "baseline/games/direct_skeleton.hpp"
 #include "baseline/games/loot_tables.hpp"
 #include "baseline/games/loot_names.hpp"
+#include "baseline/games/ref_core.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -60,17 +61,11 @@ inline bool plausible_pos(float x, float y, float z) {
 
 // XOR-decrypt the 16-byte position lane: key repeated twice, w must be the 1.0f sentinel.
 inline bool decrypt_lane(const std::uint8_t *rec, std::uint32_t cipher, std::uint64_t key, float out[3]) {
-    if (!key || cipher + 16 > master_stride) return false;
-    std::uint64_t raw[2];
-    std::memcpy(raw, rec + cipher, 16);
-    raw[0] ^= key;
-    raw[1] ^= key;
-    float v[4];
-    std::memcpy(v, raw, 16);
-    if (v[3] != 1.0f || !plausible_pos(v[0], v[1], v[2])) return false;
-    out[0] = v[0];
-    out[1] = v[1];
-    out[2] = v[2];
+    if (cipher + 16 > master_stride) return false;
+    float v[3];
+    if (!refcore::decrypt_position(rec + cipher, key, v)) return false;
+    if (!plausible_pos(v[0], v[1], v[2])) return false;
+    out[0] = v[0]; out[1] = v[1]; out[2] = v[2];
     return true;
 }
 
