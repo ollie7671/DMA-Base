@@ -239,6 +239,8 @@ int main() {
             CHECK(!validate_master_header(hd, sizeof hd, th)); // wrong stride/count
             std::uint32_t mst = 0x150, mct = 0x2000; std::memcpy(hd + 0x10, &mst, 4); std::memcpy(hd + 0x14, &mct, 4);
             CHECK(validate_master_header(hd, sizeof hd, th) && th.stride == 0x150 && th.count == 0x2000);
+            CHECK(dt.find_id(0x209087Au) == 0x3C1u && dt.find_id(0x209087Au, 0x20) == 0x3C1u);
+            CHECK(dt.find_id(0x209087Au, 0x150) == 0xFFFFFFFFu && dt.find_id(0x80A8E093u) == 0xFFFFFFFFu);
             std::uint64_t badp = 0x100; std::memcpy(hd + 8, &badp, 8); CHECK(!validate_master_header(hd, sizeof hd, th));
         }
         std::cout << "PASS: snapshot -> controller scene (camera frame, FOV, bone map, project/measure agreement, tracking, motion prediction)\n";

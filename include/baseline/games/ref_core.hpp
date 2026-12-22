@@ -99,6 +99,14 @@ public:
         return e.base + static_cast<std::uint64_t>(r.index) * e.stride;
     }
     bool ok_handle(std::uint32_t h) const { return object_of(h) != 0; }
+    // First row whose descriptor id matches (ref Self-check row lookup by id, optionally stride).
+    // Returns 0xFFFFFFFF when no row matches.
+    std::uint32_t find_id(std::uint32_t id, std::uint32_t need_stride = 0) const {
+        if (!loaded) return 0xFFFFFFFFu;
+        for (std::uint32_t i = 0; i < rows; ++i)
+            if (d[i].id == id && desc_ok(d[i]) && (need_stride == 0 || d[i].stride == need_stride)) return i;
+        return 0xFFFFFFFFu;
+    }
 };
 
 
