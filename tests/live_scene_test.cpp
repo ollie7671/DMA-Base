@@ -215,6 +215,17 @@ int main() {
             done = budget_sweep(0x1000, 0x1000 + 0x1000, cur, 0x800, 0x400, [&](std::uint64_t, std::uint32_t n){ ++chunks; bytes += n; return false; },
                                 [](std::uint64_t, std::uint32_t){ return true; });
             CHECK(done && cur == 0x2000);
+            DescTable dt;
+            CHECK(dt.load([&](std::uint32_t off, std::uint8_t *buf, std::uint32_t n) {
+                std::memset(buf, 0, n);
+                const std::uint32_t dsc = 0x3C1u;
+                if (dsc >= off / desc_stride && dsc < (off + n) / desc_stride) {
+                    std::uint8_t *e = buf + (dsc - off / desc_stride) * desc_stride;
+                    std::memcpy(e + desc_off_base, &base, 8); std::memcpy(e + desc_off_stride, &st, 4); std::memcpy(e + desc_off_id, &id, 4);
+                }
+                return true; }));
+            CHECK(dt.loaded && dt.ok_handle(0x22F82EBEu) && dt.object_of(0x22F82EBEu) == base + 0x0EBEu * 0x20);
+            CHECK(!dt.ok_handle(0xFFFFFFFFu) && dt.object_of(0) == 0);
         }
         std::cout << "PASS: snapshot -> controller scene (camera frame, FOV, bone map, project/measure agreement, tracking, motion prediction)\n";
         return 0;

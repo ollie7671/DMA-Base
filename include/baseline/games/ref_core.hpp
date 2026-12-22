@@ -4,6 +4,7 @@
 //  - handle-pool split / descriptor parse (0x40-byte descriptors)
 //  - budgeted chunked memory sweep (ref "Budget is 8 ms per sample" pattern)
 //  - sentinel validators (identity-w float4, plausible world position)
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <cmath>
@@ -68,5 +69,35 @@ inline bool budget_sweep(std::uint64_t lo, std::uint64_t hi, std::uint64_t &curs
     }
     return cursor >= hi;
 }
+
+
+// Cached handle-pool descriptor table (1024 x 0x40).  Fills from memory in 4 KiB chunks
+// (scatter friendly); desc entries parsed lazily via parse_desc.
+class DescTable {
+public:
+    static constexpr std::uint32_t rows = 1024;
+    bool loaded = false;
+    std::array<Desc, rows> d{};
+    template <class Reader>
+    bool load(Reader &&read_at) {
+        for (std::uint32_t i = 0; i < rows; i += 64) {
+            std::uint8_t buf[0x1000];
+            if (!read_at(i * desc_stride, buf, 0x1000)) { loaded = false; return false; }
+            for (std::uint32_t k = 0; k < 64; ++k) d[i + k] = parse_desc(buf + k * desc_stride);
+        }
+        loaded = true;
+        return true;
+    }
+    const Desc &get(std::uint32_t desc) const { return d[desc & (rows - 1)]; }
+    // Resolve a pool handle to its object VA (0 when invalid / descriptor not usable).
+    std::uint64_t object_of(std::uint32_t h) const {
+        if (!loaded || !handle_valid(h)) return 0;
+        const HandleRef r = split_handle(h);
+        const Desc &e = d[r.desc];
+        if (!desc_ok(e)) return 0;
+        return e.base + static_cast<std::uint64_t>(r.index) * e.stride;
+    }
+    bool ok_handle(std::uint32_t h) const { return object_of(h) != 0; }
+};
 
 } // namespace baseline::refcore

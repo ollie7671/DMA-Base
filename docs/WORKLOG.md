@@ -1581,3 +1581,5 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   for 0xBEEF-magic entries with pid (+0x20) and printable name (+0x30), adding unseen pids to
   the names cache (cap 256).  roster_ptr = st.arr.list_ptr.  Fixes only-your-team-names
   (ref names_cache 38 vs 16-entry cluster).
+
+## 2026-12-22 (3) - ref_core: cached DescTable (1024 x 0x40, 4 KiB chunk load) + handle->object resolver + tests
