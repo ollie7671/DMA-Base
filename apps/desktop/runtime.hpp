@@ -1238,14 +1238,19 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
         std::array<std::optional<Point>, 14> pts{};
         if (skeleton_entity)
             for (std::size_t i = 0; i < e.bones.size(); ++i) pts[i] = loose(e.bones[i]);
+        const bool outline_on = vis && vis->esp_outline;
+        const ImU32 outline_col = outline_on ? color(vis->esp_outline_color) : 0;
         if (show_skeleton && skeleton_entity)
             for (std::size_t i = 1; i < bone_parents.size(); ++i) {
                 const auto& pa = pts[i];
                 const auto& pb = pts[bone_parents[i]];
-                if (pa && pb)
-                    draw->AddLine(ImVec2(origin.x + static_cast<float>(pa->x), origin.y + static_cast<float>(pa->y)),
-                                  ImVec2(origin.x + static_cast<float>(pb->x), origin.y + static_cast<float>(pb->y)),
-                                  skel_col, skel_w);
+                if (pa && pb) {
+                    const ImVec2 p0(origin.x + static_cast<float>(pa->x), origin.y + static_cast<float>(pa->y));
+                    const ImVec2 p1(origin.x + static_cast<float>(pb->x), origin.y + static_cast<float>(pb->y));
+                    if (outline_on && vis->esp_skel_outline_px > 0.f)
+                        draw->AddLine(p0, p1, outline_col, skel_w + 2.f * vis->esp_skel_outline_px * scale);
+                    draw->AddLine(p0, p1, skel_col, skel_w);
+                }
             }
         // Box from head/feet. For the skeleton feed these are the rig root and root + 1.66 m
         // (fixed standing height; 2.27 m for collapsed / 2.2 m rigs), so the box does not wobble
@@ -1261,6 +1266,11 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
         if (show_box && show_fill)
             draw->AddRectFilled(a0, b0, (box_col & 0x00ffffffu) | 0x25000000u);
         if (show_box) {
+            if (outline_on && vis->esp_box_outline_px > 0.f) {
+                const float ow = box_w + 2.f * vis->esp_box_outline_px * scale;
+                if (show_corner) baseline::ui::goji::corners(draw, a0, b0, outline_col, ow);
+                else draw->AddRect(a0, b0, outline_col, 0, 0, ow);
+            }
             if (show_corner) baseline::ui::goji::corners(draw, a0, b0, box_col, box_w);
             else draw->AddRect(a0, b0, box_col, 0, 0, box_w);
         }

@@ -103,6 +103,11 @@ struct Settings {
     float crosshair_size=16.5f,crosshair_gap=9.4964f,crosshair_thickness=2.71583f,crosshair_opacity=1.f,crosshair_outline_width=1.f;
     // ref combat hides (defaults all false): while the combat/aim key is held, hide these ESP layers.
     bool combat_hide_players=false,combat_hide_team=false,combat_hide_ai=false,combat_hide_loot=false,combat_hide_radar=false;
+    // ref ESP outline (esp_outline_enabled=true, esp_outline_px=2.51774, esp_box_outline_px=3,
+    // esp_skel_outline_px=0, col_esp_outline #0A0A0A alpha 255): dark outline behind box/skeleton lines.
+    bool esp_outline=true;
+    float esp_outline_px=2.51774f,esp_box_outline_px=3.f,esp_skel_outline_px=0.f;
+    std::array<float,4> esp_outline_color{.0378788f,.0378788f,.0378788f,1.f};
 };
 inline bool accepts(const Loot& item,const Settings& s){return s.loot&&static_cast<int>(item.rarity)>=s.min_rarity&&(s.loot_type==0||static_cast<int>(item.type)+1==s.loot_type);}
 struct InputReport {int dx{},dy{};unsigned buttons{};};

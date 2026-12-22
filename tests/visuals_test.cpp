@@ -69,5 +69,11 @@ int main(){try{using namespace baseline::visuals;Settings s;auto f=fixture(0,128
       auto jh = encode(ch); auto dh = decode(jh);
       CHECK(dh.combat_hide_players && !dh.combat_hide_team && dh.combat_hide_ai && dh.combat_hide_loot && !dh.combat_hide_radar && encode(dh) == jh);
       auto jold = jh; jold.erase("combat_hide_players"); jold.erase("combat_hide_radar"); auto dold = decode(jold); CHECK(!dold.combat_hide_players && !dold.combat_hide_radar && dold.combat_hide_ai); }
+    // ref ESP outline parity: defaults from ref Marathon.ini (on, px 2.51774, box 3, skel 0, dark colour).
+    { Settings eo; CHECK(eo.esp_outline && eo.esp_outline_px == 2.51774f && eo.esp_box_outline_px == 3.f && eo.esp_skel_outline_px == 0.f && eo.esp_outline_color[3] == 1.f);
+      eo.esp_skel_outline_px = 2.f; eo.esp_outline_px = 4.f; eo.esp_outline_color = {.1f, .1f, .1f, 1.f};
+      auto jo = encode(eo); auto d_o = decode(jo); CHECK(encode(d_o) == jo && d_o.esp_skel_outline_px == 2.f && d_o.esp_outline_px == 4.f && d_o.esp_outline_color[0] == .1f);
+      rejects([&]{ auto b = eo; b.esp_outline_px = 20.f; encode(b); }); rejects([&]{ auto b = eo; b.esp_outline_color[0] = 2.f; encode(b); });
+      auto jold = jo; jold.erase("esp_outline"); jold.erase("esp_outline_px"); auto dold = decode(jold); CHECK(dold.esp_outline && dold.esp_outline_px == 2.51774f && dold.esp_skel_outline_px == 2.f); }
     std::cout<<"PASS: fixture fields, missing data, loot filters, feature settings, virtual relay gating and bounds\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

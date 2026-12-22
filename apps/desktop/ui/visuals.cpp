@@ -479,6 +479,12 @@ void UI::visual() {
         toggle("Hide AI", vis.combat_hide_ai, x, 1794, w);
         toggle("Hide loot", vis.combat_hide_loot, x, 1830, w);
         toggle("Hide radar", vis.combat_hide_radar, x, 1866, w);
+        // ref ESP outline (esp_outline_enabled / esp_outline_px / esp_box_outline_px / esp_skel_outline_px).
+        card(102, 1925, 485, 206, "ESP outline (ref)", Icon::Box);
+        toggle("Outline", vis.esp_outline, x, 1970, w);
+        slider("Outline px", vis.esp_outline_px, 0, 10, 0.1f, "%.1f px", x, 2010, w);
+        slider("Box outline px", vis.esp_box_outline_px, 0, 10, 0.1f, "%.1f px", x, 2050, w);
+        slider("Skeleton outline px", vis.esp_skel_outline_px, 0, 10, 0.1f, "%.1f px", x, 2090, w);
     } else {
         // Visuals > Players / AI: real per-category ESP style for the live snapshot entities.
         auto &a = state.tab == 0 ? vis.players : state.tab == 1 ? vis.team : vis.ai;

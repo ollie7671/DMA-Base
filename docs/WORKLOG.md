@@ -1611,3 +1611,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-22 (14) - performance widget parity: ui::Settings perf_widget/perf_widget_bg/perf_widget_pos (1 top-right default)/perf_widget_scale (ref dmaperf_scale 0.722838) + encode/decode/validate, main loop live HUD (render Hz, frame ms, data ms, entities, draw ms) with background + 4 corner positions, Settings page "Performance widget (ref)" card, settings_tests
 
+## 2026-12-22 (15) - ESP outline parity: esp_outline / esp_outline_px (2.51774) / esp_box_outline_px (3) / esp_skel_outline_px (0) / esp_outline_color (.0379 dark, alpha 1) from ref ini; draw_entities draws outline behind box (full + corner style) and skeleton lines; World tab "ESP outline (ref)" card; tests
+
