@@ -1,5 +1,6 @@
 #include "baseline/aim/live_scene.hpp"
 #include "baseline/aim/prediction.hpp"
+#include "baseline/games/ref_core.hpp"
 #include "baseline/core/camera.hpp"
 #include "baseline/games/skeleton_feed.hpp"
 #include <cmath>
@@ -192,6 +193,28 @@ int main() {
             aim::Config badp = pc; badp.predict_ms = 251; bool caught = false;
             try { aim::validate(badp); } catch (const std::exception &) { caught = true; }
             CHECK(caught);
+        }
+        {
+            using namespace baseline::refcore;
+            CHECK(rva_player_array == 0x34F047C0u && rva_handle_pool == 0x3659B6B0u && rva_master_header == 0x34600F20u && rva_camera_root == 0x36AE5358u);
+            auto hr = split_handle(0x22F82EBEu); CHECK(hr.desc == 0x3C1u && hr.index == 0x0EBEu);
+            CHECK(handle_valid(1) && !handle_valid(0) && !handle_valid(0xFFFFFFFFu));
+            std::uint8_t e[0x40]{}; std::uint64_t base = 0x1F764FD1B00ULL; std::uint32_t st = 0x20, id = 0x209087A;
+            std::memcpy(e + desc_off_base, &base, 8); std::memcpy(e + desc_off_stride, &st, 4); std::memcpy(e + desc_off_id, &id, 4);
+            auto d = parse_desc(e); CHECK(desc_ok(d) && d.base == base && d.stride == 0x20 && d.id == 0x209087A);
+            CHECK(handle_object(d, 0x22F82EBEu) == base + 0x0EBEu * 0x20);
+            float pos[4] = {1.5f, -2.0f, 3.0f, 1.0f}; std::uint64_t enc[2]; std::memcpy(enc, pos, 16); const std::uint64_t key = 0x123456789ABCDEFULL;
+            enc[0] ^= key; enc[1] ^= key; float out[3]{};
+            CHECK(decrypt_position(reinterpret_cast<const std::uint8_t*>(enc), key, out) && out[0] == 1.5f && out[2] == 3.0f);
+            CHECK(!decrypt_position(reinterpret_cast<const std::uint8_t*>(enc), key ^ 1, out));
+            CHECK(!plausible_pos(NAN, 0, 0) && plausible_pos(100, 20, -30));
+            std::uint64_t cur = 0; int chunks = 0; std::size_t bytes = 0;
+            bool done = budget_sweep(0x1000, 0x1000 + 0x1000, cur, 0x800, 0x400, [&](std::uint64_t, std::uint32_t n){ ++chunks; bytes += n; return false; },
+                                      [](std::uint64_t, std::uint32_t){ return true; });
+            CHECK(!done && chunks == 2 && bytes == 0x800 && cur == 0x1800);
+            done = budget_sweep(0x1000, 0x1000 + 0x1000, cur, 0x800, 0x400, [&](std::uint64_t, std::uint32_t n){ ++chunks; bytes += n; return false; },
+                                [](std::uint64_t, std::uint32_t){ return true; });
+            CHECK(done && cur == 0x2000);
         }
         std::cout << "PASS: snapshot -> controller scene (camera frame, FOV, bone map, project/measure agreement, tracking, motion prediction)\n";
         return 0;
