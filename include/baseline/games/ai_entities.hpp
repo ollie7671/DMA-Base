@@ -187,12 +187,11 @@ inline void step(Backend &backend, Address base, direct::State &dirst, State &st
         for (std::uint32_t r = 0; r < direct::desc_rows && r < rs.size(); ++r) {
             if (!rs[r].ok()) continue;
             const auto *b = rs[r].data.data();
-            std::uint64_t bse = 0;
-            std::uint32_t stride = 0, mask = 0, id = 0;
-            std::memcpy(&bse, b + direct::desc_off_base, 8);
-            std::memcpy(&stride, b + direct::desc_off_stride, 4);
+            const auto pd = refcore::parse_desc(b);
+            const std::uint64_t bse = pd.base;
+            const std::uint32_t stride = pd.stride, id = pd.id;
+            std::uint32_t mask = 0;
             std::memcpy(&mask, b + direct::desc_off_mask, 4);
-            std::memcpy(&id, b + direct::desc_off_id, 4);
             if (!direct::plausible_ptr(bse)) continue;
             if (id == desc_pose_entity && stride == sobject_size && mask == 0) {
                 st.pose_ok = true;
