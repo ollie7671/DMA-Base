@@ -746,6 +746,17 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
             bg->AddText(wf, wfs, {wx + 9.f * wsc, wy + 6.f * wsc}, IM_COL32(230, 240, 250, 235), l1);
             bg->AddText(wf, wfs, {wx + 9.f * wsc, wy + 7.f * wsc + t1.y}, IM_COL32(160, 200, 220, 220), l2);
         }
+        // ref hide_mouse (enabled=false, delay=3 s): blank the cursor when the menu is open and the
+        // mouse has not moved for hide_mouse_delay seconds; restored on the next movement.
+        if (!capture) {
+            static ImVec2 last_mouse{-1e9f, -1e9f};
+            static double last_mouse_move = 0.0;
+            const double now_s = std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
+            if (io.MousePos.x != last_mouse.x || io.MousePos.y != last_mouse.y) { last_mouse = io.MousePos; last_mouse_move = now_s; }
+            const bool cursor_hidden = runtime.menu_visible && prof.settings.hide_mouse_enabled &&
+                                       (now_s - last_mouse_move) >= std::clamp(prof.settings.hide_mouse_delay, 0, 60);
+            SetCursor(cursor_hidden ? nullptr : LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));
+        }
         if (runtime.menu_visible) goji::draw(ui, state);
         runtime.guided_panel.prompt(runtime.acquisition.guided);
         runtime.diagnostics.inspector(runtime.acquisition.inspections, running && !runtime.diagnostics.replay);

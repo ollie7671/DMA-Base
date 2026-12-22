@@ -23,6 +23,11 @@ int main() {
         rejects([&]{auto bad=j; bad["box_color"]={1,2,3};decode(bad);});
         rejects([&]{auto bad=j; bad["box_color"][0]=9;decode(bad);});
         rejects([&]{auto bad=j; bad["schema_version"]=2;decode(bad);});
+        // ref hide_mouse parity: default off, delay 3 s; round-trip and bounds.
+        { CHECK(!s.hide_mouse_enabled && s.hide_mouse_delay == 3); Settings hm; hm.hide_mouse_enabled = true; hm.hide_mouse_delay = 10;
+          auto jm = encode(hm); auto dm = decode(jm); CHECK(encode(dm) == jm && dm.hide_mouse_enabled && dm.hide_mouse_delay == 10);
+          { auto old = jm; old.erase("hide_mouse_enabled"); old.erase("hide_mouse_delay"); auto dmo = decode(old); CHECK(!dmo.hide_mouse_enabled && dmo.hide_mouse_delay == 3); }
+          rejects([&]{ auto b = hm; b.hide_mouse_delay = 61; encode(b); }); rejects([&]{ auto b = hm; b.hide_mouse_delay = -1; encode(b); }); }
         // ref performance widget (dmaperf_*) parity: defaults off, top-right, bg on, ref scale 0.722838.
         { CHECK(!s.perf_widget && s.perf_widget_bg && s.perf_widget_pos == 1 && s.perf_widget_scale == 0.722838f);
           Settings pw; pw.perf_widget = true; pw.perf_widget_pos = 3; pw.perf_widget_bg = false; pw.perf_widget_scale = 1.25f;

@@ -747,6 +747,10 @@ void UI::settings() {
     int wpos = std::clamp(p.settings.perf_widget_pos, 0, 3);
     combo("Position", wpos, {"Top left", "Top right", "Bottom left", "Bottom right"}, x, 1200, w); p.settings.perf_widget_pos = std::clamp(wpos, 0, 3);
     slider("Scale", p.settings.perf_widget_scale, 0.4f, 2.f, 0.05f, "%.2f", x, 1246, w);
+    // ref hide_mouse_enabled / hide_mouse_delay.
+    card(102, 1334, 485, 180, "Mouse (ref)", Icon::Mouse);
+    toggle("Hide mouse when idle", p.settings.hide_mouse_enabled, x, 1380, w);
+    slider_num("Hide after", p.settings.hide_mouse_delay, 0, 60, 1, "%.0f s", x, 1424, w);
 
     card(605, 151, 429, 286, "Display", Icon::Monitor);
     if (tool("refresh_displays", Icon::Reset, 1001, 178, "Refresh displays"))

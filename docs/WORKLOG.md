@@ -1615,3 +1615,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-22 (16) - facing indicator parity: facing_enabled (false) / facing_length (1 m) from ref ini; draw_entities draws a horizontal facing line from the chest perpendicular to the shoulder joints (l_sh -> r_sh x world up) with optional outline; World tab "Facing (ref)" card; tests
 
+## 2026-12-22 (17) - hide_mouse parity: ui::Settings hide_mouse_enabled (false) / hide_mouse_delay (3 s) from ref ini; main loop blanks the cursor (SetCursor(NULL)) when the menu is open and the mouse is idle for the delay, restores it on movement; Settings "Mouse (ref)" card; settings_tests
+
