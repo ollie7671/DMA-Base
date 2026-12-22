@@ -1252,6 +1252,26 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
                     draw->AddLine(p0, p1, skel_col, skel_w);
                 }
             }
+        // ref facing line: horizontal forward from the chest, perpendicular to the shoulder line
+        // (l_sh -> r_sh) x world up.  Only for 14-joint skeleton entities.
+        if (vis && vis->facing_enabled && skeleton_entity && e.bones.size() == 14) {
+            const Vec3 &ls = e.bones[4], &rs = e.bones[7], &chest = e.bones[1];
+            const double rx = rs.x - ls.x, ry = rs.y - ls.y;
+            double fxv = ry, fyv = -rx;
+            const double fl = std::sqrt(fxv * fxv + fyv * fyv);
+            if (fl > 1e-6) {
+                fxv /= fl; fyv /= fl;
+                const double ln = std::clamp(double(vis->facing_length), 0.2, 5.0);
+                const Vec3 tip{chest.x + fxv * ln, chest.y + fyv * ln, chest.z};
+                auto pc = loose(chest), ptip = loose(tip);
+                if (pc && ptip) {
+                    const ImVec2 q0(origin.x + static_cast<float>(pc->x), origin.y + static_cast<float>(pc->y));
+                    const ImVec2 q1(origin.x + static_cast<float>(ptip->x), origin.y + static_cast<float>(ptip->y));
+                    if (outline_on) draw->AddLine(q0, q1, outline_col, 3.5f * scale);
+                    draw->AddLine(q0, q1, skel_col, 1.5f * scale);
+                }
+            }
+        }
         // Box from head/feet. For the skeleton feed these are the rig root and root + 1.66 m
         // (fixed standing height; 2.27 m for collapsed / 2.2 m rigs), so the box does not wobble
         // with the animated limb joints.

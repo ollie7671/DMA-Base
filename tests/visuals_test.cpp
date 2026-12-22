@@ -75,5 +75,10 @@ int main(){try{using namespace baseline::visuals;Settings s;auto f=fixture(0,128
       auto jo = encode(eo); auto d_o = decode(jo); CHECK(encode(d_o) == jo && d_o.esp_skel_outline_px == 2.f && d_o.esp_outline_px == 4.f && d_o.esp_outline_color[0] == .1f);
       rejects([&]{ auto b = eo; b.esp_outline_px = 20.f; encode(b); }); rejects([&]{ auto b = eo; b.esp_outline_color[0] = 2.f; encode(b); });
       auto jold = jo; jold.erase("esp_outline"); jold.erase("esp_outline_px"); auto dold = decode(jold); CHECK(dold.esp_outline && dold.esp_outline_px == 2.51774f && dold.esp_skel_outline_px == 2.f); }
+    // ref facing line: default off, length 1 m; round-trip and bounds.
+    { Settings f; CHECK(!f.facing_enabled && f.facing_length == 1.f); f.facing_enabled = true; f.facing_length = 2.5f;
+      auto jf = encode(f); auto df = decode(jf); CHECK(encode(df) == jf && df.facing_enabled && df.facing_length == 2.5f);
+      rejects([&]{ auto b = f; b.facing_length = 0.1f; encode(b); }); rejects([&]{ auto b = f; b.facing_length = 9.f; encode(b); });
+      auto jold = jf; jold.erase("facing_enabled"); jold.erase("facing_length"); auto dold = decode(jold); CHECK(!dold.facing_enabled && dold.facing_length == 1.f); }
     std::cout<<"PASS: fixture fields, missing data, loot filters, feature settings, virtual relay gating and bounds\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

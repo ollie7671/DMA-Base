@@ -108,6 +108,10 @@ struct Settings {
     bool esp_outline=true;
     float esp_outline_px=2.51774f,esp_box_outline_px=3.f,esp_skel_outline_px=0.f;
     std::array<float,4> esp_outline_color{.0378788f,.0378788f,.0378788f,1.f};
+    // ref facing indicator (facing_enabled=false, facing_length=1): horizontal facing line
+    // derived from the skeleton shoulder joints (l_sh -> r_sh x world up).
+    bool facing_enabled=false;
+    float facing_length=1.f;
 };
 inline bool accepts(const Loot& item,const Settings& s){return s.loot&&static_cast<int>(item.rarity)>=s.min_rarity&&(s.loot_type==0||static_cast<int>(item.type)+1==s.loot_type);}
 struct InputReport {int dx{},dy{};unsigned buttons{};};

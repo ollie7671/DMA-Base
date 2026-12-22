@@ -485,6 +485,10 @@ void UI::visual() {
         slider("Outline px", vis.esp_outline_px, 0, 10, 0.1f, "%.1f px", x, 2010, w);
         slider("Box outline px", vis.esp_box_outline_px, 0, 10, 0.1f, "%.1f px", x, 2050, w);
         slider("Skeleton outline px", vis.esp_skel_outline_px, 0, 10, 0.1f, "%.1f px", x, 2090, w);
+        // ref facing line (facing_enabled / facing_length).
+        card(102, 2143, 485, 112, "Facing (ref)", Icon::Aim);
+        toggle("Facing line", vis.facing_enabled, x, 2188, w);
+        slider("Length", vis.facing_length, 0.2f, 5.f, 0.1f, "%.1f m", x, 2228, w);
     } else {
         // Visuals > Players / AI: real per-category ESP style for the live snapshot entities.
         auto &a = state.tab == 0 ? vis.players : state.tab == 1 ? vis.team : vis.ai;
