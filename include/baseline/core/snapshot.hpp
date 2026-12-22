@@ -19,7 +19,11 @@ inline const char* entity_kind_name(EntityKind k){return k==EntityKind::AI?"AI":
 struct Entity { std::uint64_t id{}; Vec3 feet, head; std::string label; std::string name; float health{}, shield{}; bool downed=false;
     std::vector<Vec3> bones; EntityKind kind=EntityKind::Player; std::uint16_t rig_bones{}; bool team=false; std::uint32_t team_id{};
     // Loot fields (kind == EntityKind::Loot)
-    std::uint32_t def{}, item_id{}; std::uint8_t category=0xFF, tier{}; bool is_item=false, opened=false; };
+    std::uint32_t def{}, item_id{}; std::uint8_t category=0xFF, tier{}; bool is_item=false, opened=false;
+    // ref shell / backpack / held weapon presentation (ref /entities: shell_name, backpack_name,
+    // backpack_item_id, backpack_tier, have_backpack, held_weapon_item, held_weapon_tier).
+    std::string shell_name, backpack_name, held_weapon_name;
+    std::uint16_t backpack_item{}, held_item{}; std::uint8_t backpack_tier{}; bool have_backpack=false; };
 struct Snapshot {
     bool process_connected{}, world_ready{};
     std::uint64_t generation{}, sequence{};

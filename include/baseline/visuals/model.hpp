@@ -112,6 +112,21 @@ struct Settings {
     // derived from the skeleton shoulder joints (l_sh -> r_sh x world up).
     bool facing_enabled=false;
     float facing_length=1.f;
+    // ref AI / team icon options: ai_icons=true, ai_icon_style=0, ai_icon_size=18.4324, hide_team_esp=false.
+    bool ai_icons=true, hide_team_esp=false;
+    int ai_icon_style=0;
+    float ai_icon_size=18.4324f;
+    // ref ESP interpolation: esp_interp_enabled=true, esp_smooth_extra_ms=0 (world position smoothing).
+    bool esp_interp_enabled=true;
+    float esp_smooth_extra_ms=0.f;
+    // ref world marker groups (world_turret/mine/bird/exfil/throwable_*): enabled / dot / names /
+    // distance / range / colour; throwable adds radius + fuse.  Object readers are live-pending.
+    struct WorldMarker { bool enabled=false, dot=true, names=true, distance=true, radius=true, fuse=true; float range=0; std::array<float,4> color{1.f,0.f,0.f,1.f}; };
+    WorldMarker world_turret{true,true,true,false,true,true,61.f,{0.992424f,0.f,0.f,1.f}};
+    WorldMarker world_mine{true,true,true,true,true,true,28.f,{0.992157f,0.f,0.f,1.f}};
+    WorldMarker world_bird{false,false,true,true,true,true,150.f,{0.992157f,0.f,0.f,1.f}};
+    WorldMarker world_exfil{true,true,true,true,true,true,0.f,{0.3f,0.95f,0.55f,1.f}};
+    WorldMarker world_throwable{true,true,true,true,true,true,80.f,{1.f,0.3f,0.22f,1.f}};
 };
 inline bool accepts(const Loot& item,const Settings& s){return s.loot&&static_cast<int>(item.rarity)>=s.min_rarity&&(s.loot_type==0||static_cast<int>(item.type)+1==s.loot_type);}
 struct InputReport {int dx{},dy{};unsigned buttons{};};

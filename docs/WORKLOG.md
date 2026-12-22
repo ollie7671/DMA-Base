@@ -1619,3 +1619,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-22 (18) - vischeck: MVIS format reversed (FUN_1801dc110), include/baseline/games/vischeck.hpp (parser + FNV-1a check + instance BVH + Moller-Trumbore occlusion), tests/vischeck_test.cpp (19th ctest; real perimeter.vis/sanctuary.vis match ref log), wired as optional aim vischeck (ui::Settings::vis_map, live_scene eye->head occlusion, Settings card)
 
+## 2026-12-22 (19) - shell/backpack/weapon presentation fields (Entity.shell_name/backpack_name/held_weapon_name/backpack_item/held_item/backpack_tier/have_backpack), ref ESP icon-name pack (include/baseline/games/ref_icons.hpp, 65 names from ref native_esp_icons), draw: shell icon badge, shell/backpack/weapon label, downed suffix, shield bar, AI icon badge; settings ai_icons/ai_icon_style/ai_icon_size/hide_team_esp/esp_interp_enabled/esp_smooth_extra_ms + world marker groups (world_turret/mine/bird/exfil/throwable defaults) with encode/decode/validate; World tab card; tests
+

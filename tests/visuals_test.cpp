@@ -1,6 +1,7 @@
 #include "baseline/visuals/settings.hpp"
 #include "baseline/ui/ref_settings_catalog.hpp"
 #include "baseline/games/ref_container_tags.hpp"
+#include "baseline/games/ref_icons.hpp"
 #include "baseline/games/loot_tables.hpp"
 #include <iostream>
 #define CHECK(x) do{if(!(x))throw std::runtime_error(#x);}while(false)
@@ -80,5 +81,19 @@ int main(){try{using namespace baseline::visuals;Settings s;auto f=fixture(0,128
       auto jf = encode(f); auto df = decode(jf); CHECK(encode(df) == jf && df.facing_enabled && df.facing_length == 2.5f);
       rejects([&]{ auto b = f; b.facing_length = 0.1f; encode(b); }); rejects([&]{ auto b = f; b.facing_length = 9.f; encode(b); });
       auto jold = jf; jold.erase("facing_enabled"); jold.erase("facing_length"); auto dold = decode(jold); CHECK(!dold.facing_enabled && dold.facing_length == 1.f); }
+    // ref native ESP icon pack names + ai_icons / interp / world marker defaults.
+    CHECK(baseline::reficons::count == 65 && baseline::reficons::has("loot_weapon") && baseline::reficons::has("weapon_rifle") && baseline::reficons::has("monster_human") && baseline::reficons::has("world_extraction") && !baseline::reficons::has("nope"));
+    { Settings x; CHECK(x.ai_icons && x.ai_icon_style == 0 && x.ai_icon_size == 18.4324f && !x.hide_team_esp);
+      CHECK(x.esp_interp_enabled && x.esp_smooth_extra_ms == 0.f);
+      CHECK(x.world_turret.enabled && x.world_turret.range == 61.f && !x.world_turret.distance && x.world_turret.names && x.world_turret.dot);
+      CHECK(x.world_mine.enabled && x.world_mine.range == 28.f && x.world_mine.distance);
+      CHECK(!x.world_bird.enabled && !x.world_bird.dot && x.world_bird.names && x.world_bird.range == 150.f);
+      CHECK(x.world_exfil.enabled && x.world_exfil.range == 0.f && x.world_exfil.color[1] == .95f);
+      CHECK(x.world_throwable.enabled && x.world_throwable.range == 80.f && x.world_throwable.radius && x.world_throwable.fuse);
+      x.world_turret.enabled = false; x.world_turret.range = 120.f; x.ai_icon_size = 24.f; x.esp_smooth_extra_ms = 40.f;
+      auto jx = encode(x); auto dx = decode(jx); CHECK(encode(dx) == jx && !dx.world_turret.enabled && dx.world_turret.range == 120.f && dx.ai_icon_size == 24.f && dx.esp_smooth_extra_ms == 40.f);
+      rejects([&]{ auto b = x; b.ai_icon_size = 4.f; encode(b); }); rejects([&]{ auto b = x; b.world_mine.range = 5000.f; encode(b); }); rejects([&]{ auto b = x; b.world_bird.color[0] = 2.f; encode(b); });
+      auto jold = jx; jold.erase("world_turret"); jold.erase("ai_icons"); jold.erase("esp_interp_enabled"); auto dold = decode(jold);
+      CHECK(dold.world_turret.enabled && dold.world_turret.range == 61.f && dold.ai_icons && dold.esp_interp_enabled); }
     std::cout<<"PASS: fixture fields, missing data, loot filters, feature settings, virtual relay gating and bounds\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -489,6 +489,20 @@ void UI::visual() {
         card(102, 2143, 485, 112, "Facing (ref)", Icon::Aim);
         toggle("Facing line", vis.facing_enabled, x, 2188, w);
         slider("Length", vis.facing_length, 0.2f, 5.f, 0.1f, "%.1f m", x, 2228, w);
+        // ref world markers (world_* defaults), ai icons, ESP interpolation, hide_team_esp.
+        card(102, 2271, 485, 392, "World markers & icons (ref)", Icon::Layers);
+        toggle("Turrets", vis.world_turret.enabled, x, 2318, w * 0.5f);
+        toggle("Mines", vis.world_mine.enabled, x + w * 0.5f, 2318, w * 0.5f);
+        toggle("Birds", vis.world_bird.enabled, x, 2354, w * 0.5f);
+        toggle("Exfil", vis.world_exfil.enabled, x + w * 0.5f, 2354, w * 0.5f);
+        toggle("Throwables", vis.world_throwable.enabled, x, 2390, w * 0.5f);
+        toggle("Hide team ESP", vis.hide_team_esp, x + w * 0.5f, 2390, w * 0.5f);
+        toggle("Show AI icons", vis.ai_icons, x, 2426, w * 0.5f);
+        slider("AI icon size", vis.ai_icon_size, 8, 48, 0.5f, "%.1f px", x, 2468, w);
+        toggle("ESP interpolation", vis.esp_interp_enabled, x, 2510, w * 0.5f);
+        slider("Smooth extra ms", vis.esp_smooth_extra_ms, 0, 200, 5, "%.0f ms", x, 2550, w);
+        slider("Turret range", vis.world_turret.range, 0, 500, 1, "%.0f m", x, 2590, w);
+        slider("Mine range", vis.world_mine.range, 0, 500, 1, "%.0f m", x, 2626, w);
     } else {
         // Visuals > Players / AI: real per-category ESP style for the live snapshot entities.
         auto &a = state.tab == 0 ? vis.players : state.tab == 1 ? vis.team : vis.ai;

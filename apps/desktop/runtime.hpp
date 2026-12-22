@@ -29,6 +29,7 @@
 #endif
 #include <algorithm>
 #include <array>
+#include <unordered_map>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -1234,6 +1235,25 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
         const baseline::visuals::ActorStyle* a =
             vis ? (e.kind == EntityKind::AI ? &vis->ai : (e.team ? &vis->team : &vis->players)) : nullptr;
         if (a && !a->enabled) continue; // category filter
+        if (vis && vis->hide_team_esp && a == &vis->team) continue; // ref hide_team_esp
+        // ref ESP interpolation (esp_interp_enabled / esp_smooth_extra_ms): exponential smoothing of the
+        // world feet/head position per entity id across render frames (presentation only).
+        Vec3 efeet = e.feet, ehead = e.head;
+        if (vis && vis->esp_interp_enabled && e.kind != EntityKind::Loot) {
+            struct Sm { Vec3 f, h; Clock::time_point t; };
+            static std::unordered_map<std::uint64_t, Sm> sm;
+            const auto now_t = Clock::now();
+            auto it = sm.find(e.id);
+            if (it == sm.end()) sm.emplace(e.id, Sm{e.feet, e.head, now_t});
+            else {
+                const double dt = std::chrono::duration<double>(now_t - it->second.t).count();
+                const double tau = (std::clamp(double(vis->esp_smooth_extra_ms), 0.0, 250.0) + 16.67) / 1000.0;
+                const double k = dt > 0 ? 1.0 - std::exp(-dt / tau) : 1.0;
+                it->second.f.x += (e.feet.x - it->second.f.x) * k; it->second.f.y += (e.feet.y - it->second.f.y) * k; it->second.f.z += (e.feet.z - it->second.f.z) * k;
+                it->second.h.x += (e.head.x - it->second.h.x) * k; it->second.h.y += (e.head.y - it->second.h.y) * k; it->second.h.z += (e.head.z - it->second.h.z) * k;
+                it->second.t = now_t; efeet = it->second.f; ehead = it->second.h;
+            }
+        }
         const bool show_box = cfg.boxes && (!a || a->box);
         const bool show_fill = a ? a->fill : cfg.filled;
         const bool show_corner = a ? a->corner : cfg.corner_boxes;
@@ -1290,8 +1310,8 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
         // Box from head/feet. For the skeleton feed these are the rig root and root + 1.66 m
         // (fixed standing height; 2.27 m for collapsed / 2.2 m rigs), so the box does not wobble
         // with the animated limb joints.
-        auto head = project(e.head, s->view_projection, size.x, size.y);
-        auto feet = project(e.feet, s->view_projection, size.x, size.y);
+        auto head = project(ehead, s->view_projection, size.x, size.y);
+        auto feet = project(efeet, s->view_projection, size.x, size.y);
         if (!head || !feet) continue;
         const float height = static_cast<float>(std::abs(head->y - feet->y));
         if (height < 2 * scale) continue;
@@ -1314,11 +1334,22 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
             draw->AddRectFilled(ImVec2(a0.x - 7 * scale, b0.y - height * std::clamp(e.health / 100.f, 0.f, 1.f)),
                                 ImVec2(a0.x - 3 * scale, b0.y), box_col);
         }
+        // Shield bar (ActorStyle::shield, Entity.shield 0..1 from the stat-table probe).
+        if (a && a->shield && e.shield > 0.f) {
+            draw->AddRectFilled(ImVec2(a0.x - 12 * scale, a0.y), ImVec2(a0.x - 8 * scale, b0.y), IM_COL32(32, 44, 56, 255));
+            draw->AddRectFilled(ImVec2(a0.x - 12 * scale, b0.y - height * std::clamp(e.shield, 0.f, 1.f)),
+                                ImVec2(a0.x - 8 * scale, b0.y), IM_COL32(90, 200, 255, 255));
+        }
         if (show_label) {
             std::string label;
             if (show_name) {
                 label = e.name.empty() ? e.label : e.name;
                 label += " | " + std::to_string(static_cast<int>(std::clamp(e.health, 0.f, 1000000.f))) + " HP";
+                if (e.downed) label += " [DOWNED]";
+                // ref shell / backpack / held-weapon presentation (ActorStyle::shell_names / backpack).
+                if (a && a->shell_names && !e.shell_name.empty()) label += " | " + e.shell_name;
+                if (a && a->backpack && e.have_backpack && !e.backpack_name.empty()) label += " | " + e.backpack_name;
+                if (a && a->shell_names && !e.held_weapon_name.empty()) label += " | " + e.held_weapon_name;
             }
             if (show_dist) {
                 double dist = 0;
@@ -1336,6 +1367,22 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
             const float lx = std::clamp((a0.x + b0.x) * .5f - width * .5f, origin.x + 2.f, origin.x + size.x - width - 2.f);
             draw->AddText(nullptr, fs, ImVec2(lx, a0.y - (font_px + 4) * scale - (stagger ? fs * 1.15f : 0.f)),
                           color(cfg.text_color), label.c_str());
+        }
+        // ref shell icon badge (ActorStyle::shell_icons): first letter of the shell name in a small tag.
+        if (a && a->shell_icons && !e.shell_name.empty()) {
+            const float bs = 15.f * scale;
+            const ImVec2 p1(b0.x, a0.y);
+            draw->AddRectFilled(ImVec2(p1.x, p1.y), ImVec2(p1.x + bs, p1.y + bs), (box_col & 0x00ffffffu) | 0x66000000u, 3.f);
+            char ch[2] = {e.shell_name[0], 0};
+            draw->AddText(nullptr, bs * 0.75f, ImVec2(p1.x + 3.f * scale, p1.y + 1.f * scale), box_col, ch);
+        }
+        // ref AI icon badge (Settings.ai_icons / ai_icon_size, ref default 18.4324).
+        if (vis && vis->ai_icons && e.kind == EntityKind::AI) {
+            const float bs = std::clamp(vis->ai_icon_size, 8.f, 48.f) * scale;
+            const ImVec2 p1(b0.x, a0.y);
+            draw->AddRectFilled(ImVec2(p1.x, p1.y), ImVec2(p1.x + bs, p1.y + bs), IM_COL32(20, 26, 36, 190), 3.f);
+            draw->AddRect(ImVec2(p1.x, p1.y), ImVec2(p1.x + bs, p1.y + bs), color(cfg.text_color), 3.f, 0, 1.f * scale);
+            draw->AddText(nullptr, bs * 0.55f, ImVec2(p1.x + bs * 0.22f, p1.y + bs * 0.18f), color(cfg.text_color), "AI");
         }
     }
     draw->PopClipRect();
