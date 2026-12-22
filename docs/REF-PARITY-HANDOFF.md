@@ -56,8 +56,10 @@ Docs: `docs/REF-PARITY-MAP.md` (feature status), `docs/REF-PORT-PLAN.md` (ordere
    from FUN_180184050 (docs/REF-PAYLOAD-ANCHORS.md "Stat table"): 9 windows 0x2F00+0x3000k (0x4000 B),
    header [1,0,0xE00,0] + 4x 0xFFFFFFFF at +0x30 + 48-byte template @RVA 0x4A1260 at +0x40,
    health at stat_off+0x770, shield at stat_off+0x850, range [-0.001,1.001].  Implemented in
-   ref_core::find_stat_table (tested); still needs wiring into the feed with a live entity base +
-   key 0x8000000000000000|pid and downed read (FUN_1801b1e20 anchor 0x778@+0x6C8 / downed +0x1F88 family).
+   ref_core::find_stat_table / scan_stat_window (tested) and wired budgeted into
+   direct_skeleton::ensure_stats (3 windows/tick over candidate bases: pose SObject, pose component,
+   skeleton raw entry; health*100 -> Entity.health, shield -> Entity.shield; health 0 hides player).
+   Live validation pending (Marathon not running); downed/alive (FUN_1801b1e20 0x778@+0x6C8) still open.
 3. NPC names via edge class 0x80809912 -> NameTag comp (class 0x80805C1F, selfHandle +0x2C) ->
    name key +0x3C -> npc_names.tsv. Also AI def "Tick Queen" 0x80A97490 seen live.
 4. Player shell/backpack/weapon, doors/quests/birds/mines/turrets, radar maps, vischeck
