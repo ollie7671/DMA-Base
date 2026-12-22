@@ -252,6 +252,11 @@ int main() {
                 CHECK(!scan_stat_table(rd, lo, lo + mem.size(), key, cur, 0x3800 * 2, found)); // too small budget
                 CHECK(scan_stat_table(rd, lo, lo + mem.size(), key, cur, 0x3800 * 2, found) && found == lo + 0x3800 * 2);
                 cur = lo; found = 0; CHECK(!scan_stat_table(rd, lo, lo + mem.size(), key ^ 1, cur, 0x3800 * 8, found));
+                const std::uint32_t ho = 0x1F88, doff = 0x2A0; const float hf = 0.676f; std::memcpy(mem.data() + 0x3800 + ho, &hf, 4); mem[0x3800 + doff] = 1;
+                auto sf = decode_stat_fields(mem.data() + 0x3800, 0x3800, ho, doff);
+                CHECK(sf.health_valid && sf.health > 0.67f && sf.health < 0.68f && sf.downed_valid && sf.downed);
+                mem[0x3800 + ho + 3] = 0x7F; auto bad = decode_stat_fields(mem.data() + 0x3800, 0x3800, ho, 0);
+                CHECK(!bad.health_valid && !bad.downed_valid);
             }
             std::uint64_t badp = 0x100; std::memcpy(hd + 8, &badp, 8); CHECK(!validate_master_header(hd, sizeof hd, th));
         }
