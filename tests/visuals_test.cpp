@@ -1,4 +1,5 @@
 #include "baseline/visuals/settings.hpp"
+#include "baseline/ui/ref_settings_catalog.hpp"
 #include "baseline/games/loot_tables.hpp"
 #include <iostream>
 #define CHECK(x) do{if(!(x))throw std::runtime_error(#x);}while(false)
