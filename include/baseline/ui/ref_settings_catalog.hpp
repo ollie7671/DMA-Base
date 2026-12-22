@@ -2878,5 +2878,5 @@ inline constexpr Entry entries[] = {
 inline constexpr std::size_t entry_count = sizeof(entries) / sizeof(entries[0]);
 inline constexpr const char* group_names[] = {"ability", "accent", "ai", "aim", "aimbot", "bg", "border", "box", "chams", "col", "combat", "contract", "crosshair", "custom", "damage", "debug", "display", "dmaperf", "enemy", "esp", "facing", "fps", "friendly", "header", "hid", "hide", "keybind", "keys", "kmnet", "loot", "makcu", "max", "menu", "player", "plist", "radar", "refresh", "rgb", "selected", "shell", "show", "skeleton", "snaplines", "team", "trigger", "use", "vis", "vischeck", "warn", "world", "wpn"};
 inline constexpr std::size_t group_count = sizeof(group_names) / sizeof(group_names[0]);
-inline int group_size(const char* g) { int n = 0; for (std::size_t i = 0; i < entry_count; ++i) if (entries[i].group == g || (entries[i].group[0] == g[0] && entries[i].group[1] == g[1] && entries[i].group[2] == g[2] && !g[3])) ++n; return n; }
+inline int count_group(const char* g) { int n = 0; for (std::size_t i = 0; i < entry_count; ++i) if (entries[i].group == g || (entries[i].group[0] == g[0] && entries[i].group[1] == g[1] && entries[i].group[2] == g[2] && !g[3])) ++n; return n; }
 } // namespace baseline::ui::x8cfg
