@@ -1594,3 +1594,6 @@ direct_skeleton.hpp: extracted read_name_cluster(); ensure_names tries the 4 obs
 ## 2026-12-22 (6) - stat-table health/shield wired into direct skeleton (budgeted probe over pose SObject / pose component / skeleton entry bases, 3 windows/tick); ref stat base chain + entity cache layout documented
 direct_skeleton.hpp: State::StatValue/StatProbe, lookup_stat, ensure_stats (ref_core::scan_stat_window gate); Entity.health = health*100, Entity.shield = shield; dead-hide at health==0 already in runtime. Test test_stat_probe (valid block 0.676/0.25 found at window 1, refresh, bad 2.0 health rejected). 18/18 tests pass. Live hit still unverified (Marathon not running).
 
+## 2026-12-22 (7) - extracted ref's baked container/object type table from payload .rdata RVA 0x387178 (351 entries: type_hash -> name, category, tier) -> ref_container_tags.hpp, used first in item::classify + tests
+Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier match. 18/18 tests pass.
+

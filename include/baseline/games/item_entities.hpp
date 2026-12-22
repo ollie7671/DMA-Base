@@ -22,6 +22,7 @@
 #include "baseline/games/loot_tables.hpp"
 #include "baseline/games/loot_names.hpp"
 #include "baseline/games/ref_core.hpp"
+#include "baseline/games/ref_container_tags.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -180,6 +181,11 @@ inline void classify(const std::uint8_t *rec, Track &t) {
     // SObject+0xA8 archetype tag (colleague's container_archetype_names / items_named tables).
     const std::uint32_t a8 = u32(rec, 0xA8);
     if (a8 != 0xFFFFFFFFu) {
+        // ref's own container/object type table (ref_container_tags.hpp, payload .rdata RVA 0x387178):
+        // exact name + category + tier for the ref /loot type_hash family (351 entries).
+        if (const auto *xt = reftags::find(a8); xt && xt->name && *xt->name) {
+            t.def = a8; t.category = xt->category; t.tier = xt->tier; t.is_item = false; t.name = xt->name; return;
+        }
         if (const char *cn = loot::container_archetype_name(a8); cn && *cn) {
             t.def = a8; t.category = 0xFF; t.tier = 0; t.is_item = false; t.name = cn; return;
         }

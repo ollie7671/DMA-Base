@@ -1,5 +1,6 @@
 #include "baseline/visuals/settings.hpp"
 #include "baseline/ui/ref_settings_catalog.hpp"
+#include "baseline/games/ref_container_tags.hpp"
 #include "baseline/games/loot_tables.hpp"
 #include <iostream>
 #define CHECK(x) do{if(!(x))throw std::runtime_error(#x);}while(false)
@@ -33,5 +34,14 @@ int main(){try{using namespace baseline::visuals;Settings s;auto f=fixture(0,128
     }
     CHECK(baseline::ui::x8cfg::entry_count == 2869 && baseline::ui::x8cfg::group_count == 51);
     CHECK(baseline::ui::x8cfg::count_group("wpn") == 2068 && baseline::ui::x8cfg::count_group("aimbot") > 20);
+    CHECK(baseline::reftags::count == 351);
+    {
+        const auto *a = baseline::reftags::find(0x80A82A15u); CHECK(a && std::string(a->name) == "Fire Equipment Cabinet" && a->category == 4 && a->tier == 0);
+        const auto *b = baseline::reftags::find(0x80AEE7BDu); CHECK(b && std::string(b->name) == "Munitions Crate" && b->category == 0 && b->tier == 1);
+        const auto *c = baseline::reftags::find(0x80B06546u); CHECK(c && std::string(c->name) == "Firestorm Arms Locker" && c->category == 1 && c->tier == 2);
+        const auto *d = baseline::reftags::find(0x80B72EC9u); CHECK(d && std::string(d->name) == "UESC T3 Lockbox" && d->category == 2 && d->tier == 3);
+        const auto *e = baseline::reftags::find(0x80B7291Eu); CHECK(e && std::string(e->name) == "Trunk" && e->category == 3 && e->tier == 1);
+        CHECK(baseline::reftags::find(0x12345678u) == nullptr && baseline::reftags::find(0x80B0B5F8u) == nullptr);
+    }
     std::cout<<"PASS: fixture fields, missing data, loot filters, feature settings, virtual relay gating and bounds\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

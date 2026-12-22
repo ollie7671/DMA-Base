@@ -32,8 +32,10 @@ Docs: `docs/REF-PARITY-MAP.md` (feature status), `docs/REF-PORT-PLAN.md` (ordere
   colour swatch; ABCurves visualizer/strength link/prediction.
 - Loot: lane discovery (cipher 0xD0 / stub 0xF0, 1.0f sentinel, KeyEval), 0x150 master pool
   records (kind +0x08 = 9/13/19, handle +0x4C); record+0xBC = item id for loose items;
-  SObject+0xA8 archetype tag -> container_archetype_name / item_def_name /
-  container_candidate_mode fallback (Container if unknown). Stale duplicate positions collapsed.
+  SObject+0xA8 archetype tag -> ref's own baked container type table (ref_container_tags.hpp, 351
+  entries from payload .rdata RVA 0x387178: type_hash -> name/category/tier), then
+  container_archetype_name / item_def_name / container_candidate_mode fallback (Container if
+  unknown). Stale duplicate positions collapsed.
 - Loot catalogue menu (2500 dedup groups, search/type/tier, per-item on/off, favourites with
   colour/size/style), configs page (auto-save toggle -> loot-config.json, named configs,
   share/import JSON).

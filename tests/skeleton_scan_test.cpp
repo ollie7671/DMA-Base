@@ -377,11 +377,39 @@ void test_stat_probe() {
     CHECK(skeleton::direct::lookup_stat(st2, 0xBEEFu) == nullptr && st2.stat_hits == 0);
 }
 
+// ref's own container/object type table (ref_container_tags.hpp, payload .rdata RVA 0x387178):
+// classify() uses it first for SObject+0xA8 tags and takes name + category + tier from it.
+void test_ref_container_tags() {
+    std::uint8_t rec[skeleton::item::master_stride]{};
+    {
+        const std::uint32_t tag = 0x80A82A15u; // "Fire Equipment Cabinet", category 4 (special), tier 0
+        std::memcpy(rec + 0xA8, &tag, 4);
+        skeleton::item::Track t;
+        skeleton::item::classify(rec, t);
+        CHECK(!t.is_item && t.def == tag && t.category == 4 && t.tier == 0 && t.name == "Fire Equipment Cabinet");
+    }
+    {
+        const std::uint32_t tag = 0x80B06546u; // "Firestorm Arms Locker", category 1 (weapons), tier 2
+        std::memcpy(rec + 0xA8, &tag, 4);
+        skeleton::item::Track t;
+        skeleton::item::classify(rec, t);
+        CHECK(!t.is_item && t.def == tag && t.category == 1 && t.tier == 2 && t.name == "Firestorm Arms Locker");
+    }
+    {
+        const std::uint32_t tag = 0x80B72EC9u; // "UESC T3 Lockbox", category 2 (valuables), tier 3
+        std::memcpy(rec + 0xA8, &tag, 4);
+        skeleton::item::Track t;
+        skeleton::item::classify(rec, t);
+        CHECK(!t.is_item && t.def == tag && t.category == 2 && t.tier == 3 && t.name == "UESC T3 Lockbox");
+    }
+}
+
 int main() {
     try {
         test_direct_chain();
         test_name_fast_path();
         test_stat_probe();
+        test_ref_container_tags();
         const Address base = 0x100000;
         constexpr Address kChunk0 = skeleton::actor_range_start; // 0x1BAD3800000
         const std::array<float, 3> wp{-147.71f, -63.93f, 12.22f};

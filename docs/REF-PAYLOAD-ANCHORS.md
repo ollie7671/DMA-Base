@@ -237,3 +237,20 @@ ref `/entities` JSON emitter `FUN_18021bd90` (`dec_entity_shell.c`) serializes r
   `puVar53` is `undefined4*`, so `puVar53[0x0F]` = byte offset 0x3C (not 0x78) for the std::string-like
   fields; byte offsets above for u8/u16 fields are exact, qword-index fields are listed as indices.
 
+## ref container/object type table (baked in payload .rdata, extracted 2026-12-22)
+
+Payload `.rdata` RVA `0x387178..0x389260` (file 0x385d78.., region base 0x386c00) holds a static
+array of **351 entries x 0x18 bytes**: `{ u32 name_rva|0x80000000, u32 1, u32 kind, u32 0, u32 type_hash, u32 0 }`.
+- `type_hash` = the `type_hash` in ref `/loot` JSON (0x80xxxxxx family); the same 351 tags appear
+  in the 4 duplicate payload copies at file 0x385d78/0x39b150/0x47bc30/0x49b6b0 (name + type tables).
+- `kind = (tier << 8) | category`; categories 0 munitions, 1 weapons, 2 valuables, 3 supplies,
+  4 special; tiers 0..5 (verified against ref live captures: 34/35 container (category,tier) pairs
+  match exactly; 365/611 capture loot rows hit the table, the rest are loose items handled by the
+  item-id tables).
+- GojiWare: generated `include/baseline/games/ref_container_tags.hpp` (`baseline::reftags::entries`,
+  `find(tag)`), used first in `item::classify()` for `SObject+0xA8` (before colleague TSV tables),
+  so tags in this family get ref's exact name/category/tier (e.g. 0x80A82A15 "Fire Equipment
+  Cabinet" cat 4 tier 0, 0x80B06546 "Firestorm Arms Locker" cat 1 tier 2, 0x80B72EC9 "UESC T3
+  Lockbox" cat 2 tier 3).  Tests: `visuals_test` (table lookups) + `skeleton_scan_test`
+  `test_ref_container_tags` (classify).
+
