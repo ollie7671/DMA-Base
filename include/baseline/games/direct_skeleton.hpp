@@ -268,7 +268,9 @@ inline void ensure_names(Backend &backend, State &st, double now) {
     // pattern is found, then point name_cluster at it.
     const std::uint64_t anchor = st.desc_table ? st.desc_table : st.pool;
     if (!anchor) return;
-    const std::uint64_t lo = anchor - 0x60000000ULL, hi = anchor - 0x18000000ULL;
+    // Observed cluster offsets from the descriptor table: dt-0x0C6CD820 (compact heap), dt-0x323CDF40,
+    // dt-0x4BB3DF40 -> sweep dt-0x60000000 .. dt+0x08000000 (1.6 GiB).
+    const std::uint64_t lo = anchor - 0x60000000ULL, hi = anchor + 0x08000000ULL;
     if (st.names_scan_anchor != anchor) { st.names_scan_anchor = anchor; st.names_scan = lo; st.names_scan_done = false; }
     if (st.names_scan_done) return;
     constexpr std::uint64_t chunk = 0x20000ULL; // 128 KiB: scatter preps this size reliably (2 MiB preps failed silently)

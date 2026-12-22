@@ -1566,3 +1566,10 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   to the +0xBC item-id heuristic (which labelled containers as Loadout Override / Cosmetics etc.).
   +0xBC item id is now only consulted for a8 == 0xFFFFFFFF records (loose items).
 - Publishing: stale master-pool duplicates (same def/tag at same quantised position) are collapsed.
+
+## 2026-12-21 (12) - name cluster sweep window widened
+
+- New session pid 43692: cluster at 0x1F649931860, only 0x0C6CD820 (~208 MB) below the pool
+  descriptor table (0x1F655FFF080) - the sweep window started at dt-0x18000000 (384 MB) and
+  missed it -> names=0/0.  Window is now [dt-0x60000000, dt+0x08000000] (1.6 GiB, 128 KiB
+  chunks).  Live: names=2/16 found after start (game was between spawns, arr=0).
