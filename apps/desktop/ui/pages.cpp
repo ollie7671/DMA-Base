@@ -728,7 +728,7 @@ void UI::settings() {
             for (auto &ch : k) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
             if (!q.empty() && k.find(q) == std::string::npos) continue;
             ++matched;
-            if (shown < 11) {
+            if (shown < 8) {
                 char line[128];
                 std::snprintf(line, sizeof(line), "%.58s = %.40s", e.key, e.def);
                 text(x, 812 + shown * 20, line, shown == 0 ? white : label, 12);
@@ -736,9 +736,20 @@ void UI::settings() {
             }
         }
         char cnt[96];
-        std::snprintf(cnt, sizeof(cnt), "%d of %zu ref settings match%s", matched, baseline::ui::x8cfg::entry_count,
-                      matched > shown ? " (first 11 shown)" : "");
-        text(x, 1040, cnt, muted, 12);
+        std::snprintf(cnt, sizeof(cnt), "%d of %zu ref settings match%s | %zu overrides", matched, baseline::ui::x8cfg::entry_count,
+                      matched > shown ? " (first 8 shown)" : "", rt.ref_overrides.values.size());
+        text(x, 996, cnt, muted, 12);
+        // Editable mirror: override any catalog key, persisted to ref-overrides.json.
+        static char ekey[64] = {}, eval[96] = {};
+        ImGui::SetCursorScreenPos(pt(x, 1012));
+        ImGui::SetNextItemWidth(200 * s);
+        ImGui::InputTextWithHint("##x8ekey", "ref key", ekey, sizeof(ekey));
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(140 * s);
+        ImGui::InputTextWithHint("##x8eval", "value (empty = clear)", eval, sizeof(eval));
+        if (button("Set##ref", x + w - 56, 1034, 56) && rt.set_ref_override(ekey, eval)) {
+            if (!ekey[0]) { eval[0] = 0; }
+        }
     }
     // ref performance widget (dmaperf_*): position / background / scale.
     card(102, 1072, 485, 250, "Performance widget (ref)", Icon::Pulse);

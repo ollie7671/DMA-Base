@@ -1621,3 +1621,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-22 (19) - shell/backpack/weapon presentation fields (Entity.shell_name/backpack_name/held_weapon_name/backpack_item/held_item/backpack_tier/have_backpack), ref ESP icon-name pack (include/baseline/games/ref_icons.hpp, 65 names from ref native_esp_icons), draw: shell icon badge, shell/backpack/weapon label, downed suffix, shield bar, AI icon badge; settings ai_icons/ai_icon_style/ai_icon_size/hide_team_esp/esp_interp_enabled/esp_smooth_extra_ms + world marker groups (world_turret/mine/bird/exfil/throwable defaults) with encode/decode/validate; World tab card; tests
 
+## 2026-12-22 (20) - editable ref settings mirror: include/baseline/ui/ref_overrides.hpp (catalog-validated key -> value overrides, JSON load/save, default fallback), Runtime ref_overrides + set_ref_override + persist_ref_overrides (ref-overrides.json), Settings catalog card edit row (key + value + Set) with override count, tests
+

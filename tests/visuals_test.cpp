@@ -2,6 +2,7 @@
 #include "baseline/ui/ref_settings_catalog.hpp"
 #include "baseline/games/ref_container_tags.hpp"
 #include "baseline/games/ref_icons.hpp"
+#include "baseline/ui/ref_overrides.hpp"
 #include "baseline/games/loot_tables.hpp"
 #include <iostream>
 #define CHECK(x) do{if(!(x))throw std::runtime_error(#x);}while(false)
@@ -95,5 +96,14 @@ int main(){try{using namespace baseline::visuals;Settings s;auto f=fixture(0,128
       rejects([&]{ auto b = x; b.ai_icon_size = 4.f; encode(b); }); rejects([&]{ auto b = x; b.world_mine.range = 5000.f; encode(b); }); rejects([&]{ auto b = x; b.world_bird.color[0] = 2.f; encode(b); });
       auto jold = jx; jold.erase("world_turret"); jold.erase("ai_icons"); jold.erase("esp_interp_enabled"); auto dold = decode(jold);
       CHECK(dold.world_turret.enabled && dold.world_turret.range == 61.f && dold.ai_icons && dold.esp_interp_enabled); }
+    // Editable ref settings mirror: catalog-validated overrides, default fallback, JSON round-trip.
+    { baseline::ui::REFOverrides ov; CHECK(ov.get("fps_cap") == "248" && ov.get("radar_shape") == "2" && !ov.overridden("fps_cap"));
+      CHECK(ov.set("fps_cap", "200") && ov.overridden("fps_cap") && ov.get("fps_cap") == "200" && ov.values.size() == 1);
+      CHECK(!ov.set("no_such_key", "1") && !ov.set("fps_cap", std::string(401, 'x')));
+      CHECK(ov.set("radar_shape", "0")); auto jo = ov.save(); baseline::ui::REFOverrides ov2; ov2.load(jo);
+      CHECK(ov2.values == ov.values && ov2.get("radar_shape") == "0" && ov2.get("fps_cap") == "200");
+      CHECK(ov.set("fps_cap", "") && !ov.overridden("fps_cap") && ov.get("fps_cap") == "248");
+      baseline::ui::REFOverrides bad; baseline::ui::REFOverrides::find("radar_shape"); auto jb = nlohmann::json::parse("{\"radar_shape\":\"1\",\"bogus\":\"2\",\"fps_cap\":5}"); bad.load(jb);
+      CHECK(bad.values.size() == 1 && bad.get("radar_shape") == "1"); }
     std::cout<<"PASS: fixture fields, missing data, loot filters, feature settings, virtual relay gating and bounds\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

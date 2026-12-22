@@ -8,6 +8,7 @@
 #include "baseline/ui/diagnostics_panel.hpp"
 #include "baseline/ui/camera_panel.hpp"
 #include "baseline/ui/guided_panel.hpp"
+#include "baseline/ui/ref_overrides.hpp"
 #include "baseline/visuals/settings.hpp"
 #include "baseline/aim/presets.hpp"
 #include "baseline/aim/simulation.hpp"
@@ -492,6 +493,10 @@ struct Runtime {
           diagnostics(root, game_profile.process, game_profile.module, game_profile.build),
           camera_check(game_profile.process, game_profile.module), guided_panel(root) {
         std::filesystem::create_directories(root / "feature-presets");
+        // Editable ref settings mirror (ref-overrides.json): load + persist helpers.
+        if (std::filesystem::exists(root / "ref-overrides.json")) try {
+            ref_overrides.load(diag::read_document(root / "ref-overrides.json", 256 * 1024));
+        } catch (const std::exception &e) { notice = e.what(); }
         std::filesystem::create_directories(root / "aim-presets");
         for (int i = 0; i < 3; ++i) reset_profile(i);
         if (std::filesystem::exists(root / "feature-presets" / "default.json")) try {
@@ -523,6 +528,15 @@ struct Runtime {
     }
 
     std::string loot_cfg_saved, config_state_saved;
+    baseline::ui::REFOverrides ref_overrides;
+    void persist_ref_overrides() { try { diag::write_document(root / "ref-overrides.json", ref_overrides.save()); } catch (const std::exception &e) { notice = e.what(); } }
+    // Set / clear an ref setting override (empty value clears); persisted to ref-overrides.json.
+    bool set_ref_override(const std::string &key, const std::string &value) {
+        if (!ref_overrides.set(key, value)) { notice = "Unknown ref setting or value too long: " + key; return false; }
+        persist_ref_overrides();
+        notice = value.empty() ? ("ref override cleared: " + key) : ("ref override set: " + key + " = " + value);
+        return true;
+    }
     bool auto_save_enabled = true;
     // Auto-save the loot catalogue config whenever it changes (remembered across games/sessions)
     // when auto-save is enabled; the toggle itself is always remembered in config-state.json.
