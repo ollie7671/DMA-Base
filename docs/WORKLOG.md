@@ -1605,3 +1605,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-22 (11) - fps cap parity: ui::Settings fps_cap_enabled (ref fps_cap_enabled, default true), fps_limit raised to 30..360 (ref default cap 248), main loop only applies the cap when enabled, Settings > Display FPS cap toggle, settings_tests
 
+## 2026-12-22 (12) - combat hides parity: visuals::Settings combat_hide_players/team/ai/loot/radar (ref defaults false) + encode/decode + main overlay loop hides the chosen ESP layers while the combat (aim) key is held + World tab "Combat hides (ref)" card + tests
+

@@ -63,5 +63,11 @@ int main(){try{using namespace baseline::visuals;Settings s;auto f=fixture(0,128
       CHECK(dc.crosshair_enabled && dc.crosshair_style == 2 && dc.crosshair_size == 24.f && dc.crosshair_gap == 4.f && dc.crosshair_outline && dc.crosshair_opacity == .5f && encode(dc) == jc);
       rejects([&]{ auto b = c; b.crosshair_style = 3; encode(b); }); rejects([&]{ auto b = c; b.crosshair_size = 200.f; encode(b); }); rejects([&]{ auto b = c; b.crosshair_opacity = 1.5f; encode(b); });
       auto jold = jc; jold.erase("crosshair_style"); jold.erase("crosshair_size"); auto dold = decode(jold); CHECK(dold.crosshair_style == 1 && dold.crosshair_size == 16.5f && dold.crosshair_enabled); }
+    // ref combat hides (defaults false): round-trip + old configs default off.
+    { Settings ch; CHECK(!ch.combat_hide_players && !ch.combat_hide_team && !ch.combat_hide_ai && !ch.combat_hide_loot && !ch.combat_hide_radar);
+      ch.combat_hide_players = true; ch.combat_hide_ai = true; ch.combat_hide_loot = true;
+      auto jh = encode(ch); auto dh = decode(jh);
+      CHECK(dh.combat_hide_players && !dh.combat_hide_team && dh.combat_hide_ai && dh.combat_hide_loot && !dh.combat_hide_radar && encode(dh) == jh);
+      auto jold = jh; jold.erase("combat_hide_players"); jold.erase("combat_hide_radar"); auto dold = decode(jold); CHECK(!dold.combat_hide_players && !dold.combat_hide_radar && dold.combat_hide_ai); }
     std::cout<<"PASS: fixture fields, missing data, loot filters, feature settings, virtual relay gating and bounds\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

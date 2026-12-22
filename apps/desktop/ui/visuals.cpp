@@ -472,6 +472,13 @@ void UI::visual() {
         toggle("Center dot", vis.crosshair_center_dot, x, 1592, w * 0.5f);
         toggle("Outline", vis.crosshair_outline, x + w * 0.5f, 1592, w * 0.5f);
         slider("Outline width", vis.crosshair_outline_width, 0.5f, 5, 0.1f, "%.1f px", x, 1630, w);
+        // ref combat hides: while the combat (aim) key is held, hide the chosen ESP layers.
+        card(102, 1675, 485, 238, "Combat hides (ref)", Icon::Eye);
+        toggle("Hide enemy players", vis.combat_hide_players, x, 1722, w);
+        toggle("Hide team", vis.combat_hide_team, x, 1758, w);
+        toggle("Hide AI", vis.combat_hide_ai, x, 1794, w);
+        toggle("Hide loot", vis.combat_hide_loot, x, 1830, w);
+        toggle("Hide radar", vis.combat_hide_radar, x, 1866, w);
     } else {
         // Visuals > Players / AI: real per-category ESP style for the live snapshot entities.
         auto &a = state.tab == 0 ? vis.players : state.tab == 1 ? vis.team : vis.ai;

@@ -702,11 +702,23 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
                 }
             }
         }
+        // ref combat hides: while the combat (aim) key is held, hide the chosen ESP layers for that frame.
+        baseline::visuals::Settings vis_draw = state.cfg().visuals;
+        {
+            const int combat_key = std::clamp(prof.aim.key, 0, 255);
+            if (key_down[combat_key]) {
+                if (vis_draw.combat_hide_players) vis_draw.players.enabled = false;
+                if (vis_draw.combat_hide_team) vis_draw.team.enabled = false;
+                if (vis_draw.combat_hide_ai) vis_draw.ai.enabled = false;
+                if (vis_draw.combat_hide_loot) vis_draw.loot_style.enabled = false;
+                if (vis_draw.combat_hide_radar) vis_draw.radar = false;
+            }
+        }
         if (runtime.show_entities && runtime.snapshot)
-            goji_app::draw_entities(bg, runtime.snapshot.get(), settings, &state.cfg().visuals, true, {0, 0},
+            goji_app::draw_entities(bg, runtime.snapshot.get(), settings, &vis_draw, true, {0, 0},
                                     io.DisplaySize, 1.f);
         if (runtime.show_entities && runtime.snapshot && state.cfg().visuals.player_list)
-            goji_app::draw_player_list(bg, runtime.snapshot.get(), settings, &state.cfg().visuals,
+            goji_app::draw_player_list(bg, runtime.snapshot.get(), settings, &vis_draw,
                                        {16.f, 44.f}, 1.f);
         if (!runtime.menu_visible && !capture)
             bg->AddText(ImGui::GetFont(), 15.f * ui.scale, {16.f * ui.scale, 14.f * ui.scale},

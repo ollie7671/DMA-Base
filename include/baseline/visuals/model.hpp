@@ -101,6 +101,8 @@ struct Settings {
     bool crosshair_enabled=false,crosshair_center_dot=true,crosshair_outline=false;
     int crosshair_style=1;
     float crosshair_size=16.5f,crosshair_gap=9.4964f,crosshair_thickness=2.71583f,crosshair_opacity=1.f,crosshair_outline_width=1.f;
+    // ref combat hides (defaults all false): while the combat/aim key is held, hide these ESP layers.
+    bool combat_hide_players=false,combat_hide_team=false,combat_hide_ai=false,combat_hide_loot=false,combat_hide_radar=false;
 };
 inline bool accepts(const Loot& item,const Settings& s){return s.loot&&static_cast<int>(item.rarity)>=s.min_rarity&&(s.loot_type==0||static_cast<int>(item.type)+1==s.loot_type);}
 struct InputReport {int dx{},dy{};unsigned buttons{};};
