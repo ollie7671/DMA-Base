@@ -175,4 +175,20 @@ inline bool scan_stat_table(Reader &&read_at, std::uint64_t lo, std::uint64_t hi
     return false;
 }
 
+
+// Stat-block field decode (ref player/AI stat chunk): after scan_stat_table matches, the chunk
+// holds health as a float in 0..1 at chunk+health_off and the downed flag byte at chunk+downed_off.
+struct StatFields { float health = 0.f; bool health_valid = false; bool downed = false; bool downed_valid = false; };
+inline StatFields decode_stat_fields(const std::uint8_t *chunk, std::size_t len, std::uint32_t health_off,
+                                     std::uint32_t downed_off) {
+    StatFields f;
+    if (!chunk || len < 0x3800) return f;
+    if (health_off + 4u <= len) {
+        float h = 0.f; std::memcpy(&h, chunk + health_off, 4);
+        if (std::isfinite(h) && h >= 0.f && h <= 1.0001f) { f.health = h; f.health_valid = true; }
+    }
+    if (downed_off && downed_off < len) { f.downed = chunk[downed_off] != 0; f.downed_valid = true; }
+    return f;
+}
+
 } // namespace baseline::refcore
