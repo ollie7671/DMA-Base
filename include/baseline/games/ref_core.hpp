@@ -149,4 +149,30 @@ inline bool validate_master_header(const std::uint8_t *h, std::size_t len, Table
     return validate_table_header(h, len, out, 0x150u, 0x2000u);
 }
 
+
+// ref player/AI stat-table scan primitive: 0x3800-byte chunk with dword 0x778 at +0x6C8 and the
+// player key (0x8000000000000000|pid) somewhere inside; budgeted per call (ref "Wide AI stat search"
+// / player stat table signature).  Returns true and sets found_base when a matching chunk is found.
+template <class Reader>
+inline bool scan_stat_table(Reader &&read_at, std::uint64_t lo, std::uint64_t hi, std::uint64_t key,
+                            std::uint64_t &cursor, std::size_t budget_bytes, std::uint64_t &found_base) {
+    constexpr std::uint64_t chunk = 0x3800ULL;
+    if (cursor < lo || cursor > hi) cursor = lo;
+    std::size_t used = 0;
+    std::uint8_t buf[0x3800];
+    while (cursor + chunk <= hi && used < budget_bytes) {
+        if (read_at(cursor, buf, sizeof buf)) {
+            std::uint32_t sig = 0; std::memcpy(&sig, buf + 0x6C8, 4);
+            if (sig == 0x778u) {
+                for (std::size_t i = 0; i + 8 <= sizeof buf; i += 8) {
+                    std::uint64_t q = 0; std::memcpy(&q, buf + i, 8);
+                    if (q == key) { found_base = cursor; cursor += chunk; return true; }
+                }
+            }
+        }
+        cursor += chunk; used += chunk;
+    }
+    return false;
+}
+
 } // namespace baseline::refcore

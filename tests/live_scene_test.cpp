@@ -241,6 +241,18 @@ int main() {
             CHECK(validate_master_header(hd, sizeof hd, th) && th.stride == 0x150 && th.count == 0x2000);
             CHECK(dt.find_id(0x209087Au) == 0x3C1u && dt.find_id(0x209087Au, 0x20) == 0x3C1u);
             CHECK(dt.find_id(0x209087Au, 0x150) == 0xFFFFFFFFu && dt.find_id(0x80A8E093u) == 0xFFFFFFFFu);
+            {
+                const std::uint64_t lo = 0x100000ULL; const std::uint64_t key = 0x8000000000000000ULL | 0x67975D46u;
+                std::vector<std::uint8_t> mem(0x3800 * 4, 0);
+                const std::uint32_t sig = 0x778u; std::memcpy(mem.data() + 0x3800 * 2 + 0x6C8, &sig, 4);
+                std::memcpy(mem.data() + 0x3800 * 2 + 0x120, &key, 8);
+                auto rd = [&](std::uint64_t addr, std::uint8_t *b, std::size_t n) {
+                    if (addr < lo || addr + n > lo + mem.size()) return false; std::memcpy(b, mem.data() + (addr - lo), n); return true; };
+                std::uint64_t cur = lo, found = 0;
+                CHECK(!scan_stat_table(rd, lo, lo + mem.size(), key, cur, 0x3800 * 2, found)); // too small budget
+                CHECK(scan_stat_table(rd, lo, lo + mem.size(), key, cur, 0x3800 * 2, found) && found == lo + 0x3800 * 2);
+                cur = lo; found = 0; CHECK(!scan_stat_table(rd, lo, lo + mem.size(), key ^ 1, cur, 0x3800 * 8, found));
+            }
             std::uint64_t badp = 0x100; std::memcpy(hd + 8, &badp, 8); CHECK(!validate_master_header(hd, sizeof hd, th));
         }
         std::cout << "PASS: snapshot -> controller scene (camera frame, FOV, bone map, project/measure agreement, tracking, motion prediction)\n";
