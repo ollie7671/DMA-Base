@@ -713,8 +713,9 @@ void UI::settings() {
     int monitor = std::max(0, rt.monitor_index(p));
     if (choose("monitor", monitor, monitorPtrs.data(), static_cast<int>(monitorPtrs.size()), rightX, 232, rightW))
         rt.select_monitor(p, monitor);
-    toggle("VSync", p.settings.vsync, rightX, 277, rightW);
-    slider_num("Frame cap", p.settings.fps_limit, 30, 240, 5, "%.0f fps", rightX, 321, rightW);
+    toggle("VSync", p.settings.vsync, rightX, 277, rightW * 0.5f);
+    toggle("FPS cap", p.settings.fps_cap_enabled, rightX + rightW * 0.5f, 277, rightW * 0.5f);
+    slider_num("Frame cap", p.settings.fps_limit, 30, 360, 5, "%.0f fps", rightX, 321, rightW);
     slider_num("Hide stale after", p.settings.stale_ms, 50, 5000, 50, "%.0f ms", rightX, 365, rightW);
     toggle("Fullscreen", p.settings.fullscreen, rightX, 409, rightW);
 

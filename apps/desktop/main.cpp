@@ -742,9 +742,13 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
             check(hr, "Could not present window");
             runtime.present_ms = std::chrono::duration<double, std::milli>(Clock::now() - present_start).count();
             if (hr == DXGI_STATUS_OCCLUDED) Sleep(80);
-            const double target_ms = 1000.0 / std::clamp(state.cfg().settings.fps_limit, 30, 240);
-            const double spent = std::chrono::duration<double, std::milli>(Clock::now() - frame_start).count();
-            if (spent < target_ms) Sleep(static_cast<DWORD>(std::min(50.0, target_ms - spent)));
+            // ref fps_cap_enabled / fps_cap (ref default 248, range up to 360): the cap is applied only
+            // when enabled; disabled lets the present call pace the loop.
+            if (state.cfg().settings.fps_cap_enabled) {
+                const double target_ms = 1000.0 / std::clamp(state.cfg().settings.fps_limit, 30, 360);
+                const double spent = std::chrono::duration<double, std::milli>(Clock::now() - frame_start).count();
+                if (spent < target_ms) Sleep(static_cast<DWORD>(std::min(50.0, target_ms - spent)));
+            }
             if (ui.minimize) {
                 ui.minimize = false;
                 ShowWindow(hwnd, SW_MINIMIZE);

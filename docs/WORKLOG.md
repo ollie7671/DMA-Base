@@ -1603,3 +1603,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-22 (10) - crosshair overlay parity: ref crosshair_* defaults (off, classic style 1, size 16.5, gap 9.4964, thickness 2.71583, opacity 1, center dot on, outline off, outline width 1) in visuals::Settings + encode/decode/validate + draw_entities overlay draw + World tab "Crosshair (ref)" card + tests
 
+## 2026-12-22 (11) - fps cap parity: ui::Settings fps_cap_enabled (ref fps_cap_enabled, default true), fps_limit raised to 30..360 (ref default cap 248), main loop only applies the cap when enabled, Settings > Display FPS cap toggle, settings_tests
+

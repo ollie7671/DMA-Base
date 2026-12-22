@@ -12,6 +12,10 @@ int main() {
         auto j=encode(s); CHECK(encode(decode(j))==j);
         auto old_visuals=j;old_visuals["visuals"].erase("skeletons");CHECK(decode(old_visuals).skeletons);
         auto legacy=j;legacy.erase("visuals");CHECK(decode(legacy).box_thickness==2);
+        // ref fps_cap_enabled / fps_cap parity: default cap on, limit up to 360 (ref default cap 248), old configs default on.
+        CHECK(s.fps_cap_enabled); { Settings f; f.fps_cap_enabled=false; f.fps_limit=248; auto jf=encode(f); auto df=decode(jf); CHECK(encode(df)==jf && !df.fps_cap_enabled && df.fps_limit==248); }
+        { Settings f; f.fps_limit=360; CHECK(encode(decode(encode(f)))["fps_limit"]==360); f.fps_limit=361; rejects([&]{ encode(f); }); }
+        { auto jold=j; jold.erase("fps_cap_enabled"); CHECK(decode(jold).fps_cap_enabled); }
         rejects([&]{auto bad=j;bad["visuals"]["box_thickness"]=20;decode(bad);});
         rejects([&]{auto bad=j; bad["fps_limit"]=1e50;decode(bad);});
         rejects([&]{auto bad=j; bad["fps_limit"]=120.5;decode(bad);});

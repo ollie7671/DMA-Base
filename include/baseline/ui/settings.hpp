@@ -19,7 +19,7 @@
 namespace baseline::ui {
 using Json=nlohmann::json;
 struct Settings {
-    bool vsync=true, boxes=true, labels=true, fullscreen=false;
+    bool vsync=true, fps_cap_enabled=true, boxes=true, labels=true, fullscreen=false; // fps_cap_enabled: ref fps_cap_enabled
     bool filled=false,health_bars=true,corner_boxes=true,evolved=false,skeletons=true;
     bool box_color_custom=false,text_color_custom=false;
     float box_thickness=2.f;
@@ -34,7 +34,7 @@ struct Settings {
 // Insert/Home/End/PgUp/PgDn, numpad, punctuation ...). Mouse buttons (VK 1..6) are not accepted here.
 inline bool valid_key(int key) { return key>=0x08 && key<=0xFE; }
 inline void validate(const Settings& s) {
-    if(s.fps_limit<30||s.fps_limit>240||s.stale_ms<50||s.stale_ms>5000||!std::isfinite(s.font_px)||s.font_px<10||s.font_px>40)
+    if(s.fps_limit<30||s.fps_limit>360||s.stale_ms<50||s.stale_ms>5000||!std::isfinite(s.font_px)||s.font_px<10||s.font_px>40)
         throw std::invalid_argument("Settings outside supported range");
     if(s.width<320||s.width>7680||s.height<200||s.height>4320)
         throw std::invalid_argument("Resolution outside supported range");
@@ -48,7 +48,7 @@ inline void validate(const Settings& s) {
 }
 inline Json encode(const Settings& s) {
     validate(s);
-    return {{"schema_version",1},{"vsync",s.vsync},{"fps_limit",s.fps_limit},{"stale_ms",s.stale_ms},{"width",s.width},{"height",s.height},
+    return {{"schema_version",1},{"vsync",s.vsync},{"fps_cap_enabled",s.fps_cap_enabled},{"fps_limit",s.fps_limit},{"stale_ms",s.stale_ms},{"width",s.width},{"height",s.height},
       {"font_px",s.font_px},{"boxes",s.boxes},{"labels",s.labels},{"fullscreen",s.fullscreen},
       {"box_color",s.box_color},{"text_color",s.text_color},{"monitor_device",s.monitor_device},
       {"visuals",{{"skeletons",s.skeletons},{"filled",s.filled},{"health_bars",s.health_bars},{"corner_boxes",s.corner_boxes},{"evolved",s.evolved},{"box_thickness",s.box_thickness},{"box_color_custom",s.box_color_custom},{"text_color_custom",s.text_color_custom}}},
@@ -57,7 +57,7 @@ inline Json encode(const Settings& s) {
 inline Settings decode(const Json& j) {
     if(!j.is_object()||j.at("schema_version")!=1) throw std::invalid_argument("Unsupported settings schema");
     Settings s;
-    s.vsync=j.at("vsync").get<bool>(); s.boxes=j.at("boxes").get<bool>(); s.labels=j.at("labels").get<bool>();
+    s.vsync=j.at("vsync").get<bool>(); s.fps_cap_enabled=j.value("fps_cap_enabled",true); s.boxes=j.at("boxes").get<bool>(); s.labels=j.at("labels").get<bool>();
     s.fullscreen=j.at("fullscreen").get<bool>(); s.font_px=j.at("font_px").get<float>();
     auto integer=[](const Json& x) {
         if(!x.is_number_integer()) throw std::invalid_argument("Expected integer setting");
