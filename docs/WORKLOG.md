@@ -1607,3 +1607,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-22 (12) - combat hides parity: visuals::Settings combat_hide_players/team/ai/loot/radar (ref defaults false) + encode/decode + main overlay loop hides the chosen ESP layers while the combat (aim) key is held + World tab "Combat hides (ref)" card + tests
 
+## 2026-12-22 (13) - UI: ref settings catalog browser (Settings page): search box + group combo (51 ref prefix groups) over the 2,869 ref ini keys with defaults, shows match count and first 11 entries (ref_settings_catalog.hpp)
+

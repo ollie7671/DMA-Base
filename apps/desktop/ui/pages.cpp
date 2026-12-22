@@ -1,4 +1,6 @@
 #include "ui.hpp"
+#include "baseline/ui/ref_settings_catalog.hpp"
+#include <cctype>
 #include <filesystem>
 #include <stdexcept>
 #include <vector>
@@ -698,6 +700,45 @@ void UI::settings() {
         }
         ImGui::PopItemWidth();
         ImGui::EndPopup();
+    }
+
+    // ref settings catalog (2,869 ref Marathon.ini keys + defaults, from docs/ref-ini-defaults.json):
+    // parity checklist browser - search by name, filter by ref prefix group, defaults shown.
+    card(102, 656, 485, 404, "ref settings catalog", Icon::Search);
+    {
+        static char refq[48] = {};
+        static int refgroup = 0;
+        ImGui::SetCursorScreenPos(pt(x, 704));
+        ImGui::SetNextItemWidth(w * s);
+        ImGui::InputTextWithHint("##refq", "Search ref setting name...", refq, sizeof(refq));
+        if (button("Clear", x + w - 70, 722, 70)) refq[0] = 0;
+        std::vector<const char *> glist;
+        glist.push_back("All groups");
+        for (std::size_t g = 0; g < baseline::ui::x8cfg::group_count; ++g) glist.push_back(baseline::ui::x8cfg::group_names[g]);
+        refgroup = std::clamp(refgroup, 0, static_cast<int>(glist.size()) - 1);
+        choose("refgroup", refgroup, glist.data(), static_cast<int>(glist.size()), x, 768, w);
+        std::string q;
+        for (char ch : refq) if (ch) q.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+        const char *gname = refgroup ? glist[refgroup] : nullptr;
+        int shown = 0, matched = 0;
+        for (std::size_t i = 0; i < baseline::ui::x8cfg::entry_count; ++i) {
+            const auto &e = baseline::ui::x8cfg::entries[i];
+            if (gname && std::string(e.group) != gname) continue;
+            std::string k = e.key;
+            for (auto &ch : k) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            if (!q.empty() && k.find(q) == std::string::npos) continue;
+            ++matched;
+            if (shown < 11) {
+                char line[128];
+                std::snprintf(line, sizeof(line), "%.58s = %.40s", e.key, e.def);
+                text(x, 812 + shown * 20, line, shown == 0 ? white : label, 12);
+                ++shown;
+            }
+        }
+        char cnt[96];
+        std::snprintf(cnt, sizeof(cnt), "%d of %zu ref settings match%s", matched, baseline::ui::x8cfg::entry_count,
+                      matched > shown ? " (first 11 shown)" : "");
+        text(x, 1040, cnt, muted, 12);
     }
 
     card(605, 151, 429, 286, "Display", Icon::Monitor);
