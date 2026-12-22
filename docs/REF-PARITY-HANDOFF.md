@@ -39,7 +39,9 @@ Docs: `docs/REF-PARITY-MAP.md` (feature status), `docs/REF-PORT-PLAN.md` (ordere
   share/import JSON).
 - Player names: dynamic name-cluster sweep (0xBEEF magic, stride 0x1C8) with walk-back +
   window [desc_table-0x60000000, desc_table+0x08000000]; full-roster name sweep band
-  [PlayerArray-0x20000000, PlayerArray+0x08000000].
+  [PlayerArray-0x20000000, PlayerArray+0x08000000].  Fast path: 4 observed desc_table deltas
+  (0x0C6CD820, 0x323CDF40, 0x4BB3DF40, 0x18148DD40) probed once per anchor before the sweep;
+  roster/dynamic sweeps capped at 8 x 128 KiB chunks/tick (ref 8 ms budget pattern).
 - Auto-reattach to restarted game (MemProcDriver::reattach every 40 ticks, resets feed state).
 
 ## Open (next steps, in order)

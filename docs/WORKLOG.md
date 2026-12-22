@@ -1588,3 +1588,6 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
 Decompiled FUN_180184050 / FUN_180193f70 via ghidra_ref_new (dec_statread.c, dec_wideaistat.c).
 Added ref_core::find_stat_table / scan_stat_window / stat_sig30 / StatTableHit; docs section in REF-PAYLOAD-ANCHORS.md.
 
+## 2026-12-22 (5) - names: fast-path cluster candidates (dt-0x0C6CD820 / -0x323CDF40 / -0x4BB3DF40 / -0x18148DD40) tried once per anchor before the sweep; roster + dynamic sweeps capped at 8 x 128 KiB per tick (was 96)
+direct_skeleton.hpp: extracted read_name_cluster(); ensure_names tries the 4 observed desc_table deltas (16 small reads) and marks names_scan_done on a hit so names resolve immediately without the multi-GiB sweep. Verified by skeleton_scan_test test_name_fast_path (cluster at dt-0x323CDF40 named; sweep cursors advance exactly 8 chunks/tick). All 18 tests pass.
+

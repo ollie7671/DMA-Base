@@ -68,6 +68,10 @@ inline constexpr std::uint32_t name_off_magic = 0x08, name_off_pid = 0x20, name_
 inline constexpr std::uint64_t name_magic = 0xBEEF357F2486568BULL; // example value; only the top 0xBEEF is fixed
 inline constexpr std::uint16_t name_magic_prefix = 0xBEEF;       // low 48 bits are randomized per game session
 inline constexpr double names_refresh_ms = 500.0;
+// Observed name-cluster heap deltas below the handle-pool descriptor table (ref sessions):
+// fast-path candidates tried before the multi-GiB sweep, so names resolve in a few small reads.
+inline constexpr std::uint64_t name_cluster_deltas[] = {
+    0x0C6CD820ULL, 0x323CDF40ULL, 0x4BB3DF40ULL, 0x18148DD40ULL};
 
 // Local rig 14-joint tables (contract order: pelvis, chest, neck, head, l_sh, l_el, l_hand,
 // r_sh, r_el, r_hand, l_knee, l_foot, r_knee, r_foot). Derived live from the standing idle
@@ -129,6 +133,7 @@ struct State {
     std::uint64_t names_scan = 0, names_scan_anchor = 0;
     bool names_scan_done = false;
     int names_scan_hits = 0;
+    std::uint64_t names_fast_anchor = 0; // desc_table/pool anchor whose delta candidates were tried
     // Full-roster name sweep (ref Name sweep band): [roster-0x20000000, roster+0x08000000].
     std::uint64_t roster_ptr = 0, names_sweep = 0, names_sweep_anchor = 0;
     bool names_sweep_done = false;
@@ -216,16 +221,8 @@ inline void ensure_rows(Backend &backend, State &st, const std::vector<std::uint
     }
 }
 
-// Refresh the player-name cluster (player_id -> ASCII display name). One read of 16 entries;
-// entries are validated by the 64-bit magic and the name must be printable ASCII. Names stay
-// empty (label fallback) when the cluster is not at the candidate address.
-inline void ensure_names(Backend &backend, State &st, double now) {
-    if (st.names_ok && now - st.names_ms < names_refresh_ms) return;
-    st.names_ms = now;
-    if (!st.name_cluster) st.name_cluster = name_cluster_candidate;
-    if (st.name_cluster != st.name_cluster_used) { st.name_cluster_used = st.name_cluster; st.names_ok = false; st.names_ms = -1e9; }
-    // One small read per entry (the cluster spans several pages; a single 7 KiB scatter entry
-    // can fail as a whole if any page in the range rejects the read).
+// Read the 16-entry player-name cluster at State::name_cluster into State::names.
+inline void read_name_cluster(Backend &backend, State &st) {
     std::vector<Read> rs;
     rs.reserve(name_entry_count);
     for (std::uint32_t i = 0; i < name_entry_count; ++i)
@@ -267,14 +264,46 @@ inline void ensure_names(Backend &backend, State &st, double now) {
         }
     }
     st.names_ok = st.names_named > 0;
+}
+
+// Refresh the player-name cluster (player_id -> ASCII display name). One read of 16 entries;
+// entries are validated by the 64-bit magic and the name must be printable ASCII. Names stay
+// empty (label fallback) when the cluster is not at the candidate address.
+inline void ensure_names(Backend &backend, State &st, double now) {
+    if (st.names_ok && now - st.names_ms < names_refresh_ms) return;
+    st.names_ms = now;
+    if (!st.name_cluster) st.name_cluster = name_cluster_candidate;
+    if (st.name_cluster != st.name_cluster_used) { st.name_cluster_used = st.name_cluster; st.names_ok = false; st.names_ms = -1e9; }
+    read_name_cluster(backend, st);
+    const std::uint64_t anchor = st.desc_table ? st.desc_table : st.pool;
+    // Fast path: try the observed heap deltas below the descriptor table once per session anchor.
+    // A hit resolves names in 16 small reads instead of waiting for the multi-GiB sweep below.
+    if (!st.names_ok && anchor && st.names_fast_anchor != anchor) {
+        st.names_fast_anchor = anchor;
+        for (const std::uint64_t delta : name_cluster_deltas) {
+            if (anchor <= delta) continue;
+            const std::uint64_t cand = anchor - delta;
+            if (cand == st.name_cluster) continue;
+            st.name_cluster = cand;
+            st.name_cluster_used = cand;
+            read_name_cluster(backend, st);
+            if (st.names_ok) {
+                st.names_scan = cand;
+                st.names_scan_done = true;
+                st.names_ms = now;
+                break;
+            }
+        }
+    }
     // Full-roster sweep: names outside the 16-entry cluster live elsewhere in the heap band
-    // [roster-0x20000000 .. roster+0x08000000] (ref Name sweep).  Budgeted 128 KiB chunks.
+    // [roster-0x20000000 .. roster+0x08000000] (ref Name sweep).  Budgeted 128 KiB chunks,
+    // 8 chunks (1 MiB) per tick so the sweep never stalls the frame (ref 8 ms budget pattern).
     if (st.roster_ptr) {
         const std::uint64_t rlo = st.roster_ptr - 0x20000000ULL, rhi = st.roster_ptr + 0x08000000ULL;
         if (st.names_sweep_anchor != st.roster_ptr) { st.names_sweep_anchor = st.roster_ptr; st.names_sweep = rlo; st.names_sweep_done = false; }
         if (!st.names_sweep_done) {
             constexpr std::uint64_t sc = 0x20000ULL;
-            constexpr int sweep_budget = 96;
+            constexpr int sweep_budget = 8;
             for (int b = 0; b < sweep_budget && st.names_sweep < rhi; ++b) {
                 Read r(st.names_sweep, static_cast<std::uint32_t>(std::min(sc, rhi - st.names_sweep)));
                 if (read_one(backend, r.address, r.size, r)) {
@@ -303,9 +332,8 @@ inline void ensure_names(Backend &backend, State &st, double now) {
     if (st.names_ok) return;
     // Dynamic finder: the roster name cluster (16 x 0x1C8 entries, magic prefix 0xBEEF at entry+0x08,
     // printable name at entry+0x30) lives in a heap region roughly 0.4..1.5 GB below the handle-pool
-    // descriptor table.  Sweep that window in 2 MiB chunks (8 MiB per tick) until the stride-0x1C8
+    // descriptor table.  Sweep that window in 128 KiB chunks (1 MiB per tick) until the stride-0x1C8
     // pattern is found, then point name_cluster at it.
-    const std::uint64_t anchor = st.desc_table ? st.desc_table : st.pool;
     if (!anchor) return;
     // Observed cluster offsets from the descriptor table: dt-0x0C6CD820 (compact heap), dt-0x323CDF40,
     // dt-0x4BB3DF40 -> sweep dt-0x60000000 .. dt+0x08000000 (1.6 GiB).
@@ -313,7 +341,7 @@ inline void ensure_names(Backend &backend, State &st, double now) {
     if (st.names_scan_anchor != anchor) { st.names_scan_anchor = anchor; st.names_scan = lo; st.names_scan_done = false; }
     if (st.names_scan_done) return;
     constexpr std::uint64_t chunk = 0x20000ULL; // 128 KiB: scatter preps this size reliably (2 MiB preps failed silently)
-    for (int budget = 0; budget < 96 && st.names_scan < hi; ++budget) {
+    for (int budget = 0; budget < 8 && st.names_scan < hi; ++budget) {
         Read r(st.names_scan, static_cast<std::uint32_t>(std::min(chunk, hi - st.names_scan)));
         if (!read_one(backend, r.address, r.size, r)) { st.names_scan += chunk; continue; }
         const std::uint8_t *w = r.data.data(); const std::size_t n = r.data.size();

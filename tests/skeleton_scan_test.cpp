@@ -289,9 +289,51 @@ void test_direct_chain() {
 }
 }
 
+// Fast-path name-cluster lookup: the observed descriptor-table deltas (dt-0x0C6CD820, dt-0x323CDF40,
+// dt-0x4BB3DF40, dt-0x18148DD40) are probed once per session anchor before the dynamic sweep, so
+// names resolve in 16 small reads; the roster/dynamic sweeps are capped at 8 x 128 KiB chunks/tick.
+void test_name_fast_path() {
+    auto d = std::make_unique<MapDriver>();
+    auto *m = d.get();
+    const std::uint64_t dt = 0x4000000000ULL;
+    const std::uint64_t cluster = dt - 0x323CDF40ULL;
+    auto &nc = m->blocks[cluster];
+    nc.assign(std::size_t(skeleton::direct::name_entry_count) * skeleton::direct::name_entry_stride, 0);
+    {
+        const std::uint64_t magic = skeleton::direct::name_magic;
+        const std::uint32_t pid = 0x71752DACu;
+        auto *e = nc.data() + 2 * skeleton::direct::name_entry_stride;
+        std::memcpy(e + skeleton::direct::name_off_magic, &magic, 8);
+        std::memcpy(e + skeleton::direct::name_off_pid, &pid, 4);
+        std::memcpy(e + skeleton::direct::name_off_text, "Karna", 5);
+    }
+    Backend bk(std::move(d));
+    skeleton::direct::State ds;
+    ds.desc_table = dt;
+    skeleton::direct::ensure_names(bk, ds, 1000.0);
+    CHECK(ds.names_ok && ds.names_named == 1 && ds.name_cluster == cluster);
+    CHECK(ds.names_fast_anchor == dt && ds.names_scan_done && ds.names_scan == cluster);
+    CHECK(ds.names.size() == 1 && ds.names[0].first == 0x71752DACu && ds.names[0].second == "Karna");
+    // Budget check: with no cluster reachable, one ensure_names call advances the roster sweep and
+    // the dynamic scan by at most 8 x 128 KiB each (ref 8 ms budget pattern; no 12 MiB tick stalls).
+    skeleton::direct::State bs;
+    bs.desc_table = 0x5000000000ULL;
+    bs.roster_ptr = 0x6000000000ULL;
+    skeleton::direct::ensure_names(bk, bs, 1000.0);
+    CHECK(!bs.names_ok);
+    CHECK(bs.names_sweep == (bs.roster_ptr - 0x20000000ULL) + 8ULL * 0x20000ULL);
+    CHECK(bs.names_scan == (bs.desc_table - 0x60000000ULL) + 8ULL * 0x20000ULL);
+    // The fast path runs once per anchor: a second call does not move name_cluster.
+    CHECK(bs.names_fast_anchor == bs.desc_table);
+    const auto cluster_after = bs.name_cluster;
+    skeleton::direct::ensure_names(bk, bs, 2000.0);
+    CHECK(bs.name_cluster == cluster_after);
+}
+
 int main() {
     try {
         test_direct_chain();
+        test_name_fast_path();
         const Address base = 0x100000;
         constexpr Address kChunk0 = skeleton::actor_range_start; // 0x1BAD3800000
         const std::array<float, 3> wp{-147.71f, -63.93f, 12.22f};

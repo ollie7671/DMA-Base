@@ -23,3 +23,11 @@
 - `re-found after a game update`
 => ref's framework = baked RVAs + `.data` shift + code signatures + fingerprint/owner-tag/sentinel
    validators + fail-safe disabling. Port these validators verbatim into GojiWare's reader core.
+
+## Applied in GojiWare (2026-12-22)
+- Name cluster fast path + budget: `direct_skeleton.hpp` tries the 4 observed `desc_table` deltas
+  once per anchor (16 small reads) and caps the roster/dynamic sweeps at 8 x 128 KiB chunks per
+  tick (previously 96 chunks = 12 MiB/tick, the ~900 ms tick stalls).  Test: `skeleton_scan_test`
+  `test_name_fast_path`.
+- Shared budget helper: `refcore::budget_sweep` (ref_core.hpp).
+
