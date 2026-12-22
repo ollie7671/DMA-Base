@@ -17,7 +17,9 @@ inline bool finite(Vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::i
 enum class EntityKind : std::uint8_t { Player = 0, AI = 1, Loot = 2 };
 inline const char* entity_kind_name(EntityKind k){return k==EntityKind::AI?"AI":k==EntityKind::Loot?"Loot":"Player";}
 struct Entity { std::uint64_t id{}; Vec3 feet, head; std::string label; std::string name; float health{}, shield{}; bool downed=false;
-    std::vector<Vec3> bones; EntityKind kind=EntityKind::Player; std::uint16_t rig_bones{}; bool team=false; std::uint32_t team_id{}; };
+    std::vector<Vec3> bones; EntityKind kind=EntityKind::Player; std::uint16_t rig_bones{}; bool team=false; std::uint32_t team_id{};
+    // Loot fields (kind == EntityKind::Loot)
+    std::uint32_t def{}, item_id{}; std::uint8_t category=0xFF, tier{}; bool is_item=false, opened=false; };
 struct Snapshot {
     bool process_connected{}, world_ready{};
     std::uint64_t generation{}, sequence{};
