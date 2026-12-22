@@ -1,0 +1,70 @@
+﻿# Handoff — GojiWare <- ref parity work (2026-12-22)
+
+Read this first in a new session. Repo root `C:\Users\ollie\OneDrive\Desktop\Marathon DMA\DMA-Base`.
+Docs: `docs/REF-PARITY-MAP.md` (feature status), `docs/REF-PORT-PLAN.md` (ordered plan),
+`docs/REF-LIVE-STATE.md`, `docs/MARATHON-OFFSETS.md`, `docs/WORKLOG.md` (full session log),
+`docs/ref-ini-defaults.json` + `docs/ref-ini-keys.txt` (all 2869 ref settings -> UI checklist),
+`docs/REF-PAYLOAD-ANCHORS.md`.
+
+## State
+- GojiWare is self-contained (MemProcFS/FPGA reader, own UI, no ref runtime). ref payload copy:
+  `%TEMP%\opencode\bones\ref_payload_new.dll` + Ghidra project `%TEMP%\opencode\bones\ghidra_ref_new`
+  + helper scripts in `%TEMP%\opencode\bones\ghidra_scripts` (REFStrInfo/REFRefs/REFScan/DecompFile/
+  X8FindRefs/REFMemFind). Decompiled C files in `%TEMP%\opencode\bones\dec_*.c` (dec_lootdef.c,
+  dec_lootlane.c, dec_lanefind.c, dec_loadout.c ...).
+- Live ref HTTP captures (`ref-live-capture\2026-12-21-*`): match ground truth: entities (names,
+  health 0..1, shield, downed, *_valid, player_id, slot_index), loot (handle, type_hash, item_id,
+  pool_kind, name, category, tier, is_item, opened, x/y/z), ai (handle, type_hash, def_id,
+  name_hash, name, health/shield valid), skeletons (handle, schema_handle, type_id,
+  vertex_count, is_player, player_id, hull_entity, joints, valid_mask), unknown_containers,
+  doors, quests, quest_targets, modules. `/` lists all endpoints.
+- Colleague TSVs copied into `include/baseline/games/loot_names.hpp` (container_names 180,
+  container_archetype_names 1614, container_archetype_candidates 13667, items_named 3731,
+  npc_names 126); `loot_tables.hpp` has old payload loot_defs (352) + loot_items (3824).
+- Single FPGA owner: ref and GojiWare can't read at once. Stop GojiWare (not game) to probe
+  with `scripts/marathon_offsets.py` (`mo.V(mo.DEFAULT_SDK)`); restart GojiWare after. Never
+  stop ref unless the user says so. Build: cmake --build build --config Release --target
+  dma_base skeleton_tests visuals_tests aim_tests; copy build\Release\GojiWare.exe to
+  ..\GojiWare-LATEST; ctest --test-dir build -C Release (18 tests).
+
+## Done & live-verified
+- Player/AI skeletons, AI ESP+names; team id slot+0x130; Team ESP; skip_friendly; skeleton
+  colour swatch; ABCurves visualizer/strength link/prediction.
+- Loot: lane discovery (cipher 0xD0 / stub 0xF0, 1.0f sentinel, KeyEval), 0x150 master pool
+  records (kind +0x08 = 9/13/19, handle +0x4C); record+0xBC = item id for loose items;
+  SObject+0xA8 archetype tag -> container_archetype_name / item_def_name /
+  container_candidate_mode fallback (Container if unknown). Stale duplicate positions collapsed.
+- Loot catalogue menu (2500 dedup groups, search/type/tier, per-item on/off, favourites with
+  colour/size/style), configs page (auto-save toggle -> loot-config.json, named configs,
+  share/import JSON).
+- Player names: dynamic name-cluster sweep (0xBEEF magic, stride 0x1C8) with walk-back +
+  window [desc_table-0x60000000, desc_table+0x08000000]; full-roster name sweep band
+  [PlayerArray-0x20000000, PlayerArray+0x08000000].
+- Auto-reattach to restarted game (MemProcDriver::reattach every 40 ticks, resets feed state).
+
+## Open (next steps, in order)
+1. Container exact names: SObject+0x4C pose handle -> linked list of 0x20-byte edge records in
+   pool row 0x3C1 (id 0x209087D): dword[4]=owner pose handle, dword[5]=next edge, dword[6]=edge
+   class. Class 0x8080A095 edge reached for Trunk (a8=0x80B0B5F8). Child whose first DWORD is
+   nameDefTag (candidate tags for 0x80B0B5F8: 0x80A82A15 Trunk, 0x80AEE7BD Coffer, 0x80B06546
+   Arms Locker...). Edge d1/d2 are not pool handles; nameDefTag-tagged component-like objects
+   found at heap: [0,0,0,0, nameDefTag, classHash(0x808035B7/0x8080BA71/0x80802975), size...].
+   Then container_pair_name(def, tag), drop +0xBC guess entirely, add `opened` flag.
+2. Player stat table (health/shield/downed/alive + dead entity hiding): key 0x8000000000000000|pid,
+   anchors +0x1F88/+0x1E38/+0x1D58/+0x1968/+0x2098, downed +0x21860/+0x1FED0/+0x200D0/+0x1ED70/
+   +0x201D0, stat block signature dword 0x778 at +0x6C8 of 0x3800 chunk. ref /entities JSON shows
+   health 0..1, shield, downed, *_valid.
+3. NPC names via edge class 0x80809912 -> NameTag comp (class 0x80805C1F, selfHandle +0x2C) ->
+   name key +0x3C -> npc_names.tsv. Also AI def "Tick Queen" 0x80A97490 seen live.
+4. Player shell/backpack/weapon, doors/quests/birds/mines/turrets, radar maps, vischeck
+   (Embree .vis), chams bins, aimbot/triggerbot parity, combat hides, hide-in-menus/behind-UI/
+   FPS cap, and mirroring all 2869 ref settings in our UI.
+
+## Gotchas
+- VMM read of 2 MiB in one GojiWare scatter Read silently failed -> use <=128-256 KiB chunks.
+- Direct skeleton chain occasionally rejects all (dir=0/N) -> players fall back to synthetic
+  mannequin bones (misaligned); check st.direct.drej / list_ptr state; direct live status line
+  in %TEMP%\goji-debug.txt (cam, arr, dir, names, loot, lootlane, lootdef, lootunk, feedms).
+- 128-bit float position lanes: decrypt = XOR 16 bytes with 64-bit key repeated; w==1.0f check.
+- Old payload loot_defs (352) does NOT contain live def hashes (ref logs "unnamed for now"
+  too); live names come from colleague TSVs / item ids.
