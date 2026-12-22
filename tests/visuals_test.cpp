@@ -30,5 +30,7 @@ int main(){try{using namespace baseline::visuals;Settings s;auto f=fixture(0,128
           rejects([&]{auto b3 = j3; b3["loot_style"]["favs"][0]["size"] = 9; decode(b3);});
           d4.loot_style.toggle_fav(k_item, {1.f, 1.f, 1.f, 1.f}); CHECK(!d4.loot_style.in_fav(k_item)); }
     }
+    CHECK(baseline::ui::x8cfg::entry_count == 2869 && baseline::ui::x8cfg::group_count == 51);
+    CHECK(baseline::ui::x8cfg::group_size("wpn") == 2068 && baseline::ui::x8cfg::group_size("aimbot") > 20);
     std::cout<<"PASS: fixture fields, missing data, loot filters, feature settings, virtual relay gating and bounds\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
