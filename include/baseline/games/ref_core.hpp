@@ -119,4 +119,26 @@ inline bool name_entry_ok(const std::uint8_t *e, std::size_t len, std::uint32_t 
     return true;
 }
 
+
+// Anchor header validators (ref Self-check rules): PlayerArray header (ptr@+8, stride@+0x10 == 0x370,
+// count@+0x14 == 0x20) and master table header (ptr@+8 heap, stride@+0x10 == 0x150, count@+0x14 == 0x2000).
+struct TableHeader { std::uint64_t ptr = 0; std::uint32_t stride = 0, count = 0; };
+inline bool validate_table_header(const std::uint8_t *h, std::size_t len, TableHeader &out,
+                                  std::uint32_t expect_stride, std::uint32_t expect_count) {
+    if (!h || len < 0x18) return false;
+    std::uint64_t ptr = 0; std::uint32_t stride = 0, count = 0;
+    std::memcpy(&ptr, h + 8, 8); std::memcpy(&stride, h + 0x10, 4); std::memcpy(&count, h + 0x14, 4);
+    if (ptr < 0x100000000ULL || stride < 0x10 || stride > 0x1000 || !count || count > 0x4000) return false;
+    if (expect_stride && stride != expect_stride) return false;
+    if (expect_count && count != expect_count) return false;
+    out = {ptr, stride, count};
+    return true;
+}
+inline bool validate_player_array_header(const std::uint8_t *h, std::size_t len, TableHeader &out) {
+    return validate_table_header(h, len, out, 0x370u, 0x20u);
+}
+inline bool validate_master_header(const std::uint8_t *h, std::size_t len, TableHeader &out) {
+    return validate_table_header(h, len, out, 0x150u, 0x2000u);
+}
+
 } // namespace baseline::refcore

@@ -233,6 +233,13 @@ int main() {
             nb[0x30] = 0x01; CHECK(!name_entry_ok(nb, sizeof nb, pid, nm));
             nb[0x30] = 'A'; nb[0x31] = 0; CHECK(!name_entry_ok(nb, sizeof nb, pid, nm)); // 1-char name
             CHECK(!name_entry_ok(nb, 0x40, pid, nm)); // too short buffer
+            std::uint8_t hd[0x20]{}; std::uint64_t tp = 0x1F763E6A600ULL; std::uint32_t tst = 0x370, tct = 0x20;
+            std::memcpy(hd + 8, &tp, 8); std::memcpy(hd + 0x10, &tst, 4); std::memcpy(hd + 0x14, &tct, 4); TableHeader th;
+            CHECK(validate_player_array_header(hd, sizeof hd, th) && th.ptr == tp && th.stride == 0x370 && th.count == 0x20);
+            CHECK(!validate_master_header(hd, sizeof hd, th)); // wrong stride/count
+            std::uint32_t mst = 0x150, mct = 0x2000; std::memcpy(hd + 0x10, &mst, 4); std::memcpy(hd + 0x14, &mct, 4);
+            CHECK(validate_master_header(hd, sizeof hd, th) && th.stride == 0x150 && th.count == 0x2000);
+            std::uint64_t badp = 0x100; std::memcpy(hd + 8, &badp, 8); CHECK(!validate_master_header(hd, sizeof hd, th));
         }
         std::cout << "PASS: snapshot -> controller scene (camera frame, FOV, bone map, project/measure agreement, tracking, motion prediction)\n";
         return 0;
