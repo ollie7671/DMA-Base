@@ -265,3 +265,23 @@ unsearched track `opened = true`; `Entity.opened` propagates it and `draw_entiti
 `LootStyle::hide_opened` is on.  Wired to Runtime `request_mark_searched()` (Acquisition marks around
 the camera eye on the next feed tick) and a Visuals > World button "Mark nearest loot searched".
 
+## MVIS visibility maps (ref `maps/vis/*.vis`) - exact format (decompiled FUN_1801dc110, 2026-12-22)
+
+`FUN_1801d44d0` loads a map via `FUN_1801dc110` (MVIS reader) and builds an Embree scene; the checks
+in the decompile give the full file layout (little-endian):
+- header `0x18` bytes: `"MVIS"` | `u32 version = 1` | `u64 payload_size` (= file size - 0x18) |
+  `u64 payload_hash` = FNV-1a 64 of the payload (offset `0xcbf29ce484222325`, prime `0x100000001b3`).
+- payload: `u32 mesh_count`, `u32 instance_count`;
+  each mesh: `u32 vert_count`, `u32 index_count` (multiple of 3), `vert_count * 3` floats, `index_count` u32;
+  each instance `0x34` (52) bytes: `u32 mesh_index` + 12 floats 3x4 row-major affine matrix
+  (`wx = m0 x + m1 y + m2 z + m3`, `wy = m4..m7`, `wz = m8..m11`).
+- ref guards: mesh_count 1..499999, instance_count 1..4999999, vert_count <= 1e7, index_count <= 3e7,
+  finite floats.  Verified against the real files: perimeter.vis -> 2957 meshes, 147406 instances,
+  bb [-635.6,-739.9,-91.9..541.8,479.0,124.9] == ref log `Loaded Embree map perimeter.vis: 2957
+  meshes, 147406 instances ... bb=[-636,-740,-92..542,479,125]`; sanctuary.vis 479 meshes / 23830
+  instances; cryo_archive 2627/225999; marsh 2421/155679; outpost 3156/116647.
+- GojiWare: `include/baseline/games/vischeck.hpp` (own BVH over instance world AABBs +
+  Moller-Trumbore, no Embree).  Wired as optional aim vischeck: `ui::Settings::vis_map` path ->
+  `Runtime::tick_live_aim` loads the MVIS map and `aim::scene_from_snapshot` sets `Target.visible`
+  from `!vischeck::Scene::occluded(camera_eye, head_bone)` (feeds `require_visible`).
+

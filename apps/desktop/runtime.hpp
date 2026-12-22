@@ -23,6 +23,7 @@
 #include "baseline/games/fixture.hpp"
 #include "baseline/games/adapter.hpp"
 #include "baseline/games/skeleton_feed.hpp"
+#include "baseline/games/vischeck.hpp"
 #ifdef BASELINE_WITH_MEMPROCFS
 #include "baseline/platform/memprocfs.hpp"
 #endif
@@ -925,13 +926,26 @@ struct Runtime {
     // Advance the live controller on the snapshot skeleton at 1 ms logical ticks (max 50/frame).
     // scene_from_snapshot (include/baseline/aim/live_scene.hpp) converts the view-projection
     // matrix and the 14-joint skeleton entity into the controller's camera frame (6 aim bones).
+    // Vischeck (ref aimbot_vischeck): optional MVIS map loaded from UiProfile::settings.vis_map.
+    std::string vis_map_setting, vis_map_loaded;
+    std::shared_ptr<baseline::vischeck::Scene> vis_scene;
     void tick_live_aim(const baseline::aim::LabConfig &cfg, double frame_ms, bool active, bool ads_on,
                        std::vector<std::pair<int, int>> &intents) {
         intents.clear();
         live_frame_dx = live_frame_dy = live_frame_ticks = 0;
         baseline::aim::Scene scene;
         double hfov = 0;
-        live_scene_ok = snapshot && snapshot->world_ready && aim::scene_from_snapshot(*snapshot, scene, hfov);
+        if (vis_map_setting.empty()) { vis_scene.reset(); vis_map_loaded.clear(); }
+        else if (!vis_scene || vis_map_loaded != vis_map_setting) {
+            auto sc = std::make_shared<baseline::vischeck::Scene>();
+            std::string verr;
+            if (baseline::vischeck::load_file(vis_map_setting, *sc, &verr)) { vis_scene = sc; notice = "vischeck map loaded: " + vis_map_setting; }
+            else { vis_scene.reset(); notice = "vischeck map failed: " + verr; }
+            vis_map_loaded = vis_map_setting;
+        }
+        baseline::Vec3 vis_eye{};
+        const baseline::Vec3 *vis_eye_p = (vis_scene && snapshot && baseline::skeleton::camera_eye_from_vp(snapshot->view_projection, vis_eye)) ? &vis_eye : nullptr;
+        live_scene_ok = snapshot && snapshot->world_ready && aim::scene_from_snapshot(*snapshot, scene, hfov, vis_scene.get(), vis_eye_p);
         live_fov_deg = hfov;
         if (live_scene_ok) {
             // Predict target motion once per newly captured snapshot (extrapolate bones by their
@@ -1042,6 +1056,7 @@ struct Runtime {
         aim_sim.advance(frame_ms, cfg.aim, active, allow, ads);
         std::vector<std::pair<int, int>> synthetic, live;
         aim_sim.drain_reports(sim_reports_seen, synthetic);
+        vis_map_setting = profiles[profile_idx].settings.vis_map;
         if (cfg.live_aim) tick_live_aim(cfg, frame_ms, active, ads, live);
         else {
             live_ctrl.reset();

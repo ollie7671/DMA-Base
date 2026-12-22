@@ -747,6 +747,16 @@ void UI::settings() {
     int wpos = std::clamp(p.settings.perf_widget_pos, 0, 3);
     combo("Position", wpos, {"Top left", "Top right", "Bottom left", "Bottom right"}, x, 1200, w); p.settings.perf_widget_pos = std::clamp(wpos, 0, 3);
     slider("Scale", p.settings.perf_widget_scale, 0.4f, 2.f, 0.05f, "%.2f", x, 1246, w);
+    // ref aimbot_vischeck: optional MVIS map path (ref maps/vis/*.vis) for the live aim visibility ray.
+    card(102, 1526, 485, 150, "Vischeck map (ref MVIS)", Icon::Scan);
+    {
+        static char vbuf[264] = {};
+        static bool vinit = false;
+        if (!vinit) { std::strncpy(vbuf, p.settings.vis_map.c_str(), sizeof(vbuf) - 1); vinit = true; }
+        if (ImGui::InputTextWithHint("##vismap", "Path to ref maps/vis/<map>.vis (empty = off)", vbuf, sizeof(vbuf))) p.settings.vis_map = vbuf;
+        if (button("Clear##vismap", x + w - 70, 1602, 70)) { vbuf[0] = 0; p.settings.vis_map.clear(); }
+        text(x, 1636, rt.vis_scene ? "map loaded" : (p.settings.vis_map.empty() ? "vischeck off" : "map loads when live aim runs"), muted, 12);
+    }
     // ref hide_mouse_enabled / hide_mouse_delay.
     card(102, 1334, 485, 180, "Mouse (ref)", Icon::Mouse);
     toggle("Hide mouse when idle", p.settings.hide_mouse_enabled, x, 1380, w);

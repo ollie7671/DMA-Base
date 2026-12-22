@@ -3,6 +3,7 @@
 // entity) into the pure controller's camera frame. No memory reads or device access here.
 #include "baseline/aim/controller.hpp"
 #include "baseline/core/snapshot.hpp"
+#include "baseline/games/vischeck.hpp"
 #include <chrono>
 #include <cmath>
 
@@ -16,7 +17,9 @@ namespace baseline::aim {
 // FOV is recovered from the projection focal term p00 = sqrt(row0.xyz^2) as 2 atan(1 / p00).
 // Bones: the 14-joint contract (bone_parents order) maps to the six controller bones
 // Head=3, Chest=1, Pelvis=0, Neck=2, RightShoulder=7, LeftShoulder=4.
-inline bool scene_from_snapshot(const Snapshot &s, Scene &scene, double &hfov_deg) {
+inline bool scene_from_snapshot(const Snapshot &s, Scene &scene, double &hfov_deg,
+                                const baseline::vischeck::Scene *vis = nullptr,
+                                const baseline::Vec3 *eye_world = nullptr) {
     const auto &m = s.view_projection.m;
     const double p00 = std::sqrt(double(m[0]) * m[0] + double(m[1]) * m[1] + double(m[2]) * m[2]);
     const double p11 = std::sqrt(double(m[4]) * m[4] + double(m[5]) * m[5] + double(m[6]) * m[6]);
@@ -41,6 +44,13 @@ inline bool scene_from_snapshot(const Snapshot &s, Scene &scene, double &hfov_de
         t.alive = true;
         t.visible = true;
         t.friendly = e.team; // teammates (Entity.team from PlayerArray slot +0x130) enable skip_friendly
+        // Vischeck (ref aimbot_vischeck / vischeck_enabled): ray from the camera eye to the head bone
+        // against the MVIS map (vischeck::Scene, own BVH + Moller-Trumbore).  No map -> always visible.
+        if (vis && eye_world && e.bones.size() > 3) {
+            const baseline::Vec3 &head = e.bones[3];
+            t.visible = !vis->occluded({static_cast<float>(eye_world->x), static_cast<float>(eye_world->y), static_cast<float>(eye_world->z)},
+                                       {static_cast<float>(head.x), static_cast<float>(head.y), static_cast<float>(head.z)});
+        }
         auto to_cam = [&](const baseline::Vec3 &p, Vec3 &out) {
             const double cx = m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3];
             const double cy = m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7];

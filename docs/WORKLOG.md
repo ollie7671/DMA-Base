@@ -1617,3 +1617,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-22 (17) - hide_mouse parity: ui::Settings hide_mouse_enabled (false) / hide_mouse_delay (3 s) from ref ini; main loop blanks the cursor (SetCursor(NULL)) when the menu is open and the mouse is idle for the delay, restores it on movement; Settings "Mouse (ref)" card; settings_tests
 
+## 2026-12-22 (18) - vischeck: MVIS format reversed (FUN_1801dc110), include/baseline/games/vischeck.hpp (parser + FNV-1a check + instance BVH + Moller-Trumbore occlusion), tests/vischeck_test.cpp (19th ctest; real perimeter.vis/sanctuary.vis match ref log), wired as optional aim vischeck (ui::Settings::vis_map, live_scene eye->head occlusion, Settings card)
+
