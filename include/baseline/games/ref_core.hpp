@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <cmath>
 #include <algorithm>
 
@@ -99,5 +100,23 @@ public:
     }
     bool ok_handle(std::uint32_t h) const { return object_of(h) != 0; }
 };
+
+
+// ref name-block validator: 0xBEEF magic in the top 16 bits of the qword at entry+0x08,
+// pid at +0x20, printable name (2..24 chars) at +0x30.  Used by the cluster read and the
+// roster sweep so both accept exactly the same entries.
+inline bool name_entry_ok(const std::uint8_t *e, std::size_t len, std::uint32_t &pid_out, std::string &name_out) {
+    if (!e || len < 0x48) return false;
+    std::uint64_t magic = 0; std::memcpy(&magic, e + 0x08, 8);
+    if ((magic >> 48) != 0xBEEF) return false;
+    std::uint32_t pid = 0; std::memcpy(&pid, e + 0x20, 4);
+    if (!pid) return false;
+    char nm[25]{}; std::memcpy(nm, e + 0x30, 24);
+    std::size_t n = 0; bool ok = true;
+    for (; n < 24 && nm[n]; ++n) { const unsigned char c = nm[n]; if (c < 0x20 || c >= 0x7f) { ok = false; break; } }
+    if (!ok || n < 2) return false;
+    pid_out = pid; name_out.assign(nm, n);
+    return true;
+}
 
 } // namespace baseline::refcore

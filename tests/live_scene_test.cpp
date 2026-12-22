@@ -226,6 +226,13 @@ int main() {
                 return true; }));
             CHECK(dt.loaded && dt.ok_handle(0x22F82EBEu) && dt.object_of(0x22F82EBEu) == base + 0x0EBEu * 0x20);
             CHECK(!dt.ok_handle(0xFFFFFFFFu) && dt.object_of(0) == 0);
+            std::uint8_t nb[0x50]{}; std::uint32_t pid = 0; std::string nm;
+            std::uint64_t mg = 0xBEEF000000001234ULL; std::memcpy(nb + 8, &mg, 8);
+            std::uint32_t pv = 0x67975D46u; std::memcpy(nb + 0x20, &pv, 4); std::memcpy(nb + 0x30, "Mr.Manatee", 10);
+            CHECK(name_entry_ok(nb, sizeof nb, pid, nm) && pid == 0x67975D46u && nm == "Mr.Manatee");
+            nb[0x30] = 0x01; CHECK(!name_entry_ok(nb, sizeof nb, pid, nm));
+            nb[0x30] = 'A'; nb[0x31] = 0; CHECK(!name_entry_ok(nb, sizeof nb, pid, nm)); // 1-char name
+            CHECK(!name_entry_ok(nb, 0x40, pid, nm)); // too short buffer
         }
         std::cout << "PASS: snapshot -> controller scene (camera frame, FOV, bone map, project/measure agreement, tracking, motion prediction)\n";
         return 0;
