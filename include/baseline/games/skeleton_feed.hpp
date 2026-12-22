@@ -711,6 +711,7 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
         // the handle-pool descriptor table (changes every game launch; low 32 bits are stable).
         if (st.direct.desc_table && st.direct.names_scan_hits == 0)
             st.direct.name_cluster = (st.direct.desc_table & ~0xFFFFFFFFULL) | (direct::name_cluster_candidate & 0xFFFFFFFFULL);
+        st.direct.roster_ptr = st.arr.list_ptr;
         direct::ensure_names(backend, st.direct, direct::now_ms()); // refresh names even if the direct chain rejected this tick
         direct_healthy = !st.direct.entities.empty();
         // AI / enemies: poolB descriptor id 0x209087E components (def_id, position, health).

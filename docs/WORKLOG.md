@@ -1573,3 +1573,11 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   descriptor table (0x1F655FFF080) - the sweep window started at dt-0x18000000 (384 MB) and
   missed it -> names=0/0.  Window is now [dt-0x60000000, dt+0x08000000] (1.6 GiB, 128 KiB
   chunks).  Live: names=2/16 found after start (game was between spawns, arr=0).
+
+## 2026-12-22 (1) - full-roster name sweep (ref Name sweep band)
+
+- direct::ensure_names() now also sweeps [roster_ptr-0x20000000, roster_ptr+0x08000000]
+  (ref "Name sweep band [roster-0x20000000..roster+0x8000000]") in 128 KiB chunks (96/tick)
+  for 0xBEEF-magic entries with pid (+0x20) and printable name (+0x30), adding unseen pids to
+  the names cache (cap 256).  roster_ptr = st.arr.list_ptr.  Fixes only-your-team-names
+  (ref names_cache 38 vs 16-entry cluster).

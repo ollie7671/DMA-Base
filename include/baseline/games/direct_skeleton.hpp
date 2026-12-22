@@ -128,6 +128,10 @@ struct State {
     std::uint64_t names_scan = 0, names_scan_anchor = 0;
     bool names_scan_done = false;
     int names_scan_hits = 0;
+    // Full-roster name sweep (ref Name sweep band): [roster-0x20000000, roster+0x08000000].
+    std::uint64_t roster_ptr = 0, names_sweep = 0, names_sweep_anchor = 0;
+    bool names_sweep_done = false;
+    int names_sweep_added = 0;
 };
 
 inline double now_ms() {
@@ -261,6 +265,39 @@ inline void ensure_names(Backend &backend, State &st, double now) {
         }
     }
     st.names_ok = st.names_named > 0;
+    // Full-roster sweep: names outside the 16-entry cluster live elsewhere in the heap band
+    // [roster-0x20000000 .. roster+0x08000000] (ref Name sweep).  Budgeted 128 KiB chunks.
+    if (st.roster_ptr) {
+        const std::uint64_t rlo = st.roster_ptr - 0x20000000ULL, rhi = st.roster_ptr + 0x08000000ULL;
+        if (st.names_sweep_anchor != st.roster_ptr) { st.names_sweep_anchor = st.roster_ptr; st.names_sweep = rlo; st.names_sweep_done = false; }
+        if (!st.names_sweep_done) {
+            constexpr std::uint64_t sc = 0x20000ULL;
+            constexpr int sweep_budget = 96;
+            for (int b = 0; b < sweep_budget && st.names_sweep < rhi; ++b) {
+                Read r(st.names_sweep, static_cast<std::uint32_t>(std::min(sc, rhi - st.names_sweep)));
+                if (read_one(backend, r.address, r.size, r)) {
+                    const std::uint8_t *w = r.data.data(); const std::size_t n = r.data.size();
+                    for (std::size_t i = 8; i + 8 <= n; i += 4) {
+                        std::uint64_t q = 0; std::memcpy(&q, w + i, 8);
+                        if ((q >> 48) != 0xBEEF) continue;
+                        const std::size_t e = i - 8;
+                        if (e + 0x48 > n) continue;
+                        std::uint32_t pid = 0; std::memcpy(&pid, w + e + name_off_pid, 4);
+                        if (!pid) continue;
+                        char nmb[25]{}; std::memcpy(nmb, w + e + name_off_text, 24);
+                        std::size_t len = 0; bool okn = true;
+                        for (; len < 24 && nmb[len]; ++len) { const unsigned char c = nmb[len]; if (c < 0x20 || c >= 0x7f) { okn = false; break; } }
+                        if (!okn || len < 2) continue;
+                        bool have = false;
+                        for (const auto &kv : st.names) if (kv.first == pid) { have = true; break; }
+                        if (!have && st.names.size() < 256) { st.names.emplace_back(pid, std::string(nmb, len)); ++st.names_named; ++st.names_sweep_added; st.names_ok = true; }
+                    }
+                }
+                st.names_sweep += sc;
+            }
+            if (st.names_sweep >= rhi) st.names_sweep_done = true;
+        }
+    }
     if (st.names_ok) return;
     // Dynamic finder: the roster name cluster (16 x 0x1C8 entries, magic prefix 0xBEEF at entry+0x08,
     // printable name at entry+0x30) lives in a heap region roughly 0.4..1.5 GB below the handle-pool
