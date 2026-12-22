@@ -1180,6 +1180,8 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
         const bool show_dist = a && a->distance;
         const bool show_label = cfg.labels && (show_name || show_dist);
         const float font_px = a ? a->label_size : cfg.font_px;
+        // Stat-table driven dead-body hiding for players: health 0 (set by the stat-table reader) hides the box/skeleton.
+        if (e.kind == EntityKind::Player && e.health == 0.f) continue;
         const bool skeleton_entity = e.bones.size() == bone_parents.size();
         std::array<std::optional<Point>, 14> pts{};
         if (skeleton_entity)
