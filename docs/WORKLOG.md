@@ -1591,3 +1591,6 @@ Added ref_core::find_stat_table / scan_stat_window / stat_sig30 / StatTableHit; 
 ## 2026-12-22 (5) - names: fast-path cluster candidates (dt-0x0C6CD820 / -0x323CDF40 / -0x4BB3DF40 / -0x18148DD40) tried once per anchor before the sweep; roster + dynamic sweeps capped at 8 x 128 KiB per tick (was 96)
 direct_skeleton.hpp: extracted read_name_cluster(); ensure_names tries the 4 observed desc_table deltas (16 small reads) and marks names_scan_done on a hit so names resolve immediately without the multi-GiB sweep. Verified by skeleton_scan_test test_name_fast_path (cluster at dt-0x323CDF40 named; sweep cursors advance exactly 8 chunks/tick). All 18 tests pass.
 
+## 2026-12-22 (6) - stat-table health/shield wired into direct skeleton (budgeted probe over pose SObject / pose component / skeleton entry bases, 3 windows/tick); ref stat base chain + entity cache layout documented
+direct_skeleton.hpp: State::StatValue/StatProbe, lookup_stat, ensure_stats (ref_core::scan_stat_window gate); Entity.health = health*100, Entity.shield = shield; dead-hide at health==0 already in runtime. Test test_stat_probe (valid block 0.676/0.25 found at window 1, refresh, bad 2.0 health rejected). 18/18 tests pass. Live hit still unverified (Marathon not running).
+

@@ -330,10 +330,58 @@ void test_name_fast_path() {
     CHECK(bs.name_cluster == cluster_after);
 }
 
+// ref stat-table health/shield probe (FUN_180184050 layout): the direct chain feeds candidate
+// object bases (pose SObject, pose component, skeleton entry) into a budgeted probe of the 9
+// windows 0x2F00+k*0x3000; a valid stat block sets health/shield (0..1 -> HP percent), an invalid
+// block (health out of the [-0.001, 1.001] gate) leaves the default 100 HP.
+void test_stat_probe() {
+    auto d = std::make_unique<MapDriver>();
+    auto *m = d.get();
+    const std::uint64_t base = 0x7000000000ULL;
+    const std::uint32_t w1 = refcore::stat_window_first + refcore::stat_window_step;
+    auto &blk = m->blocks[base + w1];
+    blk.assign(refcore::stat_window_size, 0);
+    const std::uint32_t s = 0x120;
+    const std::uint32_t hdr[4] = {1u, 0u, 0xE00u, 0u};
+    std::memcpy(blk.data() + s, hdr, 16);
+    for (int i = 0; i < 4; ++i) { const std::uint32_t ff = 0xFFFFFFFFu; std::memcpy(blk.data() + s + 0x30 + i * 4, &ff, 4); }
+    std::memcpy(blk.data() + s + 0x40, refcore::stat_sig30, sizeof refcore::stat_sig30);
+    const float h = 0.676f, sh = 0.25f;
+    std::memcpy(blk.data() + s + 0x40 + refcore::stat_health_delta, &h, 4);
+    std::memcpy(blk.data() + s + 0x40 + refcore::stat_shield_delta, &sh, 4);
+    Backend bk(std::move(d));
+    skeleton::direct::State st;
+    const std::vector<skeleton::direct::StatTarget> targets{{0xABCDu, {0, base, 0}}};
+    skeleton::direct::ensure_stats(bk, st, targets, 1000.0); // budget 3 windows: w0 miss, w1 hit
+    const auto *sv = skeleton::direct::lookup_stat(st, 0xABCDu);
+    CHECK(sv != nullptr && sv->health > 0.67f && sv->health < 0.68f && sv->shield == 0.25f);
+    CHECK(st.stat_hits == 1 && st.stat_values.size() == 1 && sv->base_idx == 1 && sv->window == 1);
+    // Refresh after stats_refresh_ms re-reads the same window and updates the timestamp.
+    skeleton::direct::ensure_stats(bk, st, targets, 2000.0);
+    CHECK(st.stat_values.size() == 1 && st.stat_values[0].ms == 2000.0);
+    // Out-of-range health (2.0 > 1.001) is rejected: no stat value is recorded for the pid.
+    auto d2 = std::make_unique<MapDriver>();
+    auto *m2 = d2.get();
+    auto &blk2 = m2->blocks[base + refcore::stat_window_first];
+    blk2.assign(refcore::stat_window_size, 0);
+    std::memcpy(blk2.data() + s, hdr, 16);
+    for (int i = 0; i < 4; ++i) { const std::uint32_t ff = 0xFFFFFFFFu; std::memcpy(blk2.data() + s + 0x30 + i * 4, &ff, 4); }
+    std::memcpy(blk2.data() + s + 0x40, refcore::stat_sig30, sizeof refcore::stat_sig30);
+    const float badh = 2.0f;
+    std::memcpy(blk2.data() + s + 0x40 + refcore::stat_health_delta, &badh, 4);
+    std::memcpy(blk2.data() + s + 0x40 + refcore::stat_shield_delta, &sh, 4);
+    Backend bk2(std::move(d2));
+    skeleton::direct::State st2;
+    const std::vector<skeleton::direct::StatTarget> t2{{0xBEEFu, {base, 0, 0}}};
+    for (double now = 1000.0; now <= 1300.0; now += 100.0) skeleton::direct::ensure_stats(bk2, st2, t2, now);
+    CHECK(skeleton::direct::lookup_stat(st2, 0xBEEFu) == nullptr && st2.stat_hits == 0);
+}
+
 int main() {
     try {
         test_direct_chain();
         test_name_fast_path();
+        test_stat_probe();
         const Address base = 0x100000;
         constexpr Address kChunk0 = skeleton::actor_range_start; // 0x1BAD3800000
         const std::array<float, 3> wp{-147.71f, -63.93f, 12.22f};

@@ -206,3 +206,34 @@ from the health-layout pass `FUN_1801b1e20` (`dec_health_new.c`).
 - GojiWare implementation: `ref_core::find_stat_table(reader, entity_base)` /
   `scan_stat_window` / `StatTableHit` (include/baseline/games/ref_core.hpp), unit-tested
   in `tests/live_scene_test.cpp`.  Live offsets still to be confirmed in-game.
+
+## Stat-table base resolution + ref entity cache layout (decompiled 2026-12-22)
+
+`FUN_1801b1e20` (health-layout pass, `dec_health_new.c`) resolves each entity's stat base as:
+- entity map entry (0x18 bytes): `+8` = cached base, `+0x10` = entity handle (u32), `+0x14` = player flag.
+- when the player flag is set: `obj = FUN_1801983a0(param_1, handle)` (handle -> object, delegates to
+  `FUN_180187830`), read dword at `obj + 0x4C`; if that is a valid handle (1..0xFFFFFFFD),
+  `base = FUN_1801983a0(param_1, *(u32*)(obj + 0x4C))` (two-hop handle resolve; cached for 2 s).
+  `FUN_180184050` then reads its 0x4000 windows at `base + 0x2F00 + k*0x3000`.
+- GojiWare runs the same probe budgeted in `direct_skeleton::ensure_stats` against 3 candidate bases
+  per player (pose SObject address, pose component, skeleton raw entry) because the live two-hop
+  resolve has not been confirmed in-game; the strict header + 48-byte template gate means a wrong
+  candidate cannot produce false health values (default stays 100 HP).  On a hit health/shield
+  (0..1) become `Entity.health = health*100`, `Entity.shield = shield`; health 0 hides the player.
+
+ref `/entities` JSON emitter `FUN_18021bd90` (`dec_entity_shell.c`) serializes ref's own entity cache
+(vector stride **0x7D0** = 2000 bytes per player).  Record fields read by the emitter:
+- `+0x2C` pose_handle (u32), `+0x30` slot_index (u32), `+0xA4` is_local (char)
+- `+0x2F` downed_raw (u8), `+0x30`... (tag at qword indices) `+0x30` downed_tag, `+0x32` downed_va (u64),
+  `+0xBB` downed_valid (char)
+- `+0x42` have_backpack (char), `+0x34` backpack_item_id (u16), `+0xD2` backpack_tier (u8),
+  `+0x35` backpack_raw_tier (u8), `+0x36` backpack_name (str), `+0x3E` backpack_source (str)
+- `+0x78/+0x80/+0x88` shell_type / shell_model_type / shell_schema_handle (string handles at qword
+  index 0x0F/0x10/0x11), `+0x90` shell_pose_entity (u64), `+0xA0` shell_hull_entity (u64)
+- `+0x1E4` ability_def, `+0x1E6` ability_shell (char*), `+0x1E8` ability_tactical, `+0x1E9` ability_prime
+- `+0x776` held_weapon_item (u16), `+0x1DE` held_weapon_tier (i8), `+0x1DC` chams_weapon_tag (u64),
+  `+0x1DD` chams_weapon_bone (u16), `+0x73E` have_skeleton (char)
+- `+0x2F`... `downed_raw`; `+0x1DC`... note the emitter indexes with qword array `puVar53[i]` where
+  `puVar53` is `undefined4*`, so `puVar53[0x0F]` = byte offset 0x3C (not 0x78) for the std::string-like
+  fields; byte offsets above for u8/u16 fields are exact, qword-index fields are listed as indices.
+

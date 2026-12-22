@@ -138,6 +138,14 @@ struct State {
     std::uint64_t roster_ptr = 0, names_sweep = 0, names_sweep_anchor = 0;
     bool names_sweep_done = false;
     int names_sweep_added = 0;
+    // ref stat-table health/shield (FUN_180184050 layout, ref_core.hpp): budgeted background probe of
+    // the 9 fixed windows against the player's resolved object bases (pose SObject, pose component,
+    // skeleton entry).  Values are only applied when the strict header + 48-byte template gate passes.
+    struct StatValue { std::uint32_t pid = 0; float health = 0.f, shield = 0.f; double ms = -1e9; std::uint8_t base_idx = 0, window = 0; };
+    std::vector<StatValue> stat_values;
+    struct StatProbe { std::uint32_t pid = 0; std::uint8_t base_idx = 0, window = 0; bool done = false; double retry_ms = -1e9; };
+    std::vector<StatProbe> stat_probes;
+    int stat_hits = 0;
 };
 
 inline double now_ms() {
@@ -387,6 +395,74 @@ inline const std::string *lookup_name(const State &st, std::uint32_t pid) {
     return nullptr;
 }
 
+inline const State::StatValue *lookup_stat(const State &st, std::uint32_t pid) {
+    if (!pid) return nullptr;
+    for (const auto &v : st.stat_values)
+        if (v.pid == pid) return &v;
+    return nullptr;
+}
+
+struct StatTarget { std::uint32_t pid = 0; std::uint64_t bases[3]{}; };
+inline constexpr double stats_refresh_ms = 500.0;
+inline constexpr double stats_retry_ms = 5000.0;
+inline constexpr int stat_windows_per_tick = 3; // <= 48 KiB of reads per tick (ref budget pattern)
+
+// Budgeted ref stat-table probe (ref_core::scan_stat_window): tries the 9 windows 0x2F00+k*0x3000 on
+// each candidate base until the strict header + 48-byte template + [-0.001, 1.001] gate passes.
+// Health/shield stay at the default 100 HP until a hit, so a wrong base candidate is harmless.
+inline void ensure_stats(Backend &backend, State &st, const std::vector<StatTarget> &targets, double now) {
+    int budget = stat_windows_per_tick;
+    auto read_window = [&](std::uint64_t addr, refcore::StatTableHit &hit) {
+        if (!plausible_ptr(addr)) return false;
+        Read r(addr, refcore::stat_window_size);
+        if (!read_one(backend, r.address, r.size, r) || r.data.size() != refcore::stat_window_size) return false;
+        return refcore::scan_stat_window(r.data.data(), r.data.size(), hit);
+    };
+    // Refresh resolved values once they are older than stats_refresh_ms (same read budget).
+    for (auto &sv : st.stat_values) {
+        if (now - sv.ms < stats_refresh_ms) continue;
+        if (budget <= 0) break;
+        const StatTarget *t = nullptr;
+        for (const auto &tt : targets) if (tt.pid == sv.pid) { t = &tt; break; }
+        if (!t) continue;
+        --budget;
+        refcore::StatTableHit hit;
+        const std::uint64_t base = t->bases[sv.base_idx];
+        const std::uint32_t win = refcore::stat_window_first + sv.window * refcore::stat_window_step;
+        if (!base || !read_window(base + win, hit)) { sv.ms = now; continue; }
+        sv.health = hit.health; sv.shield = hit.shield; sv.ms = now;
+    }
+    for (bool again = true; again && budget > 0;) {
+        again = false;
+        for (const auto &t : targets) {
+            if (budget <= 0) break;
+            if (!t.pid || lookup_stat(st, t.pid)) continue;
+            State::StatProbe *p = nullptr;
+            for (auto &pp : st.stat_probes) if (pp.pid == t.pid) { p = &pp; break; }
+            if (!p) { st.stat_probes.push_back(State::StatProbe{t.pid}); p = &st.stat_probes.back(); }
+            if (p->done) {
+                if (now - p->retry_ms < stats_retry_ms) continue;
+                p->done = false; p->base_idx = 0; p->window = 0;
+            }
+            while (p->base_idx < 3 && !t.bases[p->base_idx]) { ++p->base_idx; p->window = 0; }
+            if (p->base_idx >= 3) { p->done = true; p->retry_ms = now; continue; }
+            again = true;
+            const std::uint64_t base = t.bases[p->base_idx];
+            const std::uint32_t win = refcore::stat_window_first + p->window * refcore::stat_window_step;
+            refcore::StatTableHit hit;
+            --budget;
+            if (read_window(base + win, hit)) {
+                st.stat_values.push_back(State::StatValue{t.pid, hit.health, hit.shield, now, p->base_idx, p->window});
+                p->done = true;
+                ++st.stat_hits;
+                continue;
+            }
+            if (++p->window >= refcore::stat_window_count) { p->window = 0; ++p->base_idx; }
+            if (p->base_idx >= 3) { p->done = true; p->retry_ms = now; }
+        }
+    }
+}
+
 inline Vec3 qrot(const float q[4], const float p[3]) {
     const double x = q[0], y = q[1], z = q[2], w = q[3];
     const double vx = p[0], vy = p[1], vz = p[2];
@@ -500,6 +576,7 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
         float quat[4];
         std::uint32_t skh;
         std::uint64_t raw_skel; // dataBase + stride * slot
+        std::uint64_t so_addr;  // pose SObject address (stat-table base candidate)
         std::uint32_t mask;
         std::uint64_t comp;
         std::int64_t count;
@@ -555,6 +632,7 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
                 c.team_id = so[k].it->team_id;
                 std::memcpy(c.quat, q, 16);
                 c.skh = skh;
+                c.so_addr = so[k].addr;
                 cands.push_back(c);
                 skel_rows.push_back((skh >> 13) & 0x3FFu);
             }
@@ -657,6 +735,14 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
         return 0;
     }
 
+    // ref stat-table probe (health/shield): budgeted per tick against the player's object bases.
+    {
+        std::vector<StatTarget> stat_targets;
+        stat_targets.reserve(cands.size());
+        for (const auto &c : cands) stat_targets.push_back(StatTarget{c.pid, {c.so_addr, c.comp, c.raw_skel}});
+        ensure_stats(backend, st, stat_targets, now);
+    }
+
     // Stage D: all bone arrays in one scatter stage.
     {
         std::vector<Read> rs;
@@ -721,6 +807,11 @@ inline int step(Backend &backend, Address base, const player_array::State &arr, 
             e.team_id = player ? c.team_id : 0;
             if (const auto *nm = lookup_name(st, c.pid)) e.name = *nm;
             e.health = 100.f;
+            e.shield = 0.f;
+            if (const auto *sv = lookup_stat(st, c.pid)) {
+                e.health = std::clamp(sv->health, 0.f, 1.f) * 100.f;
+                e.shield = std::clamp(sv->shield, 0.f, 1.f);
+            }
             e.rig_bones = static_cast<std::uint16_t>(c.count);
             e.bones.reserve(14);
             for (std::size_t j = 0; j < 14; ++j)
