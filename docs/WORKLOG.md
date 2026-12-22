@@ -1609,3 +1609,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-22 (13) - UI: ref settings catalog browser (Settings page): search box + group combo (51 ref prefix groups) over the 2,869 ref ini keys with defaults, shows match count and first 11 entries (ref_settings_catalog.hpp)
 
+## 2026-12-22 (14) - performance widget parity: ui::Settings perf_widget/perf_widget_bg/perf_widget_pos (1 top-right default)/perf_widget_scale (ref dmaperf_scale 0.722838) + encode/decode/validate, main loop live HUD (render Hz, frame ms, data ms, entities, draw ms) with background + 4 corner positions, Settings page "Performance widget (ref)" card, settings_tests
+

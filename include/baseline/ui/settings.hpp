@@ -28,6 +28,11 @@ struct Settings {
     std::array<float,4> box_color{.15f,.77f,1.f,1.f},text_color{.9f,.95f,1.f,1.f};
     int menu_key=0x2d,fullscreen_key=0x7a,esp_key=0x77;
     int width=1920, height=1080; // fuser display resolution
+    // ref performance widget (dmaperf_* / performance_widget): live HUD overlay, ref dmaperf_scale=0.722838,
+    // dmaperf_bg=true; position GojiWare mapping 0 top-left / 1 top-right / 2 bottom-left / 3 bottom-right.
+    bool perf_widget=false, perf_widget_bg=true;
+    int perf_widget_pos=1;
+    float perf_widget_scale=0.722838f;
     std::string monitor_device;
 };
 // Hotkeys are Windows virtual-key codes captured by the UI (letters, digits, F1-F24, Space, arrows,
@@ -41,6 +46,7 @@ inline void validate(const Settings& s) {
     if(!std::isfinite(s.box_thickness)||s.box_thickness<1||s.box_thickness>5)throw std::invalid_argument("Invalid box thickness");
     for(const auto& color:{s.box_color,s.text_color}) for(float v:color)
         if(!std::isfinite(v)||v<0||v>1) throw std::invalid_argument("Color channels must be 0..1");
+    if(s.perf_widget_pos<0||s.perf_widget_pos>3||!std::isfinite(s.perf_widget_scale)||s.perf_widget_scale<0.4f||s.perf_widget_scale>2.f)throw std::invalid_argument("Invalid performance widget settings");
     if(!valid_key(s.menu_key)||!valid_key(s.fullscreen_key)||!valid_key(s.esp_key)||s.menu_key==s.fullscreen_key||s.menu_key==s.esp_key||s.fullscreen_key==s.esp_key)
         throw std::invalid_argument("Choose three different supported hotkeys");
     if(s.monitor_device.size()>128 || s.monitor_device.find('\0')!=std::string::npos)
@@ -52,6 +58,7 @@ inline Json encode(const Settings& s) {
       {"font_px",s.font_px},{"boxes",s.boxes},{"labels",s.labels},{"fullscreen",s.fullscreen},
       {"box_color",s.box_color},{"text_color",s.text_color},{"monitor_device",s.monitor_device},
       {"visuals",{{"skeletons",s.skeletons},{"filled",s.filled},{"health_bars",s.health_bars},{"corner_boxes",s.corner_boxes},{"evolved",s.evolved},{"box_thickness",s.box_thickness},{"box_color_custom",s.box_color_custom},{"text_color_custom",s.text_color_custom}}},
+      {"perf_widget",s.perf_widget},{"perf_widget_bg",s.perf_widget_bg},{"perf_widget_pos",s.perf_widget_pos},{"perf_widget_scale",s.perf_widget_scale},
       {"keys",{{"menu",s.menu_key},{"fullscreen",s.fullscreen_key},{"esp",s.esp_key}}}};
 }
 inline Settings decode(const Json& j) {
@@ -72,6 +79,7 @@ inline Settings decode(const Json& j) {
     };
     s.box_color=color(j.at("box_color")); s.text_color=color(j.at("text_color"));
     s.monitor_device=j.at("monitor_device").get<std::string>();
+    s.perf_widget=j.value("perf_widget",false);s.perf_widget_bg=j.value("perf_widget_bg",true);s.perf_widget_pos=j.value("perf_widget_pos",1);s.perf_widget_scale=j.value("perf_widget_scale",0.722838f);
     s.menu_key=integer(j.at("keys").at("menu")); s.fullscreen_key=integer(j.at("keys").at("fullscreen")); s.esp_key=integer(j.at("keys").at("esp"));
     if(j.contains("visuals")){const auto& v=j.at("visuals");s.skeletons=v.value("skeletons",true);s.filled=v.at("filled").get<bool>();s.health_bars=v.at("health_bars").get<bool>();s.corner_boxes=v.at("corner_boxes").get<bool>();s.evolved=v.at("evolved").get<bool>();s.box_thickness=v.at("box_thickness").get<float>();s.box_color_custom=v.value("box_color_custom",false);s.text_color_custom=v.value("text_color_custom",false);}
     validate(s); return s; // caller applies only after the entire document validates.

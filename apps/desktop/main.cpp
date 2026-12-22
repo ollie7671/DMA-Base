@@ -724,6 +724,28 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
             bg->AddText(ImGui::GetFont(), 15.f * ui.scale, {16.f * ui.scale, 14.f * ui.scale},
                         IM_COL32(255, 255, 255, 210),
                         "Insert: menu  |  F11: fullscreen  |  F8: entities");
+        // ref performance widget (dmaperf_* / performance_widget): live render/data HUD overlay.
+        if (prof.settings.perf_widget && !capture) {
+            const double fps = frame_ms > 0.01 ? 1000.0 / frame_ms : 0.0;
+            const auto psnap = runtime.snapshot;
+            char l1[96], l2[96];
+            std::snprintf(l1, sizeof(l1), "render %.0f Hz | frame %.1f ms", fps, frame_ms);
+            std::snprintf(l2, sizeof(l2), "data %.1f ms | entities %zu | draw %.1f ms", psnap ? psnap->sample_ms : 0.0,
+                          psnap ? psnap->entities.size() : std::size_t{0}, runtime.draw_ms);
+            const float wsc = std::clamp(prof.settings.perf_widget_scale, 0.4f, 2.f);
+            const float wfs = 15.f * wsc * ui.scale;
+            ImFont *wf = ImGui::GetFont();
+            const ImVec2 t1 = wf->CalcTextSizeA(wfs, FLT_MAX, 0.f, l1);
+            const ImVec2 t2 = wf->CalcTextSizeA(wfs, FLT_MAX, 0.f, l2);
+            const float bw = std::max(t1.x, t2.x) + 18.f * wsc, bh = t1.y + t2.y + 14.f * wsc;
+            float wx = 12.f, wy = 12.f;
+            const int wpos = std::clamp(prof.settings.perf_widget_pos, 0, 3);
+            if (wpos == 1 || wpos == 3) wx = io.DisplaySize.x - bw - 12.f;
+            if (wpos == 2 || wpos == 3) wy = io.DisplaySize.y - bh - 12.f;
+            if (prof.settings.perf_widget_bg) bg->AddRectFilled({wx, wy}, {wx + bw, wy + bh}, IM_COL32(10, 14, 20, 185), 6.f);
+            bg->AddText(wf, wfs, {wx + 9.f * wsc, wy + 6.f * wsc}, IM_COL32(230, 240, 250, 235), l1);
+            bg->AddText(wf, wfs, {wx + 9.f * wsc, wy + 7.f * wsc + t1.y}, IM_COL32(160, 200, 220, 220), l2);
+        }
         if (runtime.menu_visible) goji::draw(ui, state);
         runtime.guided_panel.prompt(runtime.acquisition.guided);
         runtime.diagnostics.inspector(runtime.acquisition.inspections, running && !runtime.diagnostics.replay);

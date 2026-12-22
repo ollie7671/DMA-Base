@@ -740,6 +740,13 @@ void UI::settings() {
                       matched > shown ? " (first 11 shown)" : "");
         text(x, 1040, cnt, muted, 12);
     }
+    // ref performance widget (dmaperf_*): position / background / scale.
+    card(102, 1072, 485, 250, "Performance widget (ref)", Icon::Pulse);
+    toggle("Show performance widget", p.settings.perf_widget, x, 1118, w);
+    toggle("Background", p.settings.perf_widget_bg, x, 1154, w * 0.5f);
+    int wpos = std::clamp(p.settings.perf_widget_pos, 0, 3);
+    combo("Position", wpos, {"Top left", "Top right", "Bottom left", "Bottom right"}, x, 1200, w); p.settings.perf_widget_pos = std::clamp(wpos, 0, 3);
+    slider("Scale", p.settings.perf_widget_scale, 0.4f, 2.f, 0.05f, "%.2f", x, 1246, w);
 
     card(605, 151, 429, 286, "Display", Icon::Monitor);
     if (tool("refresh_displays", Icon::Reset, 1001, 178, "Refresh displays"))

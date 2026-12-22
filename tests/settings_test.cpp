@@ -23,6 +23,12 @@ int main() {
         rejects([&]{auto bad=j; bad["box_color"]={1,2,3};decode(bad);});
         rejects([&]{auto bad=j; bad["box_color"][0]=9;decode(bad);});
         rejects([&]{auto bad=j; bad["schema_version"]=2;decode(bad);});
+        // ref performance widget (dmaperf_*) parity: defaults off, top-right, bg on, ref scale 0.722838.
+        { CHECK(!s.perf_widget && s.perf_widget_bg && s.perf_widget_pos == 1 && s.perf_widget_scale == 0.722838f);
+          Settings pw; pw.perf_widget = true; pw.perf_widget_pos = 3; pw.perf_widget_bg = false; pw.perf_widget_scale = 1.25f;
+          auto jp = encode(pw); auto dp = decode(jp); CHECK(encode(dp) == jp && dp.perf_widget && dp.perf_widget_pos == 3 && !dp.perf_widget_bg && dp.perf_widget_scale == 1.25f);
+          { auto old = jp; old.erase("perf_widget"); old.erase("perf_widget_scale"); auto dpo = decode(old); CHECK(!dpo.perf_widget && dpo.perf_widget_scale == 0.722838f && dpo.perf_widget_pos == 3); }
+          rejects([&]{ auto b = pw; b.perf_widget_pos = 4; encode(b); }); rejects([&]{ auto b = pw; b.perf_widget_scale = 5.f; encode(b); }); }
         rejects([&]{auto bad=s; bad.font_px=std::numeric_limits<float>::quiet_NaN();validate(bad);});
         CHECK(!valid_name("../escape")); CHECK(!valid_name("CON")); CHECK(!valid_name("Lpt1")); CHECK(!valid_name("trailing "));
         CHECK(valid_name("1440p 120Hz"));
