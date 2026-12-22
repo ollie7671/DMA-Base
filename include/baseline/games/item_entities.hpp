@@ -88,6 +88,7 @@ struct Track {
     float pos[3]{};
     double seen_ms = 0;
     std::string name;
+    std::uint32_t a8_unused = 0;
 };
 
 struct State {
@@ -190,6 +191,14 @@ inline void classify(const std::uint8_t *rec, Track &t) {
         if (const char *in = loot::item_def_name(a8); in && *in) {
             t.def = a8; t.category = 0xFF; t.tier = 0; t.is_item = true; t.name = in; return;
         }
+        if (const char *cm = loot::container_candidate_mode(a8); cm && *cm) {
+            t.def = a8; t.category = 0xFF; t.tier = 0; t.is_item = false; t.name = cm; return;
+        }
+        // Unknown non-0xFFFFFFFF archetype tag: it is a container/object, not an item - do not fall
+        // through to the +0xBC item-id guess (that produced wrong item names on containers).
+        t.def = a8; t.category = 0xFF; t.tier = 0; t.is_item = false;
+        t.name = t.pool_kind == 13 ? "World object" : "Container";
+        return;
     }
     for (std::uint32_t off = 0; off + 4 <= master_stride; off += 4) {
         if (const auto *d = loot::find_def(u32(rec, off)); d) {
@@ -341,8 +350,12 @@ inline void step(Backend &backend, Address base, State &st, double now) {
     }
     auto &out = st.entities;
     out.reserve(st.tracks.size());
+    std::unordered_map<std::uint64_t, int> seen_pos;
     for (const auto &kv : st.tracks) {
         const Track &t = kv.second;
+        // Collapse stale master-pool duplicates (same def/tag at the same quantised position).
+        const std::uint64_t dk = (std::uint64_t(t.def ? t.def : t.a8_unused) << 32) ^ (std::uint64_t(int(std::lround(t.pos[0] * 2.f)) & 0xFFFFF) << 12) ^ (std::uint64_t(int(std::lround(t.pos[1] * 2.f)) & 0xFFF) << 24) ^ std::uint64_t(int(std::lround(t.pos[2] * 2.f)) & 0xFFF);
+        if (!seen_pos.emplace(dk, 1).second) continue;
         if (t.def) ++st.decor;
         else if (t.category == 0xFF) ++st.unknown;
         Entity e;

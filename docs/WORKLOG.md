@@ -1557,3 +1557,12 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   candidate tags for 0x80B0B5F8 e.g. 0x80A82A15 Trunk, 0x80AEE7BD Coffer, 0x80B06546 Arms
   Locker) and the per-record active check (hundreds of duplicated kind-9 records look like
   stale/free master slots: e.g. a8 0x80A9E5EB x327 with bc 0xFFFF).
+
+## 2026-12-21 (11) - loot names: stop +0xBC item-id guess on containers; archetype candidate fallback; dedupe stale positions
+
+- classify(): SObject+0xA8 -> container_archetype_name (exact canonical) -> item_def_name ->
+  container_candidate_mode (most common candidate name for the archetype) -> otherwise
+  container/object generic name; unknown non-0xFFFFFFFF archetype tags no longer fall through
+  to the +0xBC item-id heuristic (which labelled containers as Loadout Override / Cosmetics etc.).
+  +0xBC item id is now only consulted for a8 == 0xFFFFFFFF records (loose items).
+- Publishing: stale master-pool duplicates (same def/tag at same quantised position) are collapsed.

@@ -7,6 +7,7 @@
 //   npc_names.tsv                     name key -> en name
 #include <cstdint>
 #include <cstddef>
+#include <cstring>
 namespace baseline::loot {
 inline constexpr std::size_t container_name_count = 180, container_archetype_count = 1614, container_pair_count = 13667, item_def_count = 3731, npc_name_count = 126;
 struct ContainerName { std::uint32_t tag; const char* en; };
@@ -19366,6 +19367,20 @@ inline const char* item_def_name(std::uint32_t def) {
   while (lo < hi) { std::size_t mid = (lo + hi) / 2;
     if (item_def_names[mid].def < def) lo = mid + 1; else if (item_def_names[mid].def > def) hi = mid; else return item_def_names[mid].en; }
   return nullptr;
+}
+inline const char* container_candidate_mode(std::uint32_t def) {
+  // Most common candidate en name for an archetype (fallback when the nameDefTag edge child is unavailable).
+  std::size_t lo = 0, hi = container_pair_count;
+  while (lo < hi) { std::size_t mid = (lo + hi) / 2;
+    if (container_pairs[mid].def < def) lo = mid + 1; else hi = mid; }
+  const char* best = nullptr; int best_n = 0;
+  for (std::size_t i = lo; i < container_pair_count && container_pairs[i].def == def; ++i) {
+    int n = 0;
+    for (std::size_t j = lo; j < container_pair_count && container_pairs[j].def == def; ++j)
+      if (std::strcmp(container_pairs[i].en, container_pairs[j].en) == 0) ++n;
+    if (n > best_n) { best_n = n; best = container_pairs[i].en; }
+  }
+  return best;
 }
 inline const char* npc_name(std::uint32_t key) {
   std::size_t lo = 0, hi = npc_name_count;
