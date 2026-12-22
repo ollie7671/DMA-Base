@@ -254,3 +254,14 @@ array of **351 entries x 0x18 bytes**: `{ u32 name_rva|0x80000000, u32 1, u32 ki
   Lockbox" cat 2 tier 3).  Tests: `visuals_test` (table lookups) + `skeleton_scan_test`
   `test_ref_container_tags` (classify).
 
+## ref loot `opened` flag = ref's own "searched" state (decompiled FUN_18018a670, dec_lootsearch.c)
+
+ref does not read an opened flag from game memory for `/loot`: its loot row (0x90 bytes) has
+`opened` at row `+0x88`, set to 1 by the `/search` smoke routine (`FUN_18018a670`, "searched: %s
+(%.1f m)") on the nearest loot row with `handle != 0` (row +0x18) that is not `is_item` (row +0x87)
+within a search radius; the row's item id is also looked up in the search table (`+0xe0 = 1`).
+GojiWare port: `item::mark_searched(state, pos, radius)` (item_entities.hpp) marks the nearest
+unsearched track `opened = true`; `Entity.opened` propagates it and `draw_entities` hides it when
+`LootStyle::hide_opened` is on.  Wired to Runtime `request_mark_searched()` (Acquisition marks around
+the camera eye on the next feed tick) and a Visuals > World button "Mark nearest loot searched".
+

@@ -444,6 +444,10 @@ void UI::visual() {
         text(x + 22, 535, "Enemies", muted, 15);
         right(x + w, 535, std::to_string(ai).c_str(), white, 15, bold);
         text(x, 590, snap && snap->world_ready ? "Radar follows the snapshot camera eye and view-projection." : "Waiting for a world-ready snapshot.", muted, 13);
+        // ref /search-style manual mark: opened/searched loot is hidden by Loot > Hide opened.
+        card(102, 655, 485, 126, "Searched loot (hide opened)", Icon::Layers);
+        if (button("Mark nearest loot searched", x, 700, w) && host.runtime) host.runtime->request_mark_searched(3.0f);
+        if (host.runtime) text(x, 748, ("Marked so far: " + std::to_string(host.runtime->mark_search_hits())).c_str(), muted, 12);
     } else {
         // Visuals > Players / AI: real per-category ESP style for the live snapshot entities.
         auto &a = state.tab == 0 ? vis.players : state.tab == 1 ? vis.team : vis.ai;

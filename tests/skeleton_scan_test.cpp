@@ -404,12 +404,30 @@ void test_ref_container_tags() {
     }
 }
 
+// ref search behavior: mark the nearest unsearched loot track within radius as opened (hidden by
+// the LootStyle::hide_opened rule in draw_entities); already-opened tracks are skipped.
+void test_mark_searched() {
+    skeleton::item::State st;
+    skeleton::item::Track a; a.handle = 11; a.name = "Trunk"; a.pos[0] = 0; a.pos[1] = 0; a.pos[2] = 0;
+    skeleton::item::Track b; b.handle = 12; b.name = "Coffers"; b.pos[0] = 10; b.pos[1] = 0; b.pos[2] = 0;
+    skeleton::item::Track c; c.handle = 0; c.name = "NoHandle"; c.pos[0] = 0.2f; c.pos[1] = 0; c.pos[2] = 0;
+    st.tracks[11] = a; st.tracks[12] = b; st.tracks[0] = c;
+    const float near0[3] = {1.0f, 0.f, 0.f};
+    CHECK(skeleton::item::mark_searched(st, near0, 3.f) == "Trunk");
+    CHECK(st.tracks[11].opened && !st.tracks[12].opened && !st.tracks[0].opened);
+    CHECK(skeleton::item::mark_searched(st, near0, 3.f).empty()); // no other unsearched track in range
+    const float near10[3] = {9.5f, 0.f, 0.f};
+    CHECK(skeleton::item::mark_searched(st, near10, 20.f) == "Coffers" && st.tracks[12].opened);
+    CHECK(skeleton::item::mark_searched(st, near10, 20.f).empty());
+}
+
 int main() {
     try {
         test_direct_chain();
         test_name_fast_path();
         test_stat_probe();
         test_ref_container_tags();
+        test_mark_searched();
         const Address base = 0x100000;
         constexpr Address kChunk0 = skeleton::actor_range_start; // 0x1BAD3800000
         const std::array<float, 3> wp{-147.71f, -63.93f, 12.22f};

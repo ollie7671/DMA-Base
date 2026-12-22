@@ -1597,3 +1597,5 @@ direct_skeleton.hpp: State::StatValue/StatProbe, lookup_stat, ensure_stats (ref_
 ## 2026-12-22 (7) - extracted ref's baked container/object type table from payload .rdata RVA 0x387178 (351 entries: type_hash -> name, category, tier) -> ref_container_tags.hpp, used first in item::classify + tests
 Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier match. 18/18 tests pass.
 
+## 2026-12-22 (8) - loot opened/searched: ref opened = ref search state (FUN_18018a670); item::mark_searched + Acquisition/Runtime request_mark_searched (camera-eye radius 3 m) + Visuals > World button "Mark nearest loot searched"; tests + capture
+

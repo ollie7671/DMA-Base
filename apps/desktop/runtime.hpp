@@ -72,6 +72,11 @@ public:
     // Aspect ratio of the overlay/display the snapshot is drawn into (W/H, 16:9 default).  The
     // rendered world camera is the one whose focal ratio fy/fx equals this aspect (VpStabilizer).
     std::atomic<double> display_aspect{16.0 / 9.0};
+    // ref /search-style manual mark (Visuals > World): next feed tick marks the nearest unsearched
+    // loot track within mark_search_radius metres of the camera eye as opened ("searched").
+    std::atomic<bool> mark_search_request{false};
+    std::atomic<float> mark_search_radius{3.0f};
+    std::atomic<int> mark_search_hits{0};
     baseline::Mailbox mailbox;
     diag::InspectionChannel inspections, camera_inspections;
     diag::GuidedCapture guided;
@@ -179,6 +184,17 @@ public:
                             const std::string adapter_status = snapshot.status;
                             const bool adapter_ready = snapshot.world_ready;
                             baseline::skeleton::feed_step(snapshot, backend, skel_state, base, snapshot.status);
+                            if (mark_search_request.exchange(false)) {
+                                Vec3 eye{};
+                                if (skeleton::camera_eye_from_vp(snapshot.view_projection, eye)) {
+                                    const float ep[3] = {float(eye.x), float(eye.y), float(eye.z)};
+                                    const std::string marked = skeleton::item::mark_searched(skel_state.loot, ep, mark_search_radius.load());
+                                    if (!marked.empty()) {
+                                        mark_search_hits.fetch_add(1);
+                                        snapshot.status += " | searched: " + marked;
+                                    }
+                                }
+                            }
                             // Keep the adapter error visible: without world_ready nothing is drawn, whatever the feed found.
                             if (!adapter_ready) snapshot.status += " | adapter: " + adapter_status;
                             const double tick_ms = std::chrono::duration<double, std::milli>(Clock::now() - tick).count();
@@ -292,6 +308,14 @@ struct Runtime {
     baseline::ui::CameraPanel camera_check;
     baseline::ui::GuidedPanel guided_panel;
     Acquisition acquisition;
+
+    // ref /search-style manual mark: the acquisition thread marks the nearest unsearched loot track
+    // within radius_m metres of the camera eye as opened; LootStyle::hide_opened hides it afterwards.
+    void request_mark_searched(float radius_m = 3.0f) {
+        acquisition.mark_search_radius.store(radius_m);
+        acquisition.mark_search_request.store(true);
+    }
+    int mark_search_hits() const { return acquisition.mark_search_hits.load(); }
 
     std::vector<baseline::ui::Display> monitors;
     bool place_monitor = true;

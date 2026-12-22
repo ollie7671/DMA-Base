@@ -53,7 +53,9 @@ Docs: `docs/REF-PARITY-MAP.md` (feature status), `docs/REF-PORT-PLAN.md` (ordere
    nameDefTag (candidate tags for 0x80B0B5F8: 0x80A82A15 Trunk, 0x80AEE7BD Coffer, 0x80B06546
    Arms Locker...). Edge d1/d2 are not pool handles; nameDefTag-tagged component-like objects
    found at heap: [0,0,0,0, nameDefTag, classHash(0x808035B7/0x8080BA71/0x80802975), size...].
-   Then container_pair_name(def, tag), drop +0xBC guess entirely, add `opened` flag.
+   Then container_pair_name(def, tag), drop +0xBC guess entirely.  `opened`: ref's opened is
+   ref's own searched state (FUN_18018a670), not a game flag - ported as item::mark_searched +
+   Runtime::request_mark_searched + Visuals > World button (hide_opened already hides them).
 2. Player stat table (health/shield/downed/alive + dead entity hiding): ref exact layout decoded
    from FUN_180184050 (docs/REF-PAYLOAD-ANCHORS.md "Stat table"): 9 windows 0x2F00+0x3000k (0x4000 B),
    header [1,0,0xE00,0] + 4x 0xFFFFFFFF at +0x30 + 48-byte template @RVA 0x4A1260 at +0x40,

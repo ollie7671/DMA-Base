@@ -228,6 +228,27 @@ inline void classify(const std::uint8_t *rec, Track &t) {
     t.name = t.pool_kind == 9 ? "Container" : t.pool_kind == 13 ? "World object" : "Loot";
 }
 
+// ref search semantics (FUN_18018a670 search routine, dec_lootsearch.c: nearest unsearched loot row
+// with handle != 0 inside radius; marks row+0x88 = opened and logs "searched: %s (%.1f m)").
+// "opened" tracks are hidden when LootStyle::hide_opened is on.  Returns the marked track's name
+// (empty when nothing is in range).
+inline std::string mark_searched(State &st, const float pos[3], float radius) {
+    Track *best = nullptr;
+    double best_d2 = double(radius) * double(radius);
+    for (auto &kv : st.tracks) {
+        Track &t = kv.second;
+        if (t.opened || !t.handle) continue;
+        const double dx = double(t.pos[0]) - double(pos[0]);
+        const double dy = double(t.pos[1]) - double(pos[1]);
+        const double dz = double(t.pos[2]) - double(pos[2]);
+        const double d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 <= best_d2) { best_d2 = d2; best = &t; }
+    }
+    if (!best) return {};
+    best->opened = true;
+    return best->name;
+}
+
 // One feed tick: refresh the master header once per second, scan rec_slice records round-robin,
 // discover/repair the position lane, update tracks with expiry and publish loot entities.
 inline void step(Backend &backend, Address base, State &st, double now) {
