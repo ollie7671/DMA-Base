@@ -1105,6 +1105,34 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
     if (!enabled || !s || !s->world_ready) return;
     if (std::chrono::duration<double, std::milli>(Clock::now() - s->captured).count() > cfg.stale_ms) return;
     draw->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
+    // ref crosshair overlay (Settings > crosshair_*, defaults from ref Marathon.ini): drawn at the
+    // centre of the overlay region when enabled; stays behind the entity ESP.
+    if (vis && vis->crosshair_enabled) {
+        const float cx = origin.x + size.x * 0.5f, cy = origin.y + size.y * 0.5f;
+        const float sz = std::clamp(vis->crosshair_size, 2.f, 100.f) * scale;
+        const float gap = std::clamp(vis->crosshair_gap, 0.f, 50.f) * scale;
+        const float th = std::clamp(vis->crosshair_thickness, 0.5f, 10.f) * scale;
+        const int style = std::clamp(vis->crosshair_style, 0, 2);
+        const float a = std::clamp(vis->crosshair_opacity, 0.f, 1.f);
+        const ImU32 cc = ImGui::ColorConvertFloat4ToU32(ImVec4(1.f, 1.f, 1.f, a));
+        const float ow = std::clamp(vis->crosshair_outline_width, 0.5f, 5.f) * scale;
+        const ImU32 oc = ImGui::ColorConvertFloat4ToU32(ImVec4(0.f, 0.f, 0.f, a));
+        auto seg = [&](float x0, float y0, float x1, float y1) {
+            if (vis->crosshair_outline) draw->AddLine(ImVec2(x0, y0), ImVec2(x1, y1), oc, th + 2.f * ow);
+            draw->AddLine(ImVec2(x0, y0), ImVec2(x1, y1), cc, th);
+        };
+        if (style != 2) {
+            seg(cx - gap - sz, cy, cx - gap, cy);
+            seg(cx + gap, cy, cx + gap + sz, cy);
+            seg(cx, cy - gap - sz, cx, cy - gap);
+            seg(cx, cy + gap, cx, cy + gap + sz);
+        }
+        if (vis->crosshair_center_dot || style == 2) {
+            const float r = std::max(1.f, th * 1.1f);
+            if (vis->crosshair_outline) draw->AddCircleFilled(ImVec2(cx, cy), r + ow, oc, 12);
+            draw->AddCircleFilled(ImVec2(cx, cy), r, cc, 12);
+        }
+    }
     auto color = [](const std::array<float, 4>& c) {
         return ImGui::ColorConvertFloat4ToU32(ImVec4(c[0], c[1], c[2], c[3]));
     };

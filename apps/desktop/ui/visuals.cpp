@@ -460,6 +460,18 @@ void UI::visual() {
         toggle("Show team", vis.radar_show_team, x, 1104, w);
         toggle("Edge clamp", vis.radar_edge_clamp, x, 1140, w);
         if (button("Reset radar style", x, 1196, w)) { vis.radar_shape = 2; vis.radar_rotation = 0; vis.radar_grid = 0; vis.radar_grid_rings = 3; vis.radar_max_entities = 32; vis.radar_show_ai = false; vis.radar_show_team = true; vis.radar_edge_clamp = true; }
+        // ref crosshair overlay settings (crosshair_* defaults from ref Marathon.ini).
+        card(102, 1291, 485, 372, "Crosshair (ref)", Icon::Aim);
+        toggle("Crosshair", vis.crosshair_enabled, x, 1338, w);
+        int xstyle = std::clamp(vis.crosshair_style, 0, 2);
+        combo("Style", xstyle, {"Cross", "Classic (+)", "Dot"}, x, 1384, w); vis.crosshair_style = std::clamp(xstyle, 0, 2);
+        slider("Size", vis.crosshair_size, 2, 60, 0.5f, "%.1f px", x, 1430, w);
+        slider("Gap", vis.crosshair_gap, 0, 40, 0.5f, "%.1f px", x, 1470, w);
+        slider("Thickness", vis.crosshair_thickness, 0.5f, 10, 0.1f, "%.1f px", x, 1510, w);
+        slider("Opacity", vis.crosshair_opacity, 0, 1, 0.05f, "%.2f", x, 1550, w);
+        toggle("Center dot", vis.crosshair_center_dot, x, 1592, w * 0.5f);
+        toggle("Outline", vis.crosshair_outline, x + w * 0.5f, 1592, w * 0.5f);
+        slider("Outline width", vis.crosshair_outline_width, 0.5f, 5, 0.1f, "%.1f px", x, 1630, w);
     } else {
         // Visuals > Players / AI: real per-category ESP style for the live snapshot entities.
         auto &a = state.tab == 0 ? vis.players : state.tab == 1 ? vis.team : vis.ai;

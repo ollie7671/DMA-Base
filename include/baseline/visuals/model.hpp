@@ -96,6 +96,11 @@ struct Settings {
     bool radar_show_ai=false,radar_show_team=true,radar_edge_clamp=true;
     std::array<float,4> radar_enemy_color{1.f,.015f,0.f,1.f},radar_team_color{.216f,.839f,1.f,1.f},radar_ai_color{1.f,.69f,.18f,1.f};
     std::array<float,4> radar_grid_color{.471f,.51f,.627f,.55f},radar_bg{.019f,.022f,.030f,.90f};
+    // ref crosshair overlay (defaults from ref Marathon.ini): style GojiWare mapping 0 cross / 1 classic
+    // + with gap (ref default) / 2 dot; size, gap, thickness, opacity, outline, outline width, dot.
+    bool crosshair_enabled=false,crosshair_center_dot=true,crosshair_outline=false;
+    int crosshair_style=1;
+    float crosshair_size=16.5f,crosshair_gap=9.4964f,crosshair_thickness=2.71583f,crosshair_opacity=1.f,crosshair_outline_width=1.f;
 };
 inline bool accepts(const Loot& item,const Settings& s){return s.loot&&static_cast<int>(item.rarity)>=s.min_rarity&&(s.loot_type==0||static_cast<int>(item.type)+1==s.loot_type);}
 struct InputReport {int dx{},dy{};unsigned buttons{};};

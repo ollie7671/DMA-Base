@@ -46,7 +46,7 @@ Docs: `docs/REF-PARITY-MAP.md` (feature status), `docs/REF-PORT-PLAN.md` (ordere
   roster/dynamic sweeps capped at 8 x 128 KiB chunks/tick (ref 8 ms budget pattern).
 - Auto-reattach to restarted game (MemProcDriver::reattach every 40 ticks, resets feed state).
 
-Done since last edit: ref radar style parity (shape/rotation/grid/rings/max entities/show_ai/show_team/edge clamp/colours, World tab card; visuals::Settings + tests); ref container type table (351 entries); loot mark-searched (opened).
+Done since last edit: crosshair overlay (crosshair_* defaults, overlay draw in draw_entities, World tab card, tests); ref radar style parity (shape/rotation/grid/rings/max entities/show_ai/show_team/edge clamp/colours, World tab card; visuals::Settings + tests); ref container type table (351 entries); loot mark-searched (opened).
 
 ## Open (next steps, in order)
 1. Container exact names: SObject+0x4C pose handle -> linked list of 0x20-byte edge records in

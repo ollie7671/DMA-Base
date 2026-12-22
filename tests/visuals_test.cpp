@@ -54,5 +54,14 @@ int main(){try{using namespace baseline::visuals;Settings s;auto f=fixture(0,128
       rejects([&]{ auto b = r; b.radar_grid_rings = 9; encode(b); }); rejects([&]{ auto b = r; b.radar_bg[0] = 2.f; encode(b); }); rejects([&]{ auto b = r; b.radar_shape = -1; encode(b); });
       auto jold = jr; jold.erase("radar_shape"); jold.erase("radar_enemy_color"); auto dold = decode(jold);
       CHECK(dold.radar_shape == 2 && dold.radar_rotation == 1 && dold.radar_enemy_color[0] == 1.f && dold.radar_enemy_color[1] == .015f); }
+    // ref crosshair overlay parity: defaults from ref Marathon.ini (off, classic style 1, size 16.5,
+    // gap 9.4964, thickness 2.71583, opacity 1, center dot on, outline off, outline width 1).
+    { Settings c; CHECK(!c.crosshair_enabled && c.crosshair_style == 1 && c.crosshair_center_dot && !c.crosshair_outline);
+      CHECK(c.crosshair_size == 16.5f && c.crosshair_gap == 9.4964f && c.crosshair_thickness == 2.71583f && c.crosshair_opacity == 1.f && c.crosshair_outline_width == 1.f);
+      c.crosshair_enabled = true; c.crosshair_style = 2; c.crosshair_size = 24.f; c.crosshair_gap = 4.f; c.crosshair_outline = true; c.crosshair_opacity = .5f;
+      auto jc = encode(c); auto dc = decode(jc);
+      CHECK(dc.crosshair_enabled && dc.crosshair_style == 2 && dc.crosshair_size == 24.f && dc.crosshair_gap == 4.f && dc.crosshair_outline && dc.crosshair_opacity == .5f && encode(dc) == jc);
+      rejects([&]{ auto b = c; b.crosshair_style = 3; encode(b); }); rejects([&]{ auto b = c; b.crosshair_size = 200.f; encode(b); }); rejects([&]{ auto b = c; b.crosshair_opacity = 1.5f; encode(b); });
+      auto jold = jc; jold.erase("crosshair_style"); jold.erase("crosshair_size"); auto dold = decode(jold); CHECK(dold.crosshair_style == 1 && dold.crosshair_size == 16.5f && dold.crosshair_enabled); }
     std::cout<<"PASS: fixture fields, missing data, loot filters, feature settings, virtual relay gating and bounds\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
