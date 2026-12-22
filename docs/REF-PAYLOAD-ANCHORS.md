@@ -171,3 +171,38 @@ global state struct `DAT_180bcf980` (payload RVA `0xbcf980`):
 - The master-table entries look obfuscated (XOR/hash-like); not decoded yet.
 - Live verification needs Marathon running (DMA link was up but Marathon.exe
   absent; user will install the game on this PC for direct local probing).
+
+
+## Stat table (health / shield / downed) - exact ref layout (2026-12-22)
+
+Decompiled from `ref_payload_new.dll` (Ghidra project `ghidra_ref_new`):
+`FUN_180184050` ("Wide AI stat search", caller `FUN_180193f70`), also called
+from the health-layout pass `FUN_1801b1e20` (`dec_health_new.c`).
+
+- The per-entity stat buffer is searched in **9 fixed 0x4000-byte windows** at
+  `entity_base + (0x2F00 + k*0x3000)`, k = 0..8 (first 0x2F00, last 0x1AF00);
+  the chunk read succeeds count is logged as `chunks=%u/%zu`.
+- Inside each window a stride-4 scan `s = 0 .. 0x3768` accepts a stat block when:
+  `dword[s]=1`, `dword[s+4]=0`, `dword[s+8]=0xE00`, `dword[s+0xc]=0`,
+  `dword[s+0x30..s+0x3c] = 0xFFFFFFFF` (4 dwords) and
+  `memcmp(window + s + 0x40, template, 0x30) == 0` where the 48-byte template is the
+  payload `.rdata` at RVA 0x4A1260 (VA 0x1804A1260):
+  `{0,0,-1,-1,-1,-1, 0,0,-1,-1,-1,-1}` (dwords).
+- Reported stat-table offset ("stat table +0x%X") = `window + s + 0x40` = offset of the
+  0x30-byte template.  **health float = offset + 0x770**, **shield float = offset + 0x850**.
+- Candidate accepted when both floats are finite (exponent != 0x7F800000) and inside
+  `[-0.001, 1.001]` (payload DAT_1803de8e0 = 0xba83126f = -0.001f,
+  DAT_1804a3738 = 0x3f8020c5 = 1.001f); first valid candidate wins and `FUN_180184050`
+  returns it as a u32.  Duplicate offsets are collapsed before validation.
+- ref logs: `Wide AI stat search key=0x%llX entity=0x%llX chunks=%u/%zu reflected=+0x%X base=0x%X candidates=%zu chosen=+0x%X`
+  and `  stat table +0x%X health=%.4f shield=%.4f`.
+- Secondary "health layout" pass (`FUN_1801b1e20`, `dec_health_new.c`): for each entity
+  with `+0x15` flag set, resolves `anchor` + `downed` through `FUN_1801ab580`, checks
+  `dword[chunk + anchor + 0x6C8] == 0x778` and `anchor + 0xFC8 + 4 <= 0x3800`,
+  then calls `FUN_180184050`.  Layout record: key `0x8000000000000000|pid` at +0,
+  `(anchor+0x778, downed)` at +8, alive/valid byte at record +0x1DC; per-entity stat copy
+  is 0x1c4 bytes from `entity + *(u32*)(rec+0x20) + *(u64*)(rec+0x18) + 0x770`.
+  ref logs `Health layout found %s key=0x%llX entity=0x%llX anchor=+0x%X downed=+0x%X%s`.
+- GojiWare implementation: `ref_core::find_stat_table(reader, entity_base)` /
+  `scan_stat_window` / `StatTableHit` (include/baseline/games/ref_core.hpp), unit-tested
+  in `tests/live_scene_test.cpp`.  Live offsets still to be confirmed in-game.

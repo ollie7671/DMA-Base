@@ -191,4 +191,83 @@ inline StatFields decode_stat_fields(const std::uint8_t *chunk, std::size_t len,
     return f;
 }
 
+
+// ---------------------------------------------------------------------------
+// Exact ref stat-table search (ref payload FUN_180184050 "Wide AI stat search",
+// ref_payload_new.dll VA 0x180184050; caller FUN_180193f70, health-layout caller FUN_1801b1e20).
+// ref reads 0x4000-byte windows at entity_base + (0x2F00 + k*0x3000), k = 0..8 (9 windows).
+// Inside a window it scans s = 0..0x3768 step 4 for a stat header + 0x30-byte template:
+//   dword[s+0x00] == 1, dword[s+0x04] == 0, dword[s+0x08] == 0xE00, dword[s+0x0C] == 0
+//   dword[s+0x30..s+0x3C] == 0xFFFFFFFF (4 dwords)
+//   memcmp(window + s + 0x40, stat_sig30, 0x30) == 0   (template at payload RVA 0x4A1260)
+// The reported stat-table offset ("stat table +0x%X" in ref's log) is window + s + 0x40.
+// Health float = window[s+0x40+0x770], shield float = window[s+0x40+0x850].
+// Accepted only when both are finite and in [-0.001, 1.001] (payload DAT_1803de8e0=0xba83126f,
+// DAT_1804a3738=0x3f8020c5); the first valid candidate wins and is returned as low u32.
+// Registers: ref logs this once per entity as "Wide AI stat search key=... entity=... chunks=...
+// reflected=+0x.. base=0x.. candidates=.. chosen=+0x.." and "  stat table +0x%X health=%.4f shield=%.4f".
+inline constexpr std::uint32_t stat_window_first = 0x2F00u;
+inline constexpr std::uint32_t stat_window_step  = 0x3000u;
+inline constexpr std::uint32_t stat_window_size  = 0x4000u;
+inline constexpr std::uint32_t stat_window_count = 9u;     // 0x2F00 .. 0x1AF00
+inline constexpr std::uint32_t stat_sig_off      = 0x40u;  // 48-byte signature inside the header block
+inline constexpr std::uint32_t stat_scan_last    = 0x3768u; // s+0x40+0x850+4 must stay inside 0x4000
+inline constexpr std::uint32_t stat_health_delta = 0x770u; // health = stat_off + 0x770
+inline constexpr std::uint32_t stat_shield_delta = 0x850u; // shield = stat_off + 0x850
+inline constexpr float stat_value_min = -0.001f, stat_value_max = 1.001f;
+inline constexpr std::uint32_t stat_sig30[12] = {
+    0u, 0u, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
+    0u, 0u, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu};
+
+struct StatTableHit { bool found = false; std::uint64_t offset = 0; float health = 0.f, shield = 0.f; };
+
+inline bool stat_header_ok(const std::uint8_t *p) {
+    if (!p) return false;
+    std::uint32_t d[4], t[4];
+    std::memcpy(d, p, 16); std::memcpy(t, p + 0x30, 16);
+    return d[0] == 1u && d[1] == 0u && d[2] == 0xE00u && d[3] == 0u &&
+           t[0] == 0xFFFFFFFFu && t[1] == 0xFFFFFFFFu && t[2] == 0xFFFFFFFFu && t[3] == 0xFFFFFFFFu;
+}
+inline bool stat_sig_ok(const std::uint8_t *p) { return p && std::memcmp(p, stat_sig30, sizeof stat_sig30) == 0; }
+inline bool stat_value_ok(float v) {
+    std::uint32_t bits = 0; std::memcpy(&bits, &v, 4);
+    if ((bits & 0x7F800000u) == 0x7F800000u) return false; // Inf/NaN
+    return v >= stat_value_min && v <= stat_value_max;
+}
+
+// Validate a 0x4000-byte stat window (exposed for tests / offline replay).  On success hit.offset is
+// the signature offset relative to the window and hit.health/hit.shield hold the decoded values.
+inline bool scan_stat_window(const std::uint8_t *buf, std::size_t len, StatTableHit &hit) {
+    hit = {};
+    if (!buf || len != stat_window_size) return false;
+    for (std::uint32_t s = 0; s <= stat_scan_last; s += 4) {
+        if (!stat_header_ok(buf + s) || !stat_sig_ok(buf + s + stat_sig_off)) continue;
+        float h = 0.f, sh = 0.f;
+        std::memcpy(&h, buf + s + stat_sig_off + stat_health_delta, 4);
+        std::memcpy(&sh, buf + s + stat_sig_off + stat_shield_delta, 4);
+        if (!stat_value_ok(h) || !stat_value_ok(sh)) continue;
+        hit.found = true; hit.offset = s + stat_sig_off; hit.health = h; hit.shield = sh;
+        return true;
+    }
+    return false;
+}
+
+// ref "Wide AI stat search": probe the 9 fixed windows of an entity stat buffer through the reader;
+// the first window containing a validated stat block wins.  On success offset = absolute offset in
+// the entity buffer of the 0x30-byte signature (health at offset+0x770, shield at offset+0x850).
+template <class Reader>
+inline StatTableHit find_stat_table(Reader &&read_at, std::uint64_t entity_base) {
+    for (std::uint32_t k = 0; k < stat_window_count; ++k) {
+        const std::uint32_t win = stat_window_first + k * stat_window_step;
+        std::uint8_t buf[stat_window_size];
+        if (!read_at(entity_base + win, buf, stat_window_size)) continue;
+        StatTableHit local;
+        if (scan_stat_window(buf, sizeof buf, local)) {
+            local.offset += win;
+            return local;
+        }
+    }
+    return {};
+}
+
 } // namespace baseline::refcore

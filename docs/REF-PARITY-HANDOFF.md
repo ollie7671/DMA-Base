@@ -50,10 +50,12 @@ Docs: `docs/REF-PARITY-MAP.md` (feature status), `docs/REF-PORT-PLAN.md` (ordere
    Arms Locker...). Edge d1/d2 are not pool handles; nameDefTag-tagged component-like objects
    found at heap: [0,0,0,0, nameDefTag, classHash(0x808035B7/0x8080BA71/0x80802975), size...].
    Then container_pair_name(def, tag), drop +0xBC guess entirely, add `opened` flag.
-2. Player stat table (health/shield/downed/alive + dead entity hiding): key 0x8000000000000000|pid,
-   anchors +0x1F88/+0x1E38/+0x1D58/+0x1968/+0x2098, downed +0x21860/+0x1FED0/+0x200D0/+0x1ED70/
-   +0x201D0, stat block signature dword 0x778 at +0x6C8 of 0x3800 chunk. ref /entities JSON shows
-   health 0..1, shield, downed, *_valid.
+2. Player stat table (health/shield/downed/alive + dead entity hiding): ref exact layout decoded
+   from FUN_180184050 (docs/REF-PAYLOAD-ANCHORS.md "Stat table"): 9 windows 0x2F00+0x3000k (0x4000 B),
+   header [1,0,0xE00,0] + 4x 0xFFFFFFFF at +0x30 + 48-byte template @RVA 0x4A1260 at +0x40,
+   health at stat_off+0x770, shield at stat_off+0x850, range [-0.001,1.001].  Implemented in
+   ref_core::find_stat_table (tested); still needs wiring into the feed with a live entity base +
+   key 0x8000000000000000|pid and downed read (FUN_1801b1e20 anchor 0x778@+0x6C8 / downed +0x1F88 family).
 3. NPC names via edge class 0x80809912 -> NameTag comp (class 0x80805C1F, selfHandle +0x2C) ->
    name key +0x3C -> npc_names.tsv. Also AI def "Tick Queen" 0x80A97490 seen live.
 4. Player shell/backpack/weapon, doors/quests/birds/mines/turrets, radar maps, vischeck

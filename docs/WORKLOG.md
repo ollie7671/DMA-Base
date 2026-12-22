@@ -1583,3 +1583,8 @@ base 0x7FF704430000, pool global RVA 0x3659b6b0 -> desc table
   (ref names_cache 38 vs 16-entry cluster).
 
 ## 2026-12-22 (3) - ref_core: cached DescTable (1024 x 0x40, 4 KiB chunk load) + handle->object resolver + tests
+
+## 2026-12-22 (4) - exact ref stat-table scan ported (FUN_180184050): 0x2F00+0x3000k windows, 48-byte template @RVA 0x4A1260, health +0x770 / shield +0x850, [-0.001, 1.001] gate + tests
+Decompiled FUN_180184050 / FUN_180193f70 via ghidra_ref_new (dec_statread.c, dec_wideaistat.c).
+Added ref_core::find_stat_table / scan_stat_window / stat_sig30 / StatTableHit; docs section in REF-PAYLOAD-ANCHORS.md.
+

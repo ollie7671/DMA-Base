@@ -258,6 +258,40 @@ int main() {
                 mem[0x3800 + ho + 3] = 0x7F; auto bad = decode_stat_fields(mem.data() + 0x3800, 0x3800, ho, 0);
                 CHECK(!bad.health_valid && !bad.downed_valid);
             }
+            {
+                // ref FUN_180184050 "Wide AI stat search": 0x4000 windows at 0x2F00 + k*0x3000,
+                // header [1,0,0xE00,0] + 4x 0xFFFFFFFF + 48-byte template at +0x40, health +0x770, shield +0x850.
+                const std::uint64_t ebase = 0x200000ULL;
+                std::vector<std::uint8_t> mem(0x24000, 0);
+                auto put_block = [&](std::uint32_t win, std::uint32_t s, float h, float sh) {
+                    std::uint8_t *p = mem.data() + win + s;
+                    const std::uint32_t hdr[4] = {1u, 0u, 0xE00u, 0u};
+                    std::memcpy(p, hdr, 16);
+                    for (int i = 0; i < 4; ++i) { const std::uint32_t ff = 0xFFFFFFFFu; std::memcpy(p + 0x30 + i * 4, &ff, 4); }
+                    std::memcpy(p + 0x40, stat_sig30, sizeof stat_sig30);
+                    std::memcpy(p + 0x40 + stat_health_delta, &h, 4);
+                    std::memcpy(p + 0x40 + stat_shield_delta, &sh, 4);
+                };
+                auto rd2 = [&](std::uint64_t addr, std::uint8_t *b, std::size_t n) {
+                    if (addr < ebase || addr + n > ebase + mem.size()) return false;
+                    std::memcpy(b, mem.data() + (addr - ebase), n); return true; };
+                CHECK(!find_stat_table(rd2, ebase).found); // empty buffer
+                // window 0: header/sig present but health out of range -> rejected
+                put_block(stat_window_first, 0x80, 2.0f, 0.5f);
+                CHECK(!find_stat_table(rd2, ebase).found);
+                // window 2 (0x8F00), s = 0x120: valid
+                const std::uint32_t w2 = stat_window_first + 2 * stat_window_step;
+                put_block(w2, 0x120, 0.676f, 0.25f);
+                auto hit = find_stat_table(rd2, ebase);
+                CHECK(hit.found && hit.offset == w2 + 0x120 + stat_sig_off && hit.offset == 0x8F00u + 0x160u);
+                CHECK(hit.health > 0.67f && hit.health < 0.68f && hit.shield == 0.25f);
+                // wrong template word -> not a match
+                mem[w2 + 0x120 + 0x40 + 8] = 0x01;
+                CHECK(!find_stat_table(rd2, ebase).found);
+                // header checks
+                std::uint8_t blk[0x80]{};
+                CHECK(!stat_header_ok(blk) && !stat_sig_ok(blk + 0x40));
+            }
             std::uint64_t badp = 0x100; std::memcpy(hd + 8, &badp, 8); CHECK(!validate_master_header(hd, sizeof hd, th));
         }
         std::cout << "PASS: snapshot -> controller scene (camera frame, FOV, bone map, project/measure agreement, tracking, motion prediction)\n";
