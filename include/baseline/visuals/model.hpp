@@ -87,6 +87,15 @@ struct Settings {
     double radar_range=30;
     // Live snapshot radar (Visuals > World): labels/distance per entity and camera FOV wedge.
     bool radar_labels=true,radar_fov=true;
+    // ref radar parity (defaults from docs/ref-ini-defaults.json): shape 0 circle / 1 rounded / 2 square
+    // (ref radar_shape=2), rotation 0 camera forward / 1 world north (+Y up, +X right) (radar_rotation),
+    // grid 0 rings+cross / 1 rings / 2 off (radar_grid_mode), rings 1..6 (radar_grid_rings),
+    // max entities (radar_max_entities=32), show_ai / show_team (false/true), edge clamp (true),
+    // category colours + grid + background (radar_enemy/team/ai/grid/bg_rgba).
+    int radar_shape=2,radar_rotation=0,radar_grid=0,radar_grid_rings=3,radar_max_entities=32;
+    bool radar_show_ai=false,radar_show_team=true,radar_edge_clamp=true;
+    std::array<float,4> radar_enemy_color{1.f,.015f,0.f,1.f},radar_team_color{.216f,.839f,1.f,1.f},radar_ai_color{1.f,.69f,.18f,1.f};
+    std::array<float,4> radar_grid_color{.471f,.51f,.627f,.55f},radar_bg{.019f,.022f,.030f,.90f};
 };
 inline bool accepts(const Loot& item,const Settings& s){return s.loot&&static_cast<int>(item.rarity)>=s.min_rarity&&(s.loot_type==0||static_cast<int>(item.type)+1==s.loot_type);}
 struct InputReport {int dx{},dy{};unsigned buttons{};};

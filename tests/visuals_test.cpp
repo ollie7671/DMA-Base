@@ -43,5 +43,16 @@ int main(){try{using namespace baseline::visuals;Settings s;auto f=fixture(0,128
         const auto *e = baseline::reftags::find(0x80B7291Eu); CHECK(e && std::string(e->name) == "Trunk" && e->category == 3 && e->tier == 1);
         CHECK(baseline::reftags::find(0x12345678u) == nullptr && baseline::reftags::find(0x80B0B5F8u) == nullptr);
     }
+    // ref radar style parity: defaults match ref Marathon.ini (shape 2 square, rotation 0 camera,
+    // grid 0, rings 3, max entities 32, show_ai false, show_team true, edge clamp true).
+    { Settings r; CHECK(r.radar_shape == 2 && r.radar_rotation == 0 && r.radar_grid == 0 && r.radar_grid_rings == 3 && r.radar_max_entities == 32);
+      CHECK(!r.radar_show_ai && r.radar_show_team && r.radar_edge_clamp);
+      r.radar_shape = 0; r.radar_rotation = 1; r.radar_grid = 1; r.radar_grid_rings = 5; r.radar_max_entities = 16; r.radar_show_ai = true; r.radar_show_team = false; r.radar_edge_clamp = false; r.radar_enemy_color = {.9f, .1f, .2f, 1.f};
+      auto jr = encode(r); auto dr = decode(jr);
+      CHECK(dr.radar_shape == 0 && dr.radar_rotation == 1 && dr.radar_grid == 1 && dr.radar_grid_rings == 5 && dr.radar_max_entities == 16);
+      CHECK(dr.radar_show_ai && !dr.radar_show_team && !dr.radar_edge_clamp && dr.radar_enemy_color[0] == .9f && encode(dr) == jr);
+      rejects([&]{ auto b = r; b.radar_grid_rings = 9; encode(b); }); rejects([&]{ auto b = r; b.radar_bg[0] = 2.f; encode(b); }); rejects([&]{ auto b = r; b.radar_shape = -1; encode(b); });
+      auto jold = jr; jold.erase("radar_shape"); jold.erase("radar_enemy_color"); auto dold = decode(jold);
+      CHECK(dold.radar_shape == 2 && dold.radar_rotation == 1 && dold.radar_enemy_color[0] == 1.f && dold.radar_enemy_color[1] == .015f); }
     std::cout<<"PASS: fixture fields, missing data, loot filters, feature settings, virtual relay gating and bounds\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

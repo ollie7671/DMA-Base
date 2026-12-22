@@ -448,6 +448,18 @@ void UI::visual() {
         card(102, 655, 485, 126, "Searched loot (hide opened)", Icon::Layers);
         if (button("Mark nearest loot searched", x, 700, w) && host.runtime) host.runtime->request_mark_searched(3.0f);
         if (host.runtime) text(x, 748, ("Marked so far: " + std::to_string(host.runtime->mark_search_hits())).c_str(), muted, 12);
+        // ref radar settings parity (defaults from ref Marathon.ini): shape / rotation / grid / colours.
+        card(102, 795, 485, 480, "Radar style (ref)", Icon::Map);
+        int rshape = std::clamp(vis.radar_shape, 0, 2), rrot = std::clamp(vis.radar_rotation, 0, 1), rgrid = std::clamp(vis.radar_grid, 0, 2);
+        combo("Shape", rshape, {"Circle", "Rounded", "Square"}, x, 842, w); vis.radar_shape = std::clamp(rshape, 0, 2);
+        combo("Rotation", rrot, {"Camera forward", "World north"}, x, 890, w); vis.radar_rotation = std::clamp(rrot, 0, 1);
+        combo("Grid", rgrid, {"Rings + cross", "Rings", "Off"}, x, 938, w); vis.radar_grid = std::clamp(rgrid, 0, 2);
+        slider_num("Grid rings", vis.radar_grid_rings, 1, 6, 1, "%.0f", x, 986, w);
+        slider_num("Max entities", vis.radar_max_entities, 1, 64, 1, "%.0f", x, 1026, w);
+        toggle("Show AI", vis.radar_show_ai, x, 1068, w);
+        toggle("Show team", vis.radar_show_team, x, 1104, w);
+        toggle("Edge clamp", vis.radar_edge_clamp, x, 1140, w);
+        if (button("Reset radar style", x, 1196, w)) { vis.radar_shape = 2; vis.radar_rotation = 0; vis.radar_grid = 0; vis.radar_grid_rings = 3; vis.radar_max_entities = 32; vis.radar_show_ai = false; vis.radar_show_team = true; vis.radar_edge_clamp = true; }
     } else {
         // Visuals > Players / AI: real per-category ESP style for the live snapshot entities.
         auto &a = state.tab == 0 ? vis.players : state.tab == 1 ? vis.team : vis.ai;
@@ -669,19 +681,53 @@ void UI::preview(bool big) {
         const double fl = std::sqrt(fx * fx + fy * fy + fz * fz);
         if (fl > 1e-6) { fx /= fl; fy /= fl; fz /= fl; } else { fx = fz = 0; fy = 1; }
         const float range = static_cast<float>(std::clamp(vis.radar_range, 5.0, 100.0));
+        const bool north_up = vis.radar_rotation == 1;
+        const int shape = std::clamp(vis.radar_shape, 0, 2); // 0 circle, 1 rounded, 2 square
+        auto fcol = [](const std::array<float, 4> &c) {
+            return ImGui::ColorConvertFloat4ToU32(ImVec4(c[0], c[1], c[2], c[3]));
+        };
+        const ImU32 bgc = fcol(vis.radar_bg);
+        if (shape == 2) d->AddRectFilled(pt(mid - rad, cy - rad), pt(mid + rad, cy + rad), bgc);
+        else if (shape == 1) d->AddRectFilled(pt(mid - rad, cy - rad), pt(mid + rad, cy + rad), bgc, s * rad * 0.18f);
+        else d->AddCircleFilled(pt(mid, cy), s * rad, bgc, 96);
         auto to_radar = [&](const baseline::Vec3 &wpos, ImVec2 &out, double &dist) {
             const double dx = wpos.x - eye.x, dy = wpos.y - eye.y, dz = wpos.z - eye.z;
-            const double r = dx * rx0 + dy * ry0 + dz * rz0;   // right (+ = right on the radar)
-            const double f = dx * fx + dy * fy + dz * fz;      // forward (+ = up on the radar)
+            double r, f;
+            if (north_up) { r = dx; f = dy; } // world north = +Y up, +X right
+            else { r = dx * rx0 + dy * ry0 + dz * rz0; f = dx * fx + dy * fy + dz * fz; }
             dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-            out = ImVec2(mid + rad * static_cast<float>(r / range), cy - rad * static_cast<float>(f / range));
-            return std::abs(r) <= range && std::abs(f) <= range;
+            double nr = r / range, nf = f / range;
+            const bool in_box = std::abs(nr) <= 1.0 && std::abs(nf) <= 1.0;
+            const bool inside = in_box && (shape != 0 || nr * nr + nf * nf <= 1.0);
+            if (!inside) {
+                if (!vis.radar_edge_clamp) return false;
+                if (shape == 0) {
+                    if (in_box) { const double rr = std::sqrt(nr * nr + nf * nf); if (rr > 1e-9) { nr /= rr; nf /= rr; } }
+                    else { const double mm = std::max(std::abs(nr), std::abs(nf)); if (mm > 1e-9) { nr /= mm; nf /= mm; } }
+                } else {
+                    const double mm = std::max(std::abs(nr), std::abs(nf));
+                    if (mm > 1.0) { nr /= mm; nf /= mm; }
+                }
+            }
+            out = ImVec2(mid + rad * static_cast<float>(nr), cy - rad * static_cast<float>(nf));
+            return true;
         };
-        for (int j = 1; j <= 4; ++j)
-            d->AddCircle(pt(mid, cy), s * rad * j / 4, alpha(accent, j == 4 ? 175 : 55), 96);
-        stroke(mid - rad, cy, mid + rad, cy, alpha(accent, 88));
-        stroke(mid, cy - rad, mid, cy + rad, alpha(accent, 88));
-        if (vis.radar_fov) {
+        const ImU32 grid_col = fcol(vis.radar_grid_color);
+        if (vis.radar_grid != 2) {
+            const int rings = std::clamp(vis.radar_grid_rings, 1, 6);
+            for (int j = 1; j <= rings; ++j) {
+                if (shape == 0) d->AddCircle(pt(mid, cy), s * rad * j / rings, grid_col, 96);
+                else {
+                    const float k = rad * j / rings;
+                    d->AddRect(pt(mid - k, cy - k), pt(mid + k, cy + k), grid_col);
+                }
+            }
+            if (vis.radar_grid == 0) {
+                stroke(mid - rad, cy, mid + rad, cy, grid_col);
+                stroke(mid, cy - rad, mid, cy + rad, grid_col);
+            }
+        }
+        if (vis.radar_fov && !north_up) {
             const double half = std::atan(1.0 / p00); // horizontal half FOV
             for (double sgn : {-1.0, 1.0}) {
                 const float ex = mid + rad * static_cast<float>(sgn * std::sin(half));
@@ -690,21 +736,25 @@ void UI::preview(bool big) {
             }
         }
         dot(mid, cy, 5, white);
-        center(mid, cy - rad - 14, "FWD", muted, 12, bold);
+        center(mid, cy - rad - 14, north_up ? "N" : "FWD", muted, 12, bold);
         char rng[24];
         std::snprintf(rng, sizeof(rng), "%.0f m", range);
         center(mid, cy + rad + 18, rng, muted, 14);
         int drawn = 0;
+        const int max_ent = std::clamp(vis.radar_max_entities, 1, 64);
         for (const auto &e : snap->entities) {
+            if (drawn >= max_ent) break;
+            const bool is_ai = e.kind == baseline::EntityKind::AI;
+            if (is_ai ? !vis.radar_show_ai : (e.team ? !vis.radar_show_team : false)) continue;
             ImVec2 p2;
             double dist = 0;
             if (!to_radar(e.feet, p2, dist)) continue;
-            const Color c = e.kind == baseline::EntityKind::AI ? rose : (e.team ? rgb(97, 255, 140) : accent);
+            const Color c = fcol(is_ai ? vis.radar_ai_color : (e.team ? vis.radar_team_color : vis.radar_enemy_color));
             dot(p2.x, p2.y, 10, alpha(c, 50));
             dot(p2.x, p2.y, 4.5f, c);
             if (vis.radar_labels) {
                 char lbl[40];
-                std::snprintf(lbl, sizeof(lbl), "%s %.0fm", e.kind == baseline::EntityKind::AI ? "AI" : "P", dist);
+                std::snprintf(lbl, sizeof(lbl), "%s %.0fm", is_ai ? "AI" : "P", dist);
                 text(p2.x + 10, p2.y - 12, lbl, white, 12, bold);
             }
             ++drawn;

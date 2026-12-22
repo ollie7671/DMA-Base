@@ -1599,3 +1599,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-22 (8) - loot opened/searched: ref opened = ref search state (FUN_18018a670); item::mark_searched + Acquisition/Runtime request_mark_searched (camera-eye radius 3 m) + Visuals > World button "Mark nearest loot searched"; tests + capture
 
+## 2026-12-22 (9) - radar parity: ref radar setting defaults (shape circle/rounded/square default square, rotation camera/world-north, grid rings+cross/rings/off, rings 1..6, max entities 32, show_ai false, show_team true, edge clamp, enemy/team/ai/grid/bg colours) in visuals::Settings + encode/decode/validate + World tab "Radar style (ref)" card + radar drawing uses them (shape bg, clipping/clamp, north-up, per-category colours, filters, max entities); tests + capture
+
