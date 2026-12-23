@@ -42,7 +42,7 @@ inline constexpr double track_timeout_ms = 6000.0;
 inline constexpr double header_refresh_ms = 1000.0, lane_retry_ms = 2000.0;
 inline constexpr std::uint64_t loot_entity_id_base = 0x4C4F4F5400000000ULL; // "LOOT"
 
-inline bool loot_kind(std::uint8_t k) { return k == 9 || k == 13 || k == 19; }
+inline bool loot_kind(std::uint8_t k) { return k == 5 || k == 9 || k == 13 || k == 19; } // ref live /loot: pool kinds 5 (Tick Nest), 9, 19
 
 inline std::uint32_t u32(const std::uint8_t *p, std::size_t off) {
     std::uint32_t v;
@@ -197,15 +197,10 @@ inline void classify(const std::uint8_t *rec, Track &t) {
         if (const char *cm = loot::container_candidate_mode(a8); cm && *cm) {
             t.def = a8; t.category = 0xFF; t.tier = 0; t.is_item = false; t.name = cm; return;
         }
-        // Unknown non-0xFFFFFFFF archetype tag (live social-space family e.g. 0x80AA8000 "reward
-        // crates" / 0x80AAD17C ... not in the TSV tables): the +0xBC u16 is a valid item-table id
-        // (live verified: 0x18..0x1B -> "Tier 10..13 Expedition Rewards", 0x5A -> "CyberAcme
-        // Loadout Override", 0x78 -> "NuCaloric Loadout Override", 0xBC -> "Traxus Loadout Override").
-        if (const auto *it = loot::find_item(u16(rec, 0xBC)); it && it->id != 0) {
-            t.def = a8; t.item_id = it->id; t.category = it->category; t.tier = it->tier;
-            t.is_item = false; t.name = it->name;
-            return;
-        }
+        // Unknown non-0xFFFFFFFF archetype tag: container/object with no table name.
+        // (ref names it from its own type_hash - record+0xA8 is the coarser TSV def_tag family;
+        // the +0xBC u16 is NOT an item id: live match comparison against ref /loot showed it
+        // mislabels e.g. Coffer/Core Storage, so keep the generic label until type_hash is read.)
         t.def = a8; t.category = 0xFF; t.tier = 0; t.is_item = false;
         t.name = t.pool_kind == 13 ? "World object" : "Container";
         return;

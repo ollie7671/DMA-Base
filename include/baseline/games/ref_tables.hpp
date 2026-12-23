@@ -28,6 +28,9 @@ inline constexpr AiName ai_names[] = {
     {0x80A8E093u, 0x80A62D82u, 0u, "UESC Ghost"},
     {0x80A8E093u, 0x80A97676u, 0u, "UESC Scout"},
     {0x80A8E093u, 0x80A96533u, 0u, "UESC Ghost Cmdr"},
+    // live ref /ai 2026-12-23 (match)
+    {0x80A8E093u, 0x80A97490u, 0u, "Tick Queen"},
+    {0x80A8E093u, 0x80A97676u, 0xF87F7F06u, "UESC Scout"},
 };
 
 inline const char *ai_display_name(std::uint32_t def_id, std::uint32_t name_hash) {
