@@ -314,6 +314,24 @@ void UI::aim() {
         text(lx, 1428, buf, muted, 12);
     }
 
+    // ref triggerbot parity (trigger_* defaults): live aim Scene only; fires when a target bone is
+    // inside hit_radius_px of the screen centre within max_distance / FOV after reaction_time.
+    card(102, 1461, 485, 432, "Triggerbot (ref)", Icon::Aim);
+    toggle("Triggerbot enabled", lab.trigger.enabled, lx, 1508, lw);
+    key_bind("Trigger key", lab.trigger.key, lx, 1552, lw, nullptr, nullptr, true);
+    toggle("Always on", lab.trigger.always_on, lx, 1596, lw * 0.5f);
+    toggle("Continuous fire", lab.trigger.continuous_fire, lx + lw * 0.5f, 1596, lw * 0.5f);
+    dslider_at("Hit radius (px)", lab.trigger.hit_radius_px, 0.5, 50, 0.5f, "%.1f", lx, 1640, lw);
+    dslider_at("Max distance (m)", lab.trigger.max_distance, 1, 300, 1.f, "%.0f", lx, 1680, lw);
+    { double v = lab.trigger.reaction_time_s * 1000.0; dslider_at("Reaction time (ms)", v, 0, 500, 1.f, "%.0f", lx, 1720, lw); lab.trigger.reaction_time_s = v / 1000.0; }
+    { double v = lab.trigger.fire_delay_s * 1000.0; dslider_at("Fire delay (ms)", v, 0, 200, 1.f, "%.0f", lx, 1760, lw); lab.trigger.fire_delay_s = v / 1000.0; }
+    toggle("Use FOV gate", lab.trigger.use_fov, lx, 1802, lw * 0.5f);
+    toggle("Zoom FOV", lab.trigger.zoom_fov, lx + lw * 0.5f, 1802, lw * 0.5f);
+    dslider_at("FOV (deg)", lab.trigger.fov_deg, 1, 90, 0.5f, "%.0f", lx, 1840, lw);
+    if (lab.live_aim && lab.trigger.enabled)
+        text(lx, 1878, rt.trigger_out.on_target ? (rt.trigger_out.fire ? "TRIGGER: fire" : "TRIGGER: on target") : "TRIGGER: searching",
+             rt.trigger_out.on_target ? accent : muted, 12);
+
     card(605, 151, 429, 260, "Live scene & status", Icon::Scan);
     auto live_status = [&]() -> std::pair<const char *, Color> {
         if (!lab.live_aim) return {"Live aim off (fixture scene)", muted};

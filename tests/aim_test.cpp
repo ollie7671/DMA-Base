@@ -1,5 +1,6 @@
 #include "baseline/aim/simulation.hpp"
 #include "baseline/aim/presets.hpp"
+#include "baseline/aim/trigger.hpp"
 #include <iostream>
 #include <limits>
 #define CHECK(x) do{if(!(x))throw std::runtime_error(#x);}while(false)
@@ -86,5 +87,29 @@ int main(){try{
       auto jold=j; jold.erase("reaction_ms"); jold.erase("switch_delay_ms"); jold.erase("ignore_downed"); jold.erase("ignore_fast"); jold.erase("max_target_speed");
       auto dold=decode(jold); CHECK(dold.aim.reaction_ms==0 && dold.aim.switch_delay_ms==0 && !dold.aim.ignore_downed && !dold.aim.ignore_fast && dold.aim.max_target_speed==14.0);
       rejects([&]{ auto b=jx; b["reaction_ms"]=5000; decode(b); }); rejects([&]{ auto b=jx; b["switch_delay_ms"]=-1; decode(b); }); rejects([&]{ auto b=jx; b["max_target_speed"]=999; decode(b); }); }
+    // ref triggerbot parity: hit window around the screen centre, reaction delay, fire_delay spacing,
+    // continuous_fire=false single shot per press, max distance / FOV gates, friendly skip.
+    { TriggerConfig tc; tc.enabled=true; tc.bone=0; Scene ts; ts.targets={target(1,{0,1.6,30})}; Trigger tg;
+      auto o1=tg.step(ts,tc,.01,true,false); CHECK(o1.on_target && !o1.fire && o1.target==1);
+      CHECK(!tg.step(ts,tc,.01,true,false).fire && !tg.step(ts,tc,.01,true,false).fire); // 10, 20 ms < 27 ms reaction
+      auto o4=tg.step(ts,tc,.01,true,false); CHECK(o4.fire && o4.dwell_s>=0.027);
+      CHECK(tg.step(ts,tc,.01,true,false).fire); // continuous fire
+      tc.continuous_fire=false; tg.reset(); CHECK(!tg.step(ts,tc,.01,true,false).fire);
+      CHECK(!tg.step(ts,tc,.01,true,false).fire && !tg.step(ts,tc,.01,true,false).fire);
+      CHECK(tg.step(ts,tc,.01,true,false).fire); CHECK(!tg.step(ts,tc,.01,true,false).fire); // needs release
+      CHECK(!tg.step(ts,tc,.01,false,false).fire); CHECK(tg.step(ts,tc,.01,true,false).fire);
+      tg.reset(); ts.targets={target(1,{1.5,1.6,30})}; CHECK(!tg.step(ts,tc,.01,true,false).on_target); // 64 px off centre (> 5 px radius)
+      tc.hit_radius_px=80; tg.reset(); CHECK(tg.step(ts,tc,.01,true,false).on_target); // 1280*1.5/30 = 64 px <= 80
+      tc.fov_deg=2; tg.reset(); CHECK(!tg.step(ts,tc,.01,true,false).on_target); // 2.86 deg > 2 deg
+      tc.fov_deg=4; tg.reset(); CHECK(tg.step(ts,tc,.01,true,false).on_target);
+      tc.zoom_fov=true; tg.reset(); CHECK(!tg.step(ts,tc,.01,true,true).on_target); // ads: 4*0.6 = 2.4 deg < 2.86 deg
+      tc.use_fov=false; tg.reset(); CHECK(tg.step(ts,tc,.01,true,true).on_target);
+      tc.use_fov=true; tc.fov_deg=50; tc.max_distance=10; tg.reset(); CHECK(!tg.step(ts,tc,.01,true,false).on_target);
+      tc.max_distance=186; ts.targets[0].friendly=true; tg.reset(); CHECK(!tg.step(ts,tc,.01,true,false).on_target);
+      ts.targets[0].friendly=false; tc.enabled=false; tg.reset(); CHECK(!tg.step(ts,tc,.01,true,false).on_target && !tg.step(ts,tc,.01,true,false).fire);
+      LabConfig tl; tl.trigger.enabled=true; tl.trigger.hit_radius_px=8; tl.trigger.continuous_fire=false; tl.trigger.reaction_time_s=0.1;
+      auto jt=encode(tl); auto dt=decode(jt); CHECK(encode(dt)==jt && dt.trigger.enabled && dt.trigger.hit_radius_px==8 && !dt.trigger.continuous_fire && dt.trigger.reaction_time_s==0.1 && dt.trigger.bone==5 && dt.trigger.key==6 && dt.trigger.fov_deg==50);
+      auto jold=j; jold.erase("trigger"); auto dto=decode(jold); CHECK(!dto.trigger.enabled && dto.trigger.hit_radius_px==5 && dto.trigger.max_distance==186 && dto.trigger.reaction_time_s==0.027 && dto.trigger.fire_delay_s==0.003 && dto.trigger.continuous_fire && dto.trigger.use_fov && dto.trigger.zoom_fov);
+      rejects([&]{ auto b=jt; b["trigger"]["hit_radius_px"]=0.1; decode(b); }); rejects([&]{ auto b=jt; b["trigger"]["bone"]=6; decode(b); }); rejects([&]{ auto b=jt; b["trigger"]["fov_deg"]=0; decode(b); }); }
     std::cout<<"PASS: virtual targeting, selected bones, filtering, lock hysteresis, calibration, cancellation, bounded simulation and presets\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

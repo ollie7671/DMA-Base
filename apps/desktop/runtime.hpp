@@ -346,6 +346,10 @@ struct Runtime {
     std::uint64_t live_pred_seq = 0;
     std::optional<baseline::aim::Scene> live_pred_scene;
     baseline::aim::Output live_output;
+    // ref triggerbot parity: evaluated on the same live Scene as the aim controller.
+    baseline::aim::Trigger trigger_ctrl;
+    baseline::aim::TriggerOutput trigger_out;
+    bool trigger_mouse_down = false;
     double live_accum = 0, live_dropped_ms = 0;
     int live_frame_dx = 0, live_frame_dy = 0, live_frame_ticks = 0;
     unsigned long long live_ticks = 0;
@@ -945,7 +949,7 @@ struct Runtime {
     std::string vis_map_setting, vis_map_loaded;
     std::shared_ptr<baseline::vischeck::Scene> vis_scene;
     void tick_live_aim(const baseline::aim::LabConfig &cfg, double frame_ms, bool active, bool ads_on,
-                       std::vector<std::pair<int, int>> &intents) {
+                       std::vector<std::pair<int, int>> &intents, bool trigger_active = false) {
         intents.clear();
         live_frame_dx = live_frame_dy = live_frame_ticks = 0;
         baseline::aim::Scene scene;
@@ -979,6 +983,18 @@ struct Runtime {
             live_pred_scene.reset();
             live_pred_seq = 0;
         }
+        // Triggerbot: target bone inside hit_radius_px of the screen centre + max distance + FOV gate,
+        // reaction_time dwell, fire_delay spacing, continuous_fire / always_on / key held semantics.
+        if (live_scene_ok) trigger_out = trigger_ctrl.step(scene, cfg.trigger, std::clamp(frame_ms, 1.0, 500.0) / 1000.0, trigger_active, ads_on);
+        else { trigger_ctrl.reset(); trigger_out = {}; }
+        const bool want_click = cfg.trigger.enabled && trigger_out.fire;
+#ifdef GOJI_HAVE_MAKCU
+        // MAKCU pulse on fire: the click is released at the next frame without a fire event.
+        if (cfg.live_aim && cfg.trigger.enabled && abc_makcu.connected()) {
+            if (want_click && !trigger_mouse_down) { abc_makcu.down(baseline::Button::Left); trigger_mouse_down = true; }
+            else if (!want_click && trigger_mouse_down) { abc_makcu.up(baseline::Button::Left); trigger_mouse_down = false; }
+        } else if (trigger_mouse_down) { abc_makcu.up(baseline::Button::Left); trigger_mouse_down = false; }
+#endif
         if (!live_scene_ok || !cfg.aim.enabled || !active) {
             live_ctrl.reset();
             live_accum = 0;
@@ -1072,13 +1088,21 @@ struct Runtime {
         std::vector<std::pair<int, int>> synthetic, live;
         aim_sim.drain_reports(sim_reports_seen, synthetic);
         vis_map_setting = profiles[profile_idx].settings.vis_map;
-        if (cfg.live_aim) tick_live_aim(cfg, frame_ms, active, ads, live);
+        // Trigger activation: always_on or either bound trigger key held.
+        const bool trigger_active = cfg.trigger.always_on ||
+            (cfg.trigger.key > 0 && cfg.trigger.key < 256 && key_down[cfg.trigger.key]) ||
+            (cfg.trigger.second_key > 0 && cfg.trigger.second_key < 256 && key_down[cfg.trigger.second_key]);
+        if (cfg.live_aim) tick_live_aim(cfg, frame_ms, active, ads, live, trigger_active);
         else {
             live_ctrl.reset();
             live_accum = 0;
             live_frame_dx = live_frame_dy = live_frame_ticks = 0;
             live_output = {};
             live_output.status = baseline::aim::Status::Disabled;
+            trigger_ctrl.reset(); trigger_out = {};
+#ifdef GOJI_HAVE_MAKCU
+            if (trigger_mouse_down) { abc_makcu.up(baseline::Button::Left); trigger_mouse_down = false; }
+#endif
         }
         const auto &intents = cfg.live_aim ? live : synthetic;
         for (const auto &[dx, dy] : intents) abc_observe(dx, dy);

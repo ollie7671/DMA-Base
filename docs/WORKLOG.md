@@ -1625,3 +1625,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-22 (21) - ref aimbot parity fields in aim::Config: ignore_downed (aimbot_ignore_downed), ignore_fast + max_target_speed (aimbot_ignore_fast / 13.9645 m/s), reaction_ms (aimbot_reaction_delay 85 ms), switch_delay_ms (aimbot_switch_delay 389 ms; with >0 a better target is only switched to after the delay, 0 keeps original hysteresis); Target.downed/speed; live_scene fills downed from Entity.downed; presets encode/decode with defaults; aim_tests
 
+## 2026-12-22 (22) - triggerbot parity: include/baseline/aim/trigger.hpp (TriggerConfig with ref trigger_* defaults: hit_radius 5 px, max_distance 186 m, reaction 27 ms, fire_delay 3 ms, use_fov/fov 50 deg/zoom_fov, bone 5, key 6, continuous_fire, always_on; Trigger::step hit-window/reaction/fire-delay/continuous-fire state machine); LabConfig::trigger + presets encode/decode; Runtime trigger_ctrl/trigger_out evaluated on live Scene + MAKCU left-click pulse when connected; Aim page "Triggerbot (ref)" card; aim_tests
+
