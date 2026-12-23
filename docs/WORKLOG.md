@@ -1629,3 +1629,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-22 (23) - feed budget/telemetry: per-stage timings stage_ms[5] (direct/names/ai/loot/components) + stg= and deferred= in skelfeed status; optional stage_budget_ms in feed_step (ref "8 ms budget per sample": optional stages AI/loot/components deferred once the mandatory stages overrun)
 
+## 2026-12-23 (1) - ref overrides applied + hide_ui_out_of_game + esp_behind_ui: include/baseline/ui/ref_apply.hpp maps validated ref-overrides.json keys onto ui::Settings/visuals::Settings (radar, crosshair, outline, facing, combat hides, fps cap, hide mouse, hide UI out of game, ai icons, interpolation, ESP behind UI, world markers, ranges); Runtime::apply_ref_overrides_to_profiles on load and after each override edit; main loop honours hide_ui_out_of_game and esp_behind_ui (foreground vs background draw list); World tab "ESP behind UI" + Settings "Hide UI out of game" toggles; feed_step called with 8 ms stage budget; tests
+

@@ -40,6 +40,8 @@ struct Settings {
     // Optional ref MVIS visibility map (*.vis) for aimbot vischeck (ref aimbot_vischeck=true default).
     // Empty = vischeck off (all targets visible).  Path is limited to 260 chars.
     std::string vis_map;
+    // ref hide_ui_out_of_game=false: hide the GojiWare menu while the game process is not connected.
+    bool hide_ui_out_of_game=false;
     std::string monitor_device;
 };
 // Hotkeys are Windows virtual-key codes captured by the UI (letters, digits, F1-F24, Space, arrows,
@@ -68,7 +70,7 @@ inline Json encode(const Settings& s) {
       {"box_color",s.box_color},{"text_color",s.text_color},{"monitor_device",s.monitor_device},
       {"visuals",{{"skeletons",s.skeletons},{"filled",s.filled},{"health_bars",s.health_bars},{"corner_boxes",s.corner_boxes},{"evolved",s.evolved},{"box_thickness",s.box_thickness},{"box_color_custom",s.box_color_custom},{"text_color_custom",s.text_color_custom}}},
       {"perf_widget",s.perf_widget},{"perf_widget_bg",s.perf_widget_bg},{"perf_widget_pos",s.perf_widget_pos},{"perf_widget_scale",s.perf_widget_scale},
-      {"hide_mouse_enabled",s.hide_mouse_enabled},{"hide_mouse_delay",s.hide_mouse_delay},{"vis_map",s.vis_map},
+      {"hide_mouse_enabled",s.hide_mouse_enabled},{"hide_mouse_delay",s.hide_mouse_delay},{"vis_map",s.vis_map},{"hide_ui_out_of_game",s.hide_ui_out_of_game},
       {"keys",{{"menu",s.menu_key},{"fullscreen",s.fullscreen_key},{"esp",s.esp_key}}}};
 }
 inline Settings decode(const Json& j) {
@@ -91,7 +93,7 @@ inline Settings decode(const Json& j) {
     s.monitor_device=j.at("monitor_device").get<std::string>();
     s.perf_widget=j.value("perf_widget",false);s.perf_widget_bg=j.value("perf_widget_bg",true);s.perf_widget_pos=j.value("perf_widget_pos",1);s.perf_widget_scale=j.value("perf_widget_scale",0.722838f);
     s.hide_mouse_enabled=j.value("hide_mouse_enabled",false);s.hide_mouse_delay=j.value("hide_mouse_delay",3);
-    s.vis_map=j.value("vis_map",std::string{});
+    s.vis_map=j.value("vis_map",std::string{});s.hide_ui_out_of_game=j.value("hide_ui_out_of_game",false);
     s.menu_key=integer(j.at("keys").at("menu")); s.fullscreen_key=integer(j.at("keys").at("fullscreen")); s.esp_key=integer(j.at("keys").at("esp"));
     if(j.contains("visuals")){const auto& v=j.at("visuals");s.skeletons=v.value("skeletons",true);s.filled=v.at("filled").get<bool>();s.health_bars=v.at("health_bars").get<bool>();s.corner_boxes=v.at("corner_boxes").get<bool>();s.evolved=v.at("evolved").get<bool>();s.box_thickness=v.at("box_thickness").get<float>();s.box_color_custom=v.value("box_color_custom",false);s.text_color_custom=v.value("text_color_custom",false);}
     validate(s); return s; // caller applies only after the entire document validates.

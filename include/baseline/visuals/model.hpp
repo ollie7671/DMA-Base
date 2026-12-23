@@ -106,6 +106,8 @@ struct Settings {
     // ref ESP outline (esp_outline_enabled=true, esp_outline_px=2.51774, esp_box_outline_px=3,
     // esp_skel_outline_px=0, col_esp_outline #0A0A0A alpha 255): dark outline behind box/skeleton lines.
     bool esp_outline=true;
+    // ref esp_behind_ui=true: ESP drawn behind the menu (background list); false = over the UI.
+    bool esp_behind_ui=true;
     float esp_outline_px=2.51774f,esp_box_outline_px=3.f,esp_skel_outline_px=0.f;
     std::array<float,4> esp_outline_color{.0378788f,.0378788f,.0378788f,1.f};
     // ref facing indicator (facing_enabled=false, facing_length=1): horizontal facing line

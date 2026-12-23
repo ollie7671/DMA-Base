@@ -714,11 +714,13 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
                 if (vis_draw.combat_hide_radar) vis_draw.radar = false;
             }
         }
+        // ref esp_behind_ui=true: ESP on the background list (behind the menu); false: foreground list.
+        ImDrawList *esp_dl = vis_draw.esp_behind_ui ? bg : ImGui::GetForegroundDrawList();
         if (runtime.show_entities && runtime.snapshot)
-            goji_app::draw_entities(bg, runtime.snapshot.get(), settings, &vis_draw, true, {0, 0},
+            goji_app::draw_entities(esp_dl, runtime.snapshot.get(), settings, &vis_draw, true, {0, 0},
                                     io.DisplaySize, 1.f);
         if (runtime.show_entities && runtime.snapshot && state.cfg().visuals.player_list)
-            goji_app::draw_player_list(bg, runtime.snapshot.get(), settings, &vis_draw,
+            goji_app::draw_player_list(esp_dl, runtime.snapshot.get(), settings, &vis_draw,
                                        {16.f, 44.f}, 1.f);
         if (!runtime.menu_visible && !capture)
             bg->AddText(ImGui::GetFont(), 15.f * ui.scale, {16.f * ui.scale, 14.f * ui.scale},
@@ -757,7 +759,10 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
                                        (now_s - last_mouse_move) >= std::clamp(prof.settings.hide_mouse_delay, 0, 60);
             SetCursor(cursor_hidden ? nullptr : LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));
         }
-        if (runtime.menu_visible) goji::draw(ui, state);
+        // ref hide_ui_out_of_game: hide the GojiWare menu while the game process is not connected.
+        const bool ui_out_of_game = prof.settings.hide_ui_out_of_game && !runtime.demo &&
+                                    (!runtime.snapshot || !runtime.snapshot->process_connected);
+        if (runtime.menu_visible && !ui_out_of_game) goji::draw(ui, state);
         runtime.guided_panel.prompt(runtime.acquisition.guided);
         runtime.diagnostics.inspector(runtime.acquisition.inspections, running && !runtime.diagnostics.replay);
         if (runtime.diagnostics.recording_panel(runtime.source_label())) runtime.stop_acquisition();

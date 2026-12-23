@@ -23,6 +23,9 @@ int main() {
         rejects([&]{auto bad=j; bad["box_color"]={1,2,3};decode(bad);});
         rejects([&]{auto bad=j; bad["box_color"][0]=9;decode(bad);});
         rejects([&]{auto bad=j; bad["schema_version"]=2;decode(bad);});
+        // ref hide_ui_out_of_game parity: default off, round-trip, old config default off.
+        { CHECK(!s.hide_ui_out_of_game); Settings hu; hu.hide_ui_out_of_game = true; auto ju = encode(hu); auto du = decode(ju);
+          CHECK(encode(du) == ju && du.hide_ui_out_of_game); auto old = ju; old.erase("hide_ui_out_of_game"); CHECK(!decode(old).hide_ui_out_of_game); }
         // ref hide_mouse parity: default off, delay 3 s; round-trip and bounds.
         { CHECK(!s.hide_mouse_enabled && s.hide_mouse_delay == 3); Settings hm; hm.hide_mouse_enabled = true; hm.hide_mouse_delay = 10;
           auto jm = encode(hm); auto dm = decode(jm); CHECK(encode(dm) == jm && dm.hide_mouse_enabled && dm.hide_mouse_delay == 10);

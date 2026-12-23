@@ -790,6 +790,7 @@ void UI::settings() {
     card(102, 1334, 485, 180, "Mouse (ref)", Icon::Mouse);
     toggle("Hide mouse when idle", p.settings.hide_mouse_enabled, x, 1380, w);
     slider_num("Hide after", p.settings.hide_mouse_delay, 0, 60, 1, "%.0f s", x, 1424, w);
+    toggle("Hide UI out of game", p.settings.hide_ui_out_of_game, x, 1468, w);
 
     card(605, 151, 429, 286, "Display", Icon::Monitor);
     if (tool("refresh_displays", Icon::Reset, 1001, 178, "Refresh displays"))

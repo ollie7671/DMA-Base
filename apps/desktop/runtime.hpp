@@ -9,6 +9,7 @@
 #include "baseline/ui/camera_panel.hpp"
 #include "baseline/ui/guided_panel.hpp"
 #include "baseline/ui/ref_overrides.hpp"
+#include "baseline/ui/ref_apply.hpp"
 #include "baseline/visuals/settings.hpp"
 #include "baseline/aim/presets.hpp"
 #include "baseline/aim/simulation.hpp"
@@ -186,7 +187,7 @@ public:
                             if (feed_base != base) { feed_base = base; skel_state = baseline::skeleton::FeedState{}; }
                             const std::string adapter_status = snapshot.status;
                             const bool adapter_ready = snapshot.world_ready;
-                            baseline::skeleton::feed_step(snapshot, backend, skel_state, base, snapshot.status);
+                            baseline::skeleton::feed_step(snapshot, backend, skel_state, base, snapshot.status, 8, 8.0);
                             if (mark_search_request.exchange(false)) {
                                 Vec3 eye{};
                                 if (skeleton::camera_eye_from_vp(snapshot.view_projection, eye)) {
@@ -528,7 +529,18 @@ struct Runtime {
             for (auto &pr : profiles) pr.visuals.loot_style = ls;
             loot_cfg_saved = visuals::encode(ls).dump();
         } catch (const std::exception& e) { notice = e.what(); }
+        apply_ref_overrides_to_profiles();
         refresh_monitors();
+    }
+
+    // Apply the editable ref settings mirror (ref-overrides.json) to every profile's implemented
+    // settings (radar/crosshair/outline/facing/combat hides/fps/hide mouse/world markers/...).
+    void apply_ref_overrides_to_profiles() {
+        for (auto &pr : profiles) {
+            auto v = pr.visuals; auto u = pr.settings;
+            baseline::ui::apply_ref_overrides(ref_overrides, u, v);
+            try { baseline::visuals::validate(v); baseline::ui::validate(u); pr.visuals = v; pr.settings = u; } catch (const std::exception &e) { notice = e.what(); }
+        }
     }
 
     std::string loot_cfg_saved, config_state_saved;
@@ -538,6 +550,7 @@ struct Runtime {
     bool set_ref_override(const std::string &key, const std::string &value) {
         if (!ref_overrides.set(key, value)) { notice = "Unknown ref setting or value too long: " + key; return false; }
         persist_ref_overrides();
+        apply_ref_overrides_to_profiles();
         notice = value.empty() ? ("ref override cleared: " + key) : ("ref override set: " + key + " = " + value);
         return true;
     }

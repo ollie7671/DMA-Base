@@ -3,6 +3,7 @@
 #include "baseline/games/ref_container_tags.hpp"
 #include "baseline/games/ref_icons.hpp"
 #include "baseline/ui/ref_overrides.hpp"
+#include "baseline/ui/ref_apply.hpp"
 #include "baseline/games/loot_tables.hpp"
 #include <iostream>
 #define CHECK(x) do{if(!(x))throw std::runtime_error(#x);}while(false)
@@ -105,5 +106,19 @@ int main(){try{using namespace baseline::visuals;Settings s;auto f=fixture(0,128
       CHECK(ov.set("fps_cap", "") && !ov.overridden("fps_cap") && ov.get("fps_cap") == "248");
       baseline::ui::REFOverrides bad; baseline::ui::REFOverrides::find("radar_shape"); auto jb = nlohmann::json::parse("{\"radar_shape\":\"1\",\"bogus\":\"2\",\"fps_cap\":5}"); bad.load(jb);
       CHECK(bad.values.size() == 1 && bad.get("radar_shape") == "1"); }
+    // Editable mirror applied to UI/visual settings: valid overrides land, invalid/out-of-range ignored.
+    { baseline::ui::Settings us; Settings vs; baseline::ui::REFOverrides ov;
+      CHECK(ov.set("crosshair_enabled", "true") && ov.set("crosshair_size", "24") && ov.set("radar_shape", "0") && ov.set("radar_show_ai", "true"));
+      CHECK(ov.set("fps_cap_enabled", "false") && ov.set("fps_cap", "200") && ov.set("combat_hide_ai", "true") && ov.set("combat_hide_friendly", "true"));
+      CHECK(ov.set("esp_outline_enabled", "false") && ov.set("facing_enabled", "true") && ov.set("world_turret_range", "120") && ov.set("esp_behind_ui", "false"));
+      CHECK(ov.set("radar_range", "abc") && ov.set("fps_cap", "abc") && ov.set("crosshair_size", "999")); // unparsable / out of range tolerated by set; apply ignores
+      ov.set("fps_cap", "200"); ov.set("crosshair_size", "24");
+      baseline::ui::apply_ref_overrides(ov, us, vs);
+      CHECK(vs.crosshair_enabled && vs.crosshair_size == 24.f && vs.radar_shape == 0 && vs.radar_show_ai);
+      CHECK(!us.fps_cap_enabled && us.fps_limit == 200 && vs.combat_hide_ai && vs.combat_hide_team && !vs.combat_hide_players);
+      CHECK(!vs.esp_outline && vs.facing_enabled && vs.world_turret.range == 120.f && !vs.esp_behind_ui);
+      CHECK(vs.radar_show_team && vs.radar_range == 30.0);
+      CHECK(vs.esp_behind_ui == false); { Settings z; CHECK(z.esp_behind_ui); }
+      auto jz = encode(Settings{}); auto dz = decode(jz); CHECK(dz.esp_behind_ui); }
     std::cout<<"PASS: fixture fields, missing data, loot filters, feature settings, virtual relay gating and bounds\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
