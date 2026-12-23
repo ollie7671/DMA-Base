@@ -206,7 +206,7 @@ int main() {
             float pos[4] = {1.5f, -2.0f, 3.0f, 1.0f}; std::uint64_t enc[2]; std::memcpy(enc, pos, 16); const std::uint64_t key = 0x123456789ABCDEFULL;
             enc[0] ^= key; enc[1] ^= key; float out[3]{};
             CHECK(decrypt_position(reinterpret_cast<const std::uint8_t*>(enc), key, out) && out[0] == 1.5f && out[2] == 3.0f);
-            CHECK(!decrypt_position(reinterpret_cast<const std::uint8_t*>(enc), key ^ 0x0000000100000000ULL, out));
+            CHECK(!decrypt_position(reinterpret_cast<const std::uint8_t*>(enc), key ^ 0x4000000000000000ULL, out)); // flips w exponent -> inf
             CHECK(!plausible_pos(NAN, 0, 0) && plausible_pos(100, 20, -30));
             std::uint64_t cur = 0; int chunks = 0; std::size_t bytes = 0;
             bool done = budget_sweep(0x1000, 0x1000 + 0x1000, cur, 0x800, 0x400, [&](std::uint64_t, std::uint32_t n){ ++chunks; bytes += n; return false; },

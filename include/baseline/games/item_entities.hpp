@@ -171,7 +171,9 @@ inline Lane discover_lane(Backend &backend, Address base, State &st, const std::
             }
         }
     }
-    if (best.ok && best_pass < std::max(3, static_cast<int>((nrec * 3) / 4))) best.ok = false;
+    // Live sample sets include zero-position item records (~4/16) whose w is 0.99999988 and whose
+    // record may be stale: accept a candidate that decodes at least half the samples (and >= 3).
+    if (best.ok && best_pass < std::max(3, static_cast<int>(nrec / 2))) best.ok = false;
     return best;
 }
 
@@ -195,8 +197,15 @@ inline void classify(const std::uint8_t *rec, Track &t) {
         if (const char *cm = loot::container_candidate_mode(a8); cm && *cm) {
             t.def = a8; t.category = 0xFF; t.tier = 0; t.is_item = false; t.name = cm; return;
         }
-        // Unknown non-0xFFFFFFFF archetype tag: it is a container/object, not an item - do not fall
-        // through to the +0xBC item-id guess (that produced wrong item names on containers).
+        // Unknown non-0xFFFFFFFF archetype tag (live social-space family e.g. 0x80AA8000 "reward
+        // crates" / 0x80AAD17C ... not in the TSV tables): the +0xBC u16 is a valid item-table id
+        // (live verified: 0x18..0x1B -> "Tier 10..13 Expedition Rewards", 0x5A -> "CyberAcme
+        // Loadout Override", 0x78 -> "NuCaloric Loadout Override", 0xBC -> "Traxus Loadout Override").
+        if (const auto *it = loot::find_item(u16(rec, 0xBC)); it && it->id != 0) {
+            t.def = a8; t.item_id = it->id; t.category = it->category; t.tier = it->tier;
+            t.is_item = false; t.name = it->name;
+            return;
+        }
         t.def = a8; t.category = 0xFF; t.tier = 0; t.is_item = false;
         t.name = t.pool_kind == 13 ? "World object" : "Container";
         return;

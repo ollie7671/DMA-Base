@@ -111,5 +111,22 @@ int main(){try{
       auto jt=encode(tl); auto dt=decode(jt); CHECK(encode(dt)==jt && dt.trigger.enabled && dt.trigger.hit_radius_px==8 && !dt.trigger.continuous_fire && dt.trigger.reaction_time_s==0.1 && dt.trigger.bone==5 && dt.trigger.key==6 && dt.trigger.fov_deg==50);
       auto jold=j; jold.erase("trigger"); auto dto=decode(jold); CHECK(!dto.trigger.enabled && dto.trigger.hit_radius_px==5 && dto.trigger.max_distance==186 && dto.trigger.reaction_time_s==0.027 && dto.trigger.fire_delay_s==0.003 && dto.trigger.continuous_fire && dto.trigger.use_fov && dto.trigger.zoom_fov);
       rejects([&]{ auto b=jt; b["trigger"]["hit_radius_px"]=0.1; decode(b); }); rejects([&]{ auto b=jt; b["trigger"]["bone"]=6; decode(b); }); rejects([&]{ auto b=jt; b["trigger"]["fov_deg"]=0; decode(b); }); }
+    // World-space prediction: camera rotation no longer looks like target motion; a target moving
+    // 10 m/s in the world gets a 0.496 m lead at predict_ms=50 from world positions mapped via w2c.
+    { Predictor pr; Config pc; pc.predict = true; pc.predict_ms = 50; pc.predict_smoothing = 0;
+      Scene w1; w1.world_basis = true; w1.w2c = {{{1,0,0},{0,1,0},{0,0,1}}};
+      Target tt; tt.id = 7; tt.bones[0] = Vec3{2, 0, 30}; tt.world[0] = Vec3{2, 0, 30}; w1.targets = {tt};
+      pr.apply(w1, pc, 0.0);
+      Scene w2 = w1; w2.targets[0].bones[0] = Vec3{2.3, 0, 29.9}; w2.targets[0].world[0] = Vec3{2, 0, 30};
+      pr.apply(w2, pc, 50.0);
+      CHECK(std::abs(w2.targets[0].bones[0]->x - 2.3) < 1e-9 && std::abs(w2.targets[0].bones[0]->z - 29.9) < 1e-9);
+      Scene w3 = w1; w3.targets[0].bones[0] = Vec3{2.5, 0, 30}; w3.targets[0].world[0] = Vec3{2.5, 0, 30};
+      pr.apply(w3, pc, 100.0);
+      CHECK(std::abs((w3.targets[0].bones[0]->x - 2.5) - 0.4965) < 0.02 && std::abs(w3.targets[0].bones[0]->z - 30.0) < 1e-6);
+      // rotated world basis: lead is mapped through w2c (90 deg yaw view: world +x -> camera -z)
+      Predictor pr2; Scene r1; r1.world_basis = true; r1.w2c = {{{0,0,1},{0,1,0},{-1,0,0}}};
+      Target rt; rt.id = 9; rt.bones[0] = Vec3{5, 0, 30}; rt.world[0] = Vec3{0, 0, 0}; r1.targets = {rt}; pr2.apply(r1, pc, 0.0);
+      Scene r2 = r1; r2.targets[0].world[0] = Vec3{0.5, 0, 0}; r2.targets[0].bones[0] = Vec3{5, 0, 30}; pr2.apply(r2, pc, 50.0);
+      CHECK(std::abs((r2.targets[0].bones[0]->x - 5.0)) < 1e-6 && std::abs((r2.targets[0].bones[0]->z - 30.0) + 0.4965) < 0.02); }
     std::cout<<"PASS: virtual targeting, selected bones, filtering, lock hysteresis, calibration, cancellation, bounded simulation and presets\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

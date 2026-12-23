@@ -59,8 +59,15 @@ inline Calibration calibration(const Config& c,bool ads){
 }
 struct Camera {Vec3 eye{0,1.6,0};double yaw{},pitch{},horizontal_fov=90,width=2560,height=1440;};
 inline bool valid(const Camera& c){return finite(c.eye)&&std::isfinite(c.yaw)&&std::abs(c.yaw)<1e9&&std::isfinite(c.pitch)&&std::abs(c.pitch)<=89&&std::isfinite(c.horizontal_fov)&&c.horizontal_fov>=10&&c.horizontal_fov<=150&&std::isfinite(c.width)&&c.width>=1&&c.width<=16384&&std::isfinite(c.height)&&c.height>=1&&c.height<=16384;}
-struct Target {std::uint64_t id{};std::array<std::optional<Vec3>,bone_count> bones;bool alive=true,visible=true,friendly=false,downed=false;double speed=0;};
-struct Scene {Camera camera;std::vector<Target> targets;std::uint64_t generation=1;double age_ms{};};
+struct Target {std::uint64_t id{};std::array<std::optional<Vec3>,bone_count> bones;bool alive=true,visible=true,friendly=false,downed=false;double speed=0;
+    // Optional world-space bone positions (same bone indices as `bones`, which are camera-space).
+    // The live scene adapter fills these so motion prediction measures target velocity in the
+    // world instead of the rotating camera frame.
+    std::array<std::optional<Vec3>,bone_count> world;};
+struct Scene {Camera camera;std::vector<Target> targets;std::uint64_t generation=1;double age_ms{};
+    // World -> camera-space linear map for displacement vectors (filled by the live adapter):
+    //   dcam = { w2c[0] . dw, w2c[1] . dw, w2c[2] . dw }  (matches the bone to_cam projection).
+    bool world_basis=false;std::array<std::array<double,3>,3> w2c{};};
 struct Measurement {double yaw_error{},pitch_error{},angle{},distance{},x{},y{};};
 inline std::optional<Measurement> measure(const Camera& c,Vec3 point){
     if(!valid(c)||!finite(point))return {};

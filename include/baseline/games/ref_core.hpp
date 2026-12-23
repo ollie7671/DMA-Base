@@ -39,7 +39,7 @@ inline bool desc_ok(const Desc &d) { return d.base >= 0x10000ULL && d.stride != 
 inline std::uint64_t handle_object(const Desc &d, std::uint32_t h) { return d.base + static_cast<std::uint64_t>(h & 0x1FFFu) * d.stride; }
 
 // Sentinel validators.
-inline bool identity_w(const float v[4]) { return v[3] == 1.0f; }
+inline bool identity_w(const float v[4]) { return std::isfinite(v[3]) && std::fabs(v[3] - 1.0f) <= 1e-3f; } // live zero-pos records use 0.99999988
 inline bool plausible_pos(float x, float y, float z, float bound = 5000.f) {
     return std::isfinite(x) && std::isfinite(y) && std::isfinite(z) && std::abs(x) < bound && std::abs(y) < bound && std::abs(z) < bound * 0.4f;
 }

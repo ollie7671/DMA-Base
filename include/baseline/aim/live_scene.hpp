@@ -37,6 +37,10 @@ inline bool scene_from_snapshot(const Snapshot &s, Scene &scene, double &hfov_de
     scene.camera.height = 1080;
     scene.generation = 1;
     scene.age_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s.captured).count();
+    // World-space basis for motion prediction: the camera-space bones rotate with the view, so
+    // the predictor measures velocity from the world-space bones and maps the lead back through w2c.
+    scene.world_basis = true;
+    scene.w2c = {{{m[0] / p00, m[1] / p00, m[2] / p00}, {m[4] / p11, m[5] / p11, m[6] / p11}, {m[12], m[13], m[14]}}};
     static constexpr int joint_of[6] = {3, 1, 0, 2, 7, 4};
     for (const auto &e : s.entities) {
         if (e.bones.size() != bone_parents.size()) continue; // only the 14-joint skeleton contract
@@ -72,8 +76,9 @@ inline bool scene_from_snapshot(const Snapshot &s, Scene &scene, double &hfov_de
             return finite(out);
         };
         for (unsigned b = 0; b < bone_count; ++b) {
+            const baseline::Vec3 &wp = e.bones[static_cast<std::size_t>(joint_of[b])];
             Vec3 v;
-            if (to_cam(e.bones[static_cast<std::size_t>(joint_of[b])], v)) t.bones[b] = v;
+            if (to_cam(wp, v)) { t.bones[b] = v; t.world[b] = Vec3{wp.x, wp.y, wp.z}; }
         }
         scene.targets.push_back(t);
     }
