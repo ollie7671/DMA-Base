@@ -968,26 +968,69 @@ struct Runtime {
     // scene_from_snapshot (include/baseline/aim/live_scene.hpp) converts the view-projection
     // matrix and the 14-joint skeleton entity into the controller's camera frame (6 aim bones).
     // Vischeck (ref aimbot_vischeck): optional MVIS map loaded from UiProfile::settings.vis_map.
-    std::string vis_map_setting, vis_map_loaded;
+    std::string vis_map_setting, vis_map_loaded, vis_map_loading;
     std::shared_ptr<baseline::vischeck::Scene> vis_scene;
+    // Background MVIS loader: parsing a 20-36 MB .vis map takes 0.1-1 s (perimeter 34 MB), so it runs
+    // on a detached worker thread (no DMA involved) instead of stalling the render/aim tick.
+    struct VisLoad { std::shared_ptr<baseline::vischeck::Scene> scene; std::string error; std::atomic<int> state{0}; }; // state 0 loading, 1 ok, 2 failed
+    std::shared_ptr<VisLoad> vis_load;
+    // Budgeted vischeck cache: entity id -> {checked_ms, visible}.  At most 4 occlusion rays per frame
+    // (~0.5 ms worst case on the 34 MB perimeter map), each result reused for 150 ms.
+    std::unordered_map<std::uint64_t, std::pair<double, bool>> vis_vis_cache;
     void tick_live_aim(const baseline::aim::LabConfig &cfg, double frame_ms, bool active, bool ads_on,
                        std::vector<std::pair<int, int>> &intents, bool trigger_active = false) {
         intents.clear();
         live_frame_dx = live_frame_dy = live_frame_ticks = 0;
         baseline::aim::Scene scene;
         double hfov = 0;
-        if (vis_map_setting.empty()) { vis_scene.reset(); vis_map_loaded.clear(); }
+        if (vis_map_setting.empty()) { vis_scene.reset(); vis_map_loaded.clear(); vis_map_loading.clear(); vis_load.reset(); }
         else if (!vis_scene || vis_map_loaded != vis_map_setting) {
-            auto sc = std::make_shared<baseline::vischeck::Scene>();
-            std::string verr;
-            if (baseline::vischeck::load_file(vis_map_setting, *sc, &verr)) { vis_scene = sc; notice = "vischeck map loaded: " + vis_map_setting; }
-            else { vis_scene.reset(); notice = "vischeck map failed: " + verr; }
-            vis_map_loaded = vis_map_setting;
+            if (vis_map_loading != vis_map_setting) {
+                // start a background load for the newly selected map
+                auto st = std::make_shared<VisLoad>();
+                vis_load = st; vis_map_loading = vis_map_setting;
+                const std::string path = vis_map_setting;
+                std::thread([st, path]() {
+                    auto sc = std::make_shared<baseline::vischeck::Scene>();
+                    std::string err;
+                    if (baseline::vischeck::load_file(path, *sc, &err)) { st->scene = sc; st->state.store(1, std::memory_order_release); }
+                    else { st->error = err.empty() ? "load failed" : err; st->state.store(2, std::memory_order_release); }
+                }).detach();
+                notice = "vischeck map loading: " + path;
+            } else if (vis_load && vis_load->state.load(std::memory_order_acquire) == 1) {
+                vis_scene = vis_load->scene; vis_map_loaded = vis_map_setting; notice = "vischeck map loaded: " + vis_map_setting;
+            } else if (vis_load && vis_load->state.load(std::memory_order_acquire) == 2) {
+                vis_scene.reset(); vis_map_loaded = vis_map_setting; notice = "vischeck map failed: " + vis_load->error;
+            }
         }
-        baseline::Vec3 vis_eye{};
-        const baseline::Vec3 *vis_eye_p = (vis_scene && snapshot && baseline::skeleton::camera_eye_from_vp(snapshot->view_projection, vis_eye)) ? &vis_eye : nullptr;
-        live_scene_ok = snapshot && snapshot->world_ready && aim::scene_from_snapshot(*snapshot, scene, hfov, vis_scene.get(), vis_eye_p);
+        live_scene_ok = snapshot && snapshot->world_ready && aim::scene_from_snapshot(*snapshot, scene, hfov);
         live_fov_deg = hfov;
+        // Budgeted vischeck (ref aimbot_vischeck): at most 4 occlusion rays per frame, cached 150 ms
+        // per entity id; visibility is applied to the aim/trigger scene targets for the aim controller.
+        if (live_scene_ok && vis_scene && snapshot) {
+            baseline::Vec3 vis_eye{};
+            if (baseline::skeleton::camera_eye_from_vp(snapshot->view_projection, vis_eye)) {
+                const double now_ms = std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
+                if (vis_vis_cache.size() > 128) vis_vis_cache.clear();
+                int vis_budget = 4;
+                for (auto &t : scene.targets) {
+                    auto it = vis_vis_cache.find(t.id);
+                    const bool fresh = it != vis_vis_cache.end() && now_ms - it->second.first < 150.0;
+                    if (!fresh && vis_budget > 0) {
+                        for (const auto &e : snapshot->entities) {
+                            if (e.id != t.id || e.bones.size() <= 3) continue;
+                            const auto &h = e.bones[3];
+                            const bool ok = !vis_scene->occluded({static_cast<float>(vis_eye.x), static_cast<float>(vis_eye.y), static_cast<float>(vis_eye.z)},
+                                                                 {static_cast<float>(h.x), static_cast<float>(h.y), static_cast<float>(h.z)});
+                            it = vis_vis_cache.insert_or_assign(t.id, std::make_pair(now_ms, ok)).first;
+                            --vis_budget;
+                            break;
+                        }
+                    }
+                    if (it != vis_vis_cache.end()) t.visible = it->second.second;
+                }
+            }
+        }
         if (live_scene_ok) {
             // Predict target motion once per newly captured snapshot (extrapolate bones by their
             // estimated velocity); later render frames of the same snapshot reuse that scene with
@@ -1308,6 +1351,11 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
             struct Sm { Vec3 f, h; Clock::time_point t; };
             static std::unordered_map<std::uint64_t, Sm> sm;
             const auto now_t = Clock::now();
+            if (sm.size() > 128) { // prune entities that vanished (session change / new ids)
+                for (auto p = sm.begin(); p != sm.end();) {
+                    if (std::chrono::duration<double>(now_t - p->second.t).count() > 2.0) p = sm.erase(p); else ++p;
+                }
+            }
             auto it = sm.find(e.id);
             if (it == sm.end()) sm.emplace(e.id, Sm{e.feet, e.head, now_t});
             else {

@@ -237,6 +237,7 @@ struct FeedState {
     double feed_ms = 0;                 // duration of the last feed_step (timing breakdown in the debug file)
     double stage_ms[5]{};               // last tick per-stage cost (ms): direct, names, ai, loot, components
     int budget_deferred = 3;            // optional stages deferred in the last tick (budget)
+    int optional_streak[3]{};           // consecutive budget defers per optional stage (ai, loot, components)
     // Tiger / Destiny 2 style component probe: a pointer to the character's skeleton component
     // inside the 0x370 array entry (followed once, then used every tick for direct bone reads).
     struct ComponentProbe {
@@ -687,7 +688,13 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
         if (stage_budget_ms <= 0.0) return false;
         return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - budget_t0).count() >= stage_budget_ms;
     };
-    ++st.budget_deferred;
+    // Fairness guard: an optional stage is never deferred more than 2 ticks in a row, so a slow
+    // mandatory stage set can never starve AI/loot/components.
+    auto defer_stage = [&](int idx) {
+        if (!over_budget() || st.optional_streak[idx] >= 2) return false;
+        ++st.optional_streak[idx]; ++st.budget_deferred; return true;
+    };
+    st.budget_deferred = 0; // optional stages (ai, loot, components) deferred this tick
     // Hot chunks are always read in the tick they are queued, plus at least two cold chunks.
     const int budget = std::max(chunks_per_tick, static_cast<int>(st.hot_end) + 2);
     // Camera position for the local-player filter: derived from the fresh snapshot view-projection
@@ -738,15 +745,17 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
         }
         direct_healthy = !st.direct.entities.empty();
         // AI / enemies: poolB descriptor id 0x209087E components (def_id, position, health).
-        if (over_budget()) --st.budget_deferred;
+        if (defer_stage(0)) {}
         else {
+            st.optional_streak[0] = 0;
             const auto t0 = std::chrono::steady_clock::now();
             ai::step(backend, base, st.direct, st.ai, direct::now_ms());
             st.stage_ms[2] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         }
         // Loot / containers: master table 0x150 pool records (kind 9/13/19) with dynamic position lane.
-        if (over_budget()) --st.budget_deferred;
+        if (defer_stage(1)) {}
         else {
+            st.optional_streak[1] = 0;
             const auto t0 = std::chrono::steady_clock::now();
             item::step(backend, base, st.loot, direct::now_ms());
             st.stage_ms[3] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -761,8 +770,9 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             if (st.probe.skel_ptr_off < 0 && nonlocal > 0 && (st.probe.probes < 8 || (st.tick % 60) == 0))
                 probe_components(backend, st);
         }
-        if (over_budget()) --st.budget_deferred;
+        if (defer_stage(2)) {}
         else {
+            st.optional_streak[2] = 0;
             const auto t0 = std::chrono::steady_clock::now();
             read_components(backend, st);
             st.stage_ms[4] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();

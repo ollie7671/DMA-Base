@@ -1104,6 +1104,21 @@ int main() {
             for (int i = 0; i < 12 && hs.tracked.empty(); ++i) skeleton::feed_step(hsnap, hb, hs, base, hstatus, 8);
             CHECK(!hs.tracked.empty() && hs.tracked[0].entity.rig_bones == 81 && hs.tracked[0].entity.bones.size() == 14);
         }
+        // --- feed stage budget fairness: with a tiny stage budget the optional stages (AI, loot,
+        // components) defer at most 2 ticks in a row, then run forced (never starved).
+        {
+            auto fdriver = std::make_unique<MapDriver>();
+            put_camera(*fdriver, base);
+            Backend fb(std::move(fdriver));
+            skeleton::FeedState bs; Snapshot bsnap; std::string bstatus;
+            skeleton::feed_step(bsnap, fb, bs, base, bstatus, 8, 1e-9);
+            const int d1 = bs.budget_deferred;
+            skeleton::feed_step(bsnap, fb, bs, base, bstatus, 8, 1e-9);
+            CHECK(bs.budget_deferred >= 1); // still deferred (2nd consecutive)
+            skeleton::feed_step(bsnap, fb, bs, base, bstatus, 8, 1e-9);
+            CHECK(d1 >= 1 && d1 <= 3 && bs.budget_deferred == 0); // forced run after 2 deferrals
+            CHECK(bstatus.find("deferred=0") != std::string::npos && bstatus.find("stg=") != std::string::npos);
+        }
         std::cout << "PASS: skeleton instance parse (f32 world pos), quat world transform, per-rig-kind 14-joint tables (81/88/103 base, 85 +2, 96 +4), collapsed 2.2 m rigs, hot-chunk feed cycle, retry, dedupe/rig filters, camera skip, player array decrypt, feed merge, component probe (inline, pointer, nested)\n";
         return 0;
     } catch (const std::exception &e) {

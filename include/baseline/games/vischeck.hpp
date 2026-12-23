@@ -209,7 +209,6 @@ inline bool parse(const std::uint8_t *data, std::size_t len, Scene &out, std::st
         me.voff = static_cast<std::uint32_t>(out.verts.size());
         me.ioff = static_cast<std::uint32_t>(out.idx.size());
         if (!need(std::size_t(vc) * 12 + std::size_t(ic) * 4)) return fail("truncated MVIS mesh data");
-        out.verts.reserve(out.verts.size() + vc);
         for (std::uint32_t v = 0; v < vc; ++v) {
             const float x = detail::rdf(pl + pos), y = detail::rdf(pl + pos + 4), z = detail::rdf(pl + pos + 8);
             pos += 12;
@@ -218,7 +217,6 @@ inline bool parse(const std::uint8_t *data, std::size_t len, Scene &out, std::st
             me.bbmin[0] = std::min(me.bbmin[0], x); me.bbmin[1] = std::min(me.bbmin[1], y); me.bbmin[2] = std::min(me.bbmin[2], z);
             me.bbmax[0] = std::max(me.bbmax[0], x); me.bbmax[1] = std::max(me.bbmax[1], y); me.bbmax[2] = std::max(me.bbmax[2], z);
         }
-        out.idx.reserve(out.idx.size() + ic);
         for (std::uint32_t i = 0; i < ic; ++i) {
             const std::uint32_t v = detail::rd32(pl + pos); pos += 4;
             if (v >= vc) return fail("MVIS index out of range");

@@ -729,25 +729,30 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
                 }
             }
         }
-        // ref combat hides: while the combat (aim) key is held, hide the chosen ESP layers for that frame.
-        baseline::visuals::Settings vis_draw = state.cfg().visuals;
+        // ref combat hides: only copy the visuals settings (which owns the loot catalogue vectors) when
+        // the combat (aim) key is held and a hide is configured; otherwise use the live settings directly.
+        const baseline::visuals::Settings &cur_vis = state.cfg().visuals;
+        baseline::visuals::Settings vis_copy;
+        const baseline::visuals::Settings *vp = &cur_vis;
         {
             const int combat_key = std::clamp(prof.aim.key, 0, 255);
-            if (key_down[combat_key]) {
-                if (vis_draw.combat_hide_players) vis_draw.players.enabled = false;
-                if (vis_draw.combat_hide_team) vis_draw.team.enabled = false;
-                if (vis_draw.combat_hide_ai) vis_draw.ai.enabled = false;
-                if (vis_draw.combat_hide_loot) vis_draw.loot_style.enabled = false;
-                if (vis_draw.combat_hide_radar) vis_draw.radar = false;
+            if (key_down[combat_key] && (cur_vis.combat_hide_players || cur_vis.combat_hide_team || cur_vis.combat_hide_ai || cur_vis.combat_hide_loot || cur_vis.combat_hide_radar)) {
+                vis_copy = cur_vis;
+                if (vis_copy.combat_hide_players) vis_copy.players.enabled = false;
+                if (vis_copy.combat_hide_team) vis_copy.team.enabled = false;
+                if (vis_copy.combat_hide_ai) vis_copy.ai.enabled = false;
+                if (vis_copy.combat_hide_loot) vis_copy.loot_style.enabled = false;
+                if (vis_copy.combat_hide_radar) vis_copy.radar = false;
+                vp = &vis_copy;
             }
         }
         // ref esp_behind_ui=true: ESP on the background list (behind the menu); false: foreground list.
-        ImDrawList *esp_dl = vis_draw.esp_behind_ui ? bg : ImGui::GetForegroundDrawList();
+        ImDrawList *esp_dl = vp->esp_behind_ui ? bg : ImGui::GetForegroundDrawList();
         if (runtime.show_entities && runtime.snapshot)
-            goji_app::draw_entities(esp_dl, runtime.snapshot.get(), settings, &vis_draw, true, {0, 0},
+            goji_app::draw_entities(esp_dl, runtime.snapshot.get(), settings, vp, true, {0, 0},
                                     io.DisplaySize, 1.f);
-        if (runtime.show_entities && runtime.snapshot && state.cfg().visuals.player_list)
-            goji_app::draw_player_list(esp_dl, runtime.snapshot.get(), settings, &vis_draw,
+        if (runtime.show_entities && runtime.snapshot && cur_vis.player_list)
+            goji_app::draw_player_list(esp_dl, runtime.snapshot.get(), settings, vp,
                                        {16.f, 44.f}, 1.f);
         if (!runtime.menu_visible && !capture)
             bg->AddText(ImGui::GetFont(), 15.f * ui.scale, {16.f * ui.scale, 14.f * ui.scale},

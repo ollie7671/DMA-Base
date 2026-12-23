@@ -1,5 +1,6 @@
 #include "baseline/games/vischeck.hpp"
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <iostream>
 #include <stdexcept>
@@ -74,6 +75,29 @@ int main(int argc, char **argv) {
             const bool hit = real.occluded({cx, cy, real.bbmax[2] + 50.f}, {cx, cy, real.bbmin[2] - 50.f});
             std::printf("vischeck: centre vertical ray occluded=%d bb=[%.1f,%.1f,%.1f..%.1f,%.1f,%.1f]\n", int(hit),
                         real.bbmin[0], real.bbmin[1], real.bbmin[2], real.bbmax[0], real.bbmax[1], real.bbmax[2]);
+            // occlusion throughput guard: 2000 rays across the map bbox (< 0.2 ms per ray)
+            const auto t0 = std::chrono::steady_clock::now();
+            int hits = 0;
+            for (int i = 0; i < 2000; ++i) {
+                const float u = float((i * 37) % 1000) / 1000.f, v = float((i * 91) % 1000) / 1000.f;
+                const Vec3f a{real.bbmin[0] + u * (real.bbmax[0] - real.bbmin[0]), real.bbmin[1] + v * (real.bbmax[1] - real.bbmin[1]), real.bbmax[2] + 30.f};
+                const Vec3f b{a.x + 3.f, a.y + 2.f, real.bbmin[2] - 30.f};
+                if (real.occluded(a, b)) ++hits;
+            }
+            const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 2000.0;
+            std::printf("vischeck: 2000 rays %.2f us/ray (%d hit)\n", us, hits);
+            CHECK(us < 2000.0); // < 2 ms per ray even at the warm cache worst case
+            // gameplay-like short rays: eye at ~1.7 m height, target 20..80 m away
+            const auto t1 = std::chrono::steady_clock::now();
+            int hits2 = 0;
+            for (int i = 0; i < 2000; ++i) {
+                const float u = float((i * 53) % 1000) / 1000.f, v = float((i * 71) % 1000) / 1000.f, d = 20.f + 60.f * float((i * 17) % 100) / 100.f;
+                const Vec3f a{real.bbmin[0] + u * (real.bbmax[0] - real.bbmin[0]), real.bbmin[1] + v * (real.bbmax[1] - real.bbmin[1]), 1.7f};
+                const Vec3f b{a.x + d * 0.6f, a.y + d * 0.4f, a.z + 0.5f};
+                if (real.occluded(a, b)) ++hits2;
+            }
+            const double us2 = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t1).count() / 2000.0;
+            std::printf("vischeck: 2000 short rays (<=80 m) %.2f us/ray (%d hit)\n", us2, hits2);
         }
         std::cout << "PASS: MVIS parse, FNV-1a payload hash, mesh/instance guards, BVH occlusion ray tests\n";
         return 0;

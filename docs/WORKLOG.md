@@ -1633,3 +1633,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-23 (2) - ref native ESP icon textures: assets/esp_icons/*.png (65 icons copied from ref native_esp_icons), DX11 host loads them via WIC into textures (goji_app::set_esp_icon), draw_entities uses loot_* icon by category/is_item/container (fallback dot) and monster_generic/human for AI icons (fallback AI text badge); GojiWare-LATEST/assets/esp_icons deployed
 
+## 2026-12-23 (3) - offline review / hardening pass: fixed stage-budget counter (budget_deferred now counts deferred stages 0..3) + fairness guard (optional stages defer max 2 ticks in a row, never starved; test); vischeck parse reserve removed (perimeter.vis load 9.5 s -> 0.61 s), 2000-ray perf guard (170 us long rays / 128 us <=80 m rays on perimeter), MVIS map now loaded on a background thread (was a 9.5 s render-thread stall), vischeck occlusion budgeted in runtime (<=4 rays/frame, 150 ms cache) instead of per-frame per-target; main loop no longer copies visuals::Settings (loot vectors) per frame unless combat hides active; ESP interpolation map pruned when >128 entries
+

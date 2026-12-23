@@ -4,6 +4,7 @@
 #include "baseline/aim/controller.hpp"
 #include "baseline/core/snapshot.hpp"
 #include "baseline/games/vischeck.hpp"
+#include <unordered_map>
 #include <chrono>
 #include <cmath>
 
@@ -48,9 +49,19 @@ inline bool scene_from_snapshot(const Snapshot &s, Scene &scene, double &hfov_de
         // Vischeck (ref aimbot_vischeck / vischeck_enabled): ray from the camera eye to the head bone
         // against the MVIS map (vischeck::Scene, own BVH + Moller-Trumbore).  No map -> always visible.
         if (vis && eye_world && e.bones.size() > 3) {
-            const baseline::Vec3 &head = e.bones[3];
-            t.visible = !vis->occluded({static_cast<float>(eye_world->x), static_cast<float>(eye_world->y), static_cast<float>(eye_world->z)},
-                                       {static_cast<float>(head.x), static_cast<float>(head.y), static_cast<float>(head.z)});
+            // Occlusion is cached per snapshot sequence + entity id: scene_from_snapshot runs every render
+            // frame while the same snapshot is reused, so each target is ray-tested once per snapshot.
+            static std::uint64_t cache_seq = ~0ULL;
+            static std::unordered_map<std::uint64_t, bool> cache_vis;
+            if (cache_seq != s.sequence) { cache_seq = s.sequence; cache_vis.clear(); }
+            auto cv = cache_vis.find(e.id);
+            if (cv == cache_vis.end()) {
+                const baseline::Vec3 &head = e.bones[3];
+                const bool ok = !vis->occluded({static_cast<float>(eye_world->x), static_cast<float>(eye_world->y), static_cast<float>(eye_world->z)},
+                                               {static_cast<float>(head.x), static_cast<float>(head.y), static_cast<float>(head.z)});
+                cv = cache_vis.emplace(e.id, ok).first;
+            }
+            t.visible = cv->second;
         }
         auto to_cam = [&](const baseline::Vec3 &p, Vec3 &out) {
             const double cx = m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3];
