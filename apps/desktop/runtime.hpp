@@ -43,6 +43,15 @@
 #include <vector>
 
 namespace goji_app {
+// ref native ESP icon textures (ref\Active Matter Icons\native_esp_icons\png, 65 icons) loaded by the
+// DX11 host from assets\esp_icons\<name>.png and addressed by name (loot_*, monster_*, weapon_*...).
+inline std::unordered_map<std::string, ImTextureID> &esp_icon_map() { static std::unordered_map<std::string, ImTextureID> m; return m; }
+inline void set_esp_icon(const char *name, ImTextureID tex) { if (name && *name) esp_icon_map()[name] = tex; }
+inline ImTextureID esp_icon(const char *name) { if (!name) return ImTextureID{0}; auto &m = esp_icon_map(); const auto it = m.find(name); return it == m.end() ? ImTextureID{0} : it->second; }
+inline const char *loot_icon_name(std::uint8_t category, bool is_item, bool ded) {
+    if (!is_item) return ded ? "loot_container" : "loot_generic";
+    switch (category) { case 0: return "loot_ammunition"; case 1: return "loot_weapon"; case 2: return "loot_generic"; case 3: return "loot_equipment"; case 4: return "loot_key"; default: return "loot_generic"; }
+}
 using Clock = std::chrono::steady_clock;
 using namespace baseline;
 namespace diag = baseline::diagnostics;
@@ -1258,7 +1267,12 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
             const ImVec2 sp(origin.x + static_cast<float>(p->x), origin.y + static_cast<float>(p->y));
             if (ls.marker) {
                 const float r = 4.5f * scale * mscale;
-                if (style == 1) {
+                const ImTextureID ltex = esp_icon(loot_icon_name(e.category, e.is_item, e.def != 0));
+                if (ltex) {
+                    const float isz = 22.f * scale * mscale;
+                    draw->AddImage(ltex, ImVec2(sp.x - isz * 0.5f, sp.y - isz * 0.5f), ImVec2(sp.x + isz * 0.5f, sp.y + isz * 0.5f), ImVec2(0, 0), ImVec2(1, 1), lc);
+                    if (style == 2) draw->AddCircle(sp, isz * 0.75f, lc, 20, 1.5f * scale);
+                } else if (style == 1) {
                     // cross / X marker
                     const float d = r * 0.85f;
                     draw->AddLine(ImVec2(sp.x - d, sp.y - d), ImVec2(sp.x + d, sp.y + d), lc, 1.8f * scale);
@@ -1431,9 +1445,14 @@ inline void draw_entities(ImDrawList* draw, const Snapshot* s, const baseline::u
         if (vis && vis->ai_icons && e.kind == EntityKind::AI) {
             const float bs = std::clamp(vis->ai_icon_size, 8.f, 48.f) * scale;
             const ImVec2 p1(b0.x, a0.y);
-            draw->AddRectFilled(ImVec2(p1.x, p1.y), ImVec2(p1.x + bs, p1.y + bs), IM_COL32(20, 26, 36, 190), 3.f);
-            draw->AddRect(ImVec2(p1.x, p1.y), ImVec2(p1.x + bs, p1.y + bs), color(cfg.text_color), 3.f, 0, 1.f * scale);
-            draw->AddText(nullptr, bs * 0.55f, ImVec2(p1.x + bs * 0.22f, p1.y + bs * 0.18f), color(cfg.text_color), "AI");
+            ImTextureID atex = esp_icon("monster_generic");
+            if (!atex) atex = esp_icon("monster_human");
+            if (atex) draw->AddImage(atex, ImVec2(p1.x, p1.y), ImVec2(p1.x + bs, p1.y + bs));
+            else {
+                draw->AddRectFilled(ImVec2(p1.x, p1.y), ImVec2(p1.x + bs, p1.y + bs), IM_COL32(20, 26, 36, 190), 3.f);
+                draw->AddRect(ImVec2(p1.x, p1.y), ImVec2(p1.x + bs, p1.y + bs), color(cfg.text_color), 3.f, 0, 1.f * scale);
+                draw->AddText(nullptr, bs * 0.55f, ImVec2(p1.x + bs * 0.22f, p1.y + bs * 0.18f), color(cfg.text_color), "AI");
+            }
         }
     }
     draw->PopClipRect();

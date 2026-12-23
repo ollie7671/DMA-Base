@@ -1631,3 +1631,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-23 (1) - ref overrides applied + hide_ui_out_of_game + esp_behind_ui: include/baseline/ui/ref_apply.hpp maps validated ref-overrides.json keys onto ui::Settings/visuals::Settings (radar, crosshair, outline, facing, combat hides, fps cap, hide mouse, hide UI out of game, ai icons, interpolation, ESP behind UI, world markers, ranges); Runtime::apply_ref_overrides_to_profiles on load and after each override edit; main loop honours hide_ui_out_of_game and esp_behind_ui (foreground vs background draw list); World tab "ESP behind UI" + Settings "Hide UI out of game" toggles; feed_step called with 8 ms stage budget; tests
 
+## 2026-12-23 (2) - ref native ESP icon textures: assets/esp_icons/*.png (65 icons copied from ref native_esp_icons), DX11 host loads them via WIC into textures (goji_app::set_esp_icon), draw_entities uses loot_* icon by category/is_item/container (fallback dot) and monster_generic/human for AI icons (fallback AI text badge); GojiWare-LATEST/assets/esp_icons deployed
+

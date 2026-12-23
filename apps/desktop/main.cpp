@@ -217,6 +217,32 @@ struct Graphics {
         ui.artAspect = float(w) / h;
     }
 
+    // ref native ESP icon pack: assets\esp_icons\<name>.png -> DX11 textures for the overlay
+    // (loot category icons, AI type icons; missing folder = text badges / dot markers as before).
+    std::vector<Texture> espIcons;
+    void esp_icons() {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path dir = fs::path("assets") / "esp_icons";
+        if (!fs::is_directory(dir, ec)) return;
+        for (const auto &entry : fs::directory_iterator(dir, ec)) {
+            if (entry.path().extension() != ".png") continue;
+            ComPtr<IWICBitmapDecoder> decoder;
+            if (FAILED(wic->CreateDecoderFromFilename(entry.path().c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, decoder.GetAddressOf()))) continue;
+            ComPtr<IWICBitmapFrameDecode> frame;
+            if (FAILED(decoder->GetFrame(0, frame.GetAddressOf()))) continue;
+            ComPtr<IWICFormatConverter> rgba;
+            if (FAILED(wic->CreateFormatConverter(rgba.GetAddressOf()))) continue;
+            UINT w = 0, h = 0;
+            if (FAILED(frame->GetSize(&w, &h)) || !w || !h || w > 512 || h > 512) continue;
+            if (FAILED(rgba->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) continue;
+            std::vector<BYTE> pixels(std::size_t(w) * h * 4);
+            if (FAILED(rgba->CopyPixels(nullptr, w * 4, UINT(pixels.size()), pixels.data()))) continue;
+            try { espIcons.push_back(texture(w, h, pixels.data())); } catch (...) { continue; }
+            goji_app::set_esp_icon(entry.path().stem().string().c_str(), reinterpret_cast<ImTextureID>(espIcons.back().Get()));
+        }
+    }
+
     // Read only this application's own backbuffer, before the swap chain presents it.
     void exportPng(const std::wstring &path) const {
         auto back = backbuffer();
@@ -555,6 +581,7 @@ void run(HWND hwnd, Surface &surface, const Options &opts) {
 
     Graphics gpu(hwnd);
     gpu.artwork(ui);
+    gpu.esp_icons();
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     auto &io = ImGui::GetIO();
