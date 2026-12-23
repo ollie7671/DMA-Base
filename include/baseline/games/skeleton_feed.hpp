@@ -235,6 +235,8 @@ struct FeedState {
     item::State loot;               // loot / container master-pool reader (master table 0x34600F20)
     std::vector<std::uint8_t> arr_used; // per-tick: array players already represented by a tracked rig
     double feed_ms = 0;                 // duration of the last feed_step (timing breakdown in the debug file)
+    double stage_ms[5]{};               // last tick per-stage cost (ms): direct, names, ai, loot, components
+    int budget_deferred = 3;            // optional stages deferred in the last tick (budget)
     // Tiger / Destiny 2 style component probe: a pointer to the character's skeleton component
     // inside the 0x370 array entry (followed once, then used every tick for direct bone reads).
     struct ComponentProbe {
@@ -634,6 +636,10 @@ inline std::string feed_status(const FeedState &st, bool cam) {
            " fail=" + std::to_string(dbg_reads_fail) + " hits=" + std::to_string(dbg_hits) +
            " camfail=" + std::to_string(dbg_cam_fail) +
            " feedms=" + std::to_string(static_cast<int>(st.feed_ms)) +
+           " deferred=" + std::to_string(st.budget_deferred) +
+           " stg=" + std::to_string(static_cast<int>(st.stage_ms[0])) + "/" + std::to_string(static_cast<int>(st.stage_ms[1])) + "/" +
+           std::to_string(static_cast<int>(st.stage_ms[2])) + "/" + std::to_string(static_cast<int>(st.stage_ms[3])) + "/" +
+           std::to_string(static_cast<int>(st.stage_ms[4])) +
            " arrms=" + std::to_string(static_cast<int>(st.arr.last_ms)) +
            " skelptr=" + (st.probe.skel_ptr_off >= 0
                               ? hex_str(st.probe.skel_ptr_off) +
@@ -664,7 +670,7 @@ inline std::string feed_status(const FeedState &st, bool cam) {
 // fast failure of a hot chunk is retried later in the same cycle so one bad read does not drop a
 // player's rig. Candidates are read (struct + bone array) the instant they match.
 inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address base, std::string &status,
-                      int chunks_per_tick = 8) {
+                      int chunks_per_tick = 8, double stage_budget_ms = 0.0) {
     const auto feed_start = std::chrono::steady_clock::now();
     struct FeedTimer {
         FeedState &s;
@@ -673,6 +679,15 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
     } feed_timer{st, feed_start};
     ++dbg_calls;
     ++st.tick;
+    // ref "8 ms budget per sample": optional per-tick stage budget (0 = unbounded).  Once the
+    // mandatory camera / player-array / direct-chain / name stages exceed the budget, the optional
+    // stages (AI discovery, loot scan, component probe) are deferred to the next tick.
+    const auto budget_t0 = std::chrono::steady_clock::now();
+    auto over_budget = [&]() {
+        if (stage_budget_ms <= 0.0) return false;
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - budget_t0).count() >= stage_budget_ms;
+    };
+    ++st.budget_deferred;
     // Hot chunks are always read in the tick they are queued, plus at least two cold chunks.
     const int budget = std::max(chunks_per_tick, static_cast<int>(st.hot_end) + 2);
     // Camera position for the local-player filter: derived from the fresh snapshot view-projection
@@ -706,18 +721,36 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
         // handle + entity quaternion) -> skeleton component back-pointer -> pose counts -> local
         // bone array, each stage one scatter batch, descriptor metadata cached for 1 s. While it
         // returns skeletons for the live array actors the 1 MiB heap-chunk sweep is skipped.
-        direct::step(backend, base, st.arr, st.direct);
+        {
+            const auto t0 = std::chrono::steady_clock::now();
+            direct::step(backend, base, st.arr, st.direct);
+            st.stage_ms[0] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        }
         // Name cluster lives at (heap region base | 0x09931140): the region base is the top bits of
         // the handle-pool descriptor table (changes every game launch; low 32 bits are stable).
         if (st.direct.desc_table && st.direct.names_scan_hits == 0)
             st.direct.name_cluster = (st.direct.desc_table & ~0xFFFFFFFFULL) | (direct::name_cluster_candidate & 0xFFFFFFFFULL);
         st.direct.roster_ptr = st.arr.list_ptr;
-        direct::ensure_names(backend, st.direct, direct::now_ms()); // refresh names even if the direct chain rejected this tick
+        {
+            const auto t0 = std::chrono::steady_clock::now();
+            direct::ensure_names(backend, st.direct, direct::now_ms()); // refresh names even if the direct chain rejected this tick
+            st.stage_ms[1] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        }
         direct_healthy = !st.direct.entities.empty();
         // AI / enemies: poolB descriptor id 0x209087E components (def_id, position, health).
-        ai::step(backend, base, st.direct, st.ai, direct::now_ms());
+        if (over_budget()) --st.budget_deferred;
+        else {
+            const auto t0 = std::chrono::steady_clock::now();
+            ai::step(backend, base, st.direct, st.ai, direct::now_ms());
+            st.stage_ms[2] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        }
         // Loot / containers: master table 0x150 pool records (kind 9/13/19) with dynamic position lane.
-        item::step(backend, base, st.loot, direct::now_ms());
+        if (over_budget()) --st.budget_deferred;
+        else {
+            const auto t0 = std::chrono::steady_clock::now();
+            item::step(backend, base, st.loot, direct::now_ms());
+            st.stage_ms[3] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        }
         // Skeleton-component probe (Tiger / Destiny 2 style: pointer in the 0x370 array entry):
         // fallback only, skipped while the direct chain is healthy (it is a 32 x 4 KiB batch every
         // 60 ticks and cost a tick spike).
@@ -728,7 +761,12 @@ inline void feed_step(Snapshot &snap, Backend &backend, FeedState &st, Address b
             if (st.probe.skel_ptr_off < 0 && nonlocal > 0 && (st.probe.probes < 8 || (st.tick % 60) == 0))
                 probe_components(backend, st);
         }
-        read_components(backend, st);
+        if (over_budget()) --st.budget_deferred;
+        else {
+            const auto t0 = std::chrono::steady_clock::now();
+            read_components(backend, st);
+            st.stage_ms[4] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        }
         if (!direct_healthy) {
         // Phase 1: read the chunk slice and collect candidate rigs. Bone-array reads are deferred.
         struct Candidate {

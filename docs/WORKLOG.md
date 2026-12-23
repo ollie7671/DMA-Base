@@ -1627,3 +1627,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-22 (22) - triggerbot parity: include/baseline/aim/trigger.hpp (TriggerConfig with ref trigger_* defaults: hit_radius 5 px, max_distance 186 m, reaction 27 ms, fire_delay 3 ms, use_fov/fov 50 deg/zoom_fov, bone 5, key 6, continuous_fire, always_on; Trigger::step hit-window/reaction/fire-delay/continuous-fire state machine); LabConfig::trigger + presets encode/decode; Runtime trigger_ctrl/trigger_out evaluated on live Scene + MAKCU left-click pulse when connected; Aim page "Triggerbot (ref)" card; aim_tests
 
+## 2026-12-22 (23) - feed budget/telemetry: per-stage timings stage_ms[5] (direct/names/ai/loot/components) + stg= and deferred= in skelfeed status; optional stage_budget_ms in feed_step (ref "8 ms budget per sample": optional stages AI/loot/components deferred once the mandatory stages overrun)
+
