@@ -64,5 +64,27 @@ int main(){try{
     {auto mouse=j;mouse["key"]=2;CHECK(decode(mouse).key==2);mouse["key"]=0;rejects([&]{decode(mouse);});}
     rejects([&]{auto bad=j;bad["dpi"]=800.5;decode(bad);});rejects([&]{auto bad=j;bad["bone"]=7;decode(bad);});rejects([&]{auto bad=j;bad["release_deg"]=1;decode(bad);});rejects([&]{auto bad=j;bad["vertical_ratio"]=nullptr;decode(bad);});
     rejects([&]{auto bad=c;bad.strength=std::numeric_limits<double>::quiet_NaN();validate(bad);});
+    // ref aimbot parity: ignore_downed, ignore_fast (max_target_speed), reaction_ms, switch_delay_ms.
+    { Config x=Config{}; x.enabled=true; x.ignore_downed=true; Scene sx; Target d=target(1,{3,1.8,30}); d.downed=true; sx.targets={d,target(2,{-3,1.8,30})};
+      Controller cx; CHECK(cx.step(sx,x,.016,true,true,false).target==2);
+      x.ignore_downed=false; cx.reset(); CHECK(cx.step(sx,x,.016,true,true,false).target==1);
+      Config f=Config{}; f.enabled=true; f.ignore_fast=true; f.max_target_speed=10; Scene sf; Target fast=target(1,{3,1.8,30}); fast.speed=15; sf.targets={fast,target(2,{-3,1.8,30})};
+      Controller cf; CHECK(cf.step(sf,f,.016,true,true,false).target==2);
+      Config r=Config{}; r.enabled=true; r.reaction_ms=85; Scene sr; sr.targets={target(1,{3,1.8,30})}; Controller cr;
+      int zero=0; for(int i=0;i<6;++i){auto oi=cr.step(sr,r,.016,true,true,false); CHECK(oi.target==1); if(oi.dx==0&&oi.dy==0)++zero;}
+      CHECK(zero==6); auto om=cr.step(sr,r,.016,true,true,false); CHECK(om.dx!=0||om.dy!=0);
+      Config sw=Config{}; sw.enabled=true; sw.switch_delay_ms=389; sw.acquire_deg=30; sw.release_deg=40; sw.half_life_ms=0; sw.half_life_y_ms=0;
+      Scene sws; sws.targets={target(1,{2,1.8,30}),target(2,{-3,1.8,30})}; Controller csw;
+      CHECK(csw.step(sws,sw,.016,true,true,false).target==1); // 1 is closer
+      sws.targets[0].bones[0]=Vec3{5,1.8,30}; sws.targets[1].bones[0]=Vec3{-1,1.8,30}; // 2 now closer, 1 still inside release
+      CHECK(csw.step(sws,sw,.016,true,true,false).target==1); // switch delayed
+      int first_switch = -1; for(int i=0;i<30;++i) { auto oo=csw.step(sws,sw,.016,true,true,false); if (oo.target != 1 && first_switch < 0) first_switch = i; }
+      // first switch at clock 0.400 s >= 0.389 s (loop i = 23); not before (i = 22 -> 0.384 s)
+      CHECK(first_switch == 23 && csw.step(sws,sw,.016,true,true,false).target == 2); }
+    { LabConfig xl; xl.aim.reaction_ms=85; xl.aim.switch_delay_ms=389; xl.aim.ignore_downed=true; xl.aim.ignore_fast=true; xl.aim.max_target_speed=13.9645;
+      auto jx=encode(xl); auto dx=decode(jx); CHECK(encode(dx)==jx && dx.aim.reaction_ms==85 && dx.aim.switch_delay_ms==389 && dx.aim.ignore_downed && dx.aim.ignore_fast && dx.aim.max_target_speed==13.9645);
+      auto jold=j; jold.erase("reaction_ms"); jold.erase("switch_delay_ms"); jold.erase("ignore_downed"); jold.erase("ignore_fast"); jold.erase("max_target_speed");
+      auto dold=decode(jold); CHECK(dold.aim.reaction_ms==0 && dold.aim.switch_delay_ms==0 && !dold.aim.ignore_downed && !dold.aim.ignore_fast && dold.aim.max_target_speed==14.0);
+      rejects([&]{ auto b=jx; b["reaction_ms"]=5000; decode(b); }); rejects([&]{ auto b=jx; b["switch_delay_ms"]=-1; decode(b); }); rejects([&]{ auto b=jx; b["max_target_speed"]=999; decode(b); }); }
     std::cout<<"PASS: virtual targeting, selected bones, filtering, lock hysteresis, calibration, cancellation, bounded simulation and presets\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -44,6 +44,7 @@ inline bool scene_from_snapshot(const Snapshot &s, Scene &scene, double &hfov_de
         t.alive = true;
         t.visible = true;
         t.friendly = e.team; // teammates (Entity.team from PlayerArray slot +0x130) enable skip_friendly
+        t.downed = e.downed; // ref aimbot_ignore_downed uses the stat-table downed flag
         // Vischeck (ref aimbot_vischeck / vischeck_enabled): ray from the camera eye to the head bone
         // against the MVIS map (vischeck::Scene, own BVH + Moller-Trumbore).  No map -> always visible.
         if (vis && eye_world && e.bones.size() > 3) {

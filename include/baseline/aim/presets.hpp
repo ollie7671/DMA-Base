@@ -58,7 +58,7 @@ inline Json encode(const LabConfig& l){
       {"acquire_deg",c.acquire_deg},{"release_deg",c.release_deg},{"deadzone_deg",c.deadzone_deg},{"max_distance",c.max_distance},{"stale_ms",c.stale_ms},
       {"half_life_ms",c.half_life_ms},{"strength",c.strength},{"max_speed_deg_s",c.max_speed_deg_s},{"max_accel_deg_s2",c.max_accel_deg_s2},
       {"dpi",c.dpi},{"max_counts",c.max_counts},{"hip_cm360",c.hip_cm360},{"ads_cm360",c.ads_cm360},{"vertical_ratio",c.vertical_ratio},
-      {"live_aim",l.live_aim},{"abc_enabled",l.abc_enabled},{"abc_curve",l.abc_curve},{"abc_smoothing",l.abc_smoothing},{"abc_strength",l.abc_strength},{"abc_jitter",l.abc_jitter},{"abc_link_strength",l.abc_link_strength},{"predict",c.predict},{"predict_ms",c.predict_ms},{"predict_smoothing",c.predict_smoothing}};
+      {"live_aim",l.live_aim},{"abc_enabled",l.abc_enabled},{"abc_curve",l.abc_curve},{"abc_smoothing",l.abc_smoothing},{"abc_strength",l.abc_strength},{"abc_jitter",l.abc_jitter},{"abc_link_strength",l.abc_link_strength},{"predict",c.predict},{"predict_ms",c.predict_ms},{"predict_smoothing",c.predict_smoothing},{"ignore_downed",c.ignore_downed},{"reaction_ms",c.reaction_ms},{"switch_delay_ms",c.switch_delay_ms},{"ignore_fast",c.ignore_fast},{"max_target_speed",c.max_target_speed}};
 }
 inline LabConfig decode(const Json& j){
     diagnostics::schema(j,"gojiware-virtual-aim");LabConfig l;auto& c=l.aim;
@@ -77,6 +77,7 @@ inline LabConfig decode(const Json& j){
     c.half_life_ms=number("half_life_ms");c.strength=number("strength");c.max_speed_deg_s=number("max_speed_deg_s");c.max_accel_deg_s2=number("max_accel_deg_s2");
     c.dpi=integer("dpi");c.max_counts=integer("max_counts");c.hip_cm360=number("hip_cm360");c.ads_cm360=number("ads_cm360");c.vertical_ratio=number("vertical_ratio");
     l.live_aim=j.value("live_aim",false);l.abc_enabled=j.value("abc_enabled",false);l.abc_curve=j.value("abc_curve",1.0);l.abc_smoothing=j.value("abc_smoothing",0.35);l.abc_strength=j.value("abc_strength",1.0);l.abc_jitter=j.value("abc_jitter",0.0);l.abc_link_strength=j.value("abc_link_strength",true);
-    c.predict=j.value("predict",true);c.predict_ms=j.value("predict_ms",40.0);c.predict_smoothing=j.value("predict_smoothing",0.5);validate(l);return l;
+    c.predict=j.value("predict",true);c.predict_ms=j.value("predict_ms",40.0);c.predict_smoothing=j.value("predict_smoothing",0.5);
+    c.ignore_downed=j.value("ignore_downed",false);c.reaction_ms=j.value("reaction_ms",0.0);c.switch_delay_ms=j.value("switch_delay_ms",0.0);c.ignore_fast=j.value("ignore_fast",false);c.max_target_speed=j.value("max_target_speed",14.0);validate(l);return l;
 }
 }

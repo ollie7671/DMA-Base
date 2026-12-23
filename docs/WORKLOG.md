@@ -1623,3 +1623,5 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-22 (20) - editable ref settings mirror: include/baseline/ui/ref_overrides.hpp (catalog-validated key -> value overrides, JSON load/save, default fallback), Runtime ref_overrides + set_ref_override + persist_ref_overrides (ref-overrides.json), Settings catalog card edit row (key + value + Set) with override count, tests
 
+## 2026-12-22 (21) - ref aimbot parity fields in aim::Config: ignore_downed (aimbot_ignore_downed), ignore_fast + max_target_speed (aimbot_ignore_fast / 13.9645 m/s), reaction_ms (aimbot_reaction_delay 85 ms), switch_delay_ms (aimbot_switch_delay 389 ms; with >0 a better target is only switched to after the delay, 0 keeps original hysteresis); Target.downed/speed; live_scene fills downed from Entity.downed; presets encode/decode with defaults; aim_tests
+
