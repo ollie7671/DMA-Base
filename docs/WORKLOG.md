@@ -1679,3 +1679,25 @@ Still open: which lane/struct ref reads `type_hash` from (needs one in-match ref
 type_hash dword, walk to the owning lane/table). Then GojiWare reads type_hash -> reftags::find -> exact names
 both for containers and for the "Panacea"-type items; `+0xA8` can stay as fallback only.
 
+## 2026-12-23 (7) - live match #2 (ref HTTP): per-instance "H" record holds type_hash; desc-row dword0 = coarse type key
+
+- `/loot` 96-119 rows live: kinds 9 + 19 (kind 5 in earlier match). Confirmed again: no `type_hash` and no `item_id`
+  anywhere in the 0x150 master record (checked every u16/u32 for item rows).
+- Per-instance H record found via `/findmany` on the type_hash dword: `H+0x00` handle, `H+0x04` offset-like,
+  `H+0x0C` offset-like, `H+0x18` **type_hash**, `H+0x1C` offset-like, `H+0x30` {0x80b4a4dd, 0x80809fb7, 0x350}
+  triples. Every hit of a container type_hash in the heap was one of these H records (one per instance; 11/18
+  Folio instances found, 16 Trunk hits etc). H addresses are scattered heap allocations (no fixed stride);
+  **no qword pointer to H found** in 0x1F000000000..0x1FC00000000 or 0x100000000..0x10000000000 (800 MB scanned).
+  Dwords at H+4/H+0xC/H+0x1C look like 32-bit offsets from base 0x1FAF0000000 (0x1FAF0000000+0x1a04d60 read
+  back as a {hash,class,size} triple).
+- **New deterministic key**: the slot at `desc[(h>>13)&0x3FF].base + (h&0x1FFF)*0x20` (desc rows 959..964, stride
+  0x20, same handle->desc scheme as the skeleton pools) has dword0 = `0xC000xxxx`, constant per type_hash
+  (119 rows, 40 type_hashes -> 30 values, type_hash -> value is a function, no type_hash had two values).
+  BUT it is coarser than a name: 0xC00040C4 = Advanced Shield Charge / Inferior Patch Kit / Patch Kit / Shield Charge;
+  0xC00032D4 = Alarmist / Entomologist / Exterminator / Opportunist / Secret Compartment (all one type_hash 0x80a87d3f);
+  0xC0002D84 = Rejected Medical Clearance / Surveillance Mirror / Unstable Diode. So not enough for exact names.
+  Row layout: `[0]=0xC000xxxx, [4],[8]=per-instance random, [0xC]=-1, [0x10]=SObject handle (desc 972), [0x14]=child handle, [0x18]=-1, [0x1C]=0`.
+- Module scan (127 MB, module base 0x7FF77D6A0000): neither type_hash nor 0xC000xxxx appear in static module data.
+- Still open: how ref (or the game) enumerates H / where `item_id` (u16) is read from. Capture saved to
+  ref-live-capture/2026-12-23-ref-match2.
+
