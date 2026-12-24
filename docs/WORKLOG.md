@@ -1733,3 +1733,26 @@ both for containers and for the "Panacea"-type items; `+0xA8` can stay as fallba
 - Tests: 19/19 ctest pass (skeleton_tests incl. test_type_key_lane + hint check); exe copied to
   GojiWare-LATEST.
 
+## 2026-12-23 (10) - live session 3 (ref HTTP, game PID 25420, module base 0x7FF6DB0C0000): type-key is a FAMILY id
+
+- 339 live loot rows, 87 distinct type_hash, 58 distinct desc-slot keys (0xC000xxxx).
+- Re-checked: type_hash -> key is still a function (no type_hash with two keys) and the key of a
+  given type_hash is STABLE across game sessions (e.g. 0x80b4aa5a Trunk -> 0xC00077F4 both times,
+  0x80b4a9af Folio -> 0xC00075D4, 0x80b06749 Strongbox -> 0xC0007844).
+- BUT the key is coarser than the name: several type_hashes share one key (Tick Nest has 3 keys for
+  different type_hashes; Trunk has keys 0xC0008264 and 0xC00077F4) and one key can span several
+  names (0xC00077F4 = Trunk + High-End Strongbox; 0xC00040C4 = 6 med items; 0xC00032D4 = skill
+  cards; 0xC0003944 = ammo/volt; 0xC0002E04 = Dynamic/Volatile Compounds, ...). The earlier "1:1"
+  reading was a small-sample artifact.
+- Refreshed `ref_loot_type_keys.hpp`: rows[] = 46 single-name keys (this session ? session-1 names),
+  ambiguous keys demoted to hints[] (13 keys, category only when all observed names agreed).
+- New single-name keys this session: Cargo Box c0006a9c, Bioprinter c0007634, Arms Cabinet c00076b4,
+  Pinnacle Strongbox c0007ac4, Trunk c0008264, Coffer c00082c4, UESC Supply Crate c000837c/839c,
+  Folio c00086e4, Wall Safe c0008ef4, Extraction Machine c0009cb4, Tick Nest c00033f4/653c;
+  weapons Overrun AR c0004744, V85 Circuit Breaker c0004784, V22 Volt Thrower c0004824,
+  Retaliator LMG c0004c84, V11 Punch c00047a4; consumables Drinkable Cheeseburger c0002f94,
+  Survey Drone Cartridge c0002fe4, Frost Mine c0003f14, Signal Jammer c0004054, Tick Embryo c0005014,
+  UESC Field Gear c0005c54, UESC Gear c001453c (kind 13), Abandoned Gear c0006d54, etc.
+- item_id source still unknown (H-record enumeration unsolved). Session ended before further probes;
+  pool rows revert to free-list pattern in the menu so no post-round probing.
+
