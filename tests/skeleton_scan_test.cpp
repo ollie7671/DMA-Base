@@ -404,6 +404,55 @@ void test_ref_container_tags() {
     }
 }
 
+// Loot type-key lane (ref_loot_type_keys.hpp + item::resolve_type_keys): a loot handle's descriptor
+// slot (desc 959..964, stride 0x20) holds 0xC000xxxx at dword0, constant per ref type_hash; the
+// table maps it to ref's exact container name/category/tier.
+void test_type_key_lane() {
+    using namespace skeleton::item;
+    CHECK(typekey::find(0xC00077F4u) && std::string(typekey::find(0xC00077F4u)->name) == "Trunk");
+    CHECK(typekey::find(0xC0007844u) && std::string(typekey::find(0xC0007844u)->name) == "Strongbox");
+    CHECK(typekey::find(0x12345678u) == nullptr); // not a 0xC000xxxx key
+    const std::uint32_t h = (961u << 13) | 1836u; // live-shaped loot handle: desc 961, index 1836
+    const Address pool = 0x555500000000ULL, dt = 0x555500010000ULL, dbase = 0x555500050000ULL;
+    auto drv = std::make_unique<MapDriver>();
+    auto *m = drv.get();
+    {
+        auto &b = m->blocks[0x100000 + refcore::rva_handle_pool];
+        b.assign(8, 0);
+        std::memcpy(b.data(), &pool, 8);
+    }
+    {
+        auto &b = m->blocks[pool];
+        b.assign(8, 0);
+        std::memcpy(b.data(), &dt, 8);
+    }
+    {
+        auto &row = m->blocks[dt + 961 * 0x40];
+        row.assign(0x40, 0);
+        std::memcpy(row.data() + 8, &dbase, 8);
+        const std::uint32_t stride = 0x20;
+        std::memcpy(row.data() + 0x30, &stride, 4);
+    }
+    {
+        auto &row = m->blocks[dbase + 1836 * 0x20];
+        row.assign(0x20, 0);
+        const std::uint32_t key = 0xC00077F4u;
+        std::memcpy(row.data(), &key, 4);
+    }
+    Backend bk(std::move(drv));
+    State st;
+    Track t;
+    t.handle = h;
+    t.name = "Container";
+    t.category = 0xFF;
+    st.tracks[h] = t;
+    resolve_type_keys(bk, 0x100000, st, 1000.0);
+    const auto it = st.type_keys.find(h);
+    CHECK(it != st.type_keys.end() && it->second == 0xC00077F4u);
+    const auto *row = typekey::find(it->second);
+    CHECK(row && std::string(row->name) == "Trunk" && row->pool_kind == 9 && row->category == 3 && row->tier == 1);
+}
+
 // ref search behavior: mark the nearest unsearched loot track within radius as opened (hidden by
 // the LootStyle::hide_opened rule in draw_entities); already-opened tracks are skipped.
 void test_mark_searched() {
@@ -427,6 +476,7 @@ int main() {
         test_name_fast_path();
         test_stat_probe();
         test_ref_container_tags();
+        test_type_key_lane();
         test_mark_searched();
         const Address base = 0x100000;
         constexpr Address kChunk0 = skeleton::actor_range_start; // 0x1BAD3800000

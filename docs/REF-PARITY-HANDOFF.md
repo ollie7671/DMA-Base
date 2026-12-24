@@ -36,6 +36,12 @@ Docs: `docs/REF-PARITY-MAP.md` (feature status), `docs/REF-PORT-PLAN.md` (ordere
   entries from payload .rdata RVA 0x387178: type_hash -> name/category/tier), then
   container_archetype_name / item_def_name / container_candidate_mode fallback (Container if
   unknown). Stale duplicate positions collapsed.
+- Loot exact container names (2026-12-23, offline from live ref /loot): a loot handle's descriptor
+  slot (desc=(h>>13)&0x3FF, idx=h&0x1FFF, the 0x20-stride component family) has dword0 =
+  0xC000xxxx, constant per ref type_hash.  `ref_loot_type_keys.hpp` maps key -> ref /loot
+  name/category/tier/is_item (23 keys harvested live, containers 1:1).  `item::resolve_type_keys`
+  reads the key (budget 12 handles/tick, desc rows cached 2 s) and the publish step overrides the
+  coarse record+0xA8 label; status shows `lootkey=<resolved>/<keys read> lootkr=<reads>`.
 - Loot catalogue menu (2500 dedup groups, search/type/tier, per-item on/off, favourites with
   colour/size/style), configs page (auto-save toggle -> loot-config.json, named configs,
   share/import JSON).

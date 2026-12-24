@@ -659,6 +659,8 @@ inline std::string feed_status(const FeedState &st, bool cam) {
            " lootlane=" + (st.loot.lane.ok ? hex_str(st.loot.lane.cipher) + "/" + hex_str(st.loot.lane.stub) : std::string("-")) +
            " lootdef=" + std::to_string(st.loot.decor) + " lootunk=" + std::to_string(st.loot.unknown) +
            " lootev=" + std::to_string(st.loot.evals) +
+           " lootkey=" + std::to_string(st.loot.key_resolved) + "/" + std::to_string(st.loot.type_keys.size()) +
+           " lootkr=" + std::to_string(st.loot.key_reads) +
            " win=" + [&] { char wb[24]; std::snprintf(wb, sizeof wb, "0x%llx", static_cast<unsigned long long>(st.window_start)); return std::string(wb); }() +
            " autowin=" + std::to_string(st.auto_window) +
            " hunt=" + (st.hunt_cursor ? [&] { char hb[24]; std::snprintf(hb, sizeof hb, "0x%llx", static_cast<unsigned long long>(st.hunt_cursor)); return std::string(hb); }() : std::string("-"));

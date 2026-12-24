@@ -23,6 +23,7 @@
 #include "baseline/games/loot_names.hpp"
 #include "baseline/games/ref_core.hpp"
 #include "baseline/games/ref_container_tags.hpp"
+#include "baseline/games/ref_loot_type_keys.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -100,6 +101,14 @@ struct State {
     std::vector<std::uint8_t> sample;                      // sampled loot-kind records for lane discovery
     std::size_t sample_n = 0;
     std::unordered_map<std::uint32_t, Track> tracks;
+    // Type-key lane: desc-slot dword0 (0xC000xxxx, constant per ref type_hash) -> ref_loot_type_keys.hpp.
+    std::uint64_t pool = 0, desc_table = 0;
+    bool meta_ok = false;
+    double meta_ms = -1e9;
+    struct TypeDesc { std::uint64_t base = 0; std::uint32_t stride = 0, id = 0; bool ok = false; double ms = -1e9; };
+    std::array<TypeDesc, 0x400> tdesc{};
+    std::unordered_map<std::uint32_t, std::uint32_t> type_keys; // handle -> key (absent = not resolved yet)
+    int key_resolved = 0, key_reads = 0;
     std::vector<Entity> entities;
     int live = 0, decor = 0, unknown = 0, evals = 0, lane_fails = 0, scanned = 0;
 };
@@ -253,6 +262,94 @@ inline std::string mark_searched(State &st, const float pos[3], float radius) {
     return best->name;
 }
 
+// Type-key lane (ref_loot_type_keys.hpp): for a loot handle h the descriptor slot
+//   desc[(h>>13)&0x3FF] row (base + (h&0x1FFF)*stride, 0x20-byte component family)
+// has dword0 = 0xC000xxxx, constant per ref type_hash.  Budgeted: at most key_budget handles and
+// their descriptor rows per tick; descriptor rows cached 2 s.  Reading the key lets the publish
+// step override the coarse record+0xA8 name with ref's exact container name.
+inline constexpr int key_budget = 12;
+
+inline void resolve_type_keys(Backend &backend, Address base, State &st, double now) {
+    if (!st.meta_ok || now - st.meta_ms > header_refresh_ms) {
+        if (now - st.meta_ms < 200.0) return; // at most one meta attempt per 200 ms
+        st.meta_ms = now;
+        std::vector<Read> r;
+        r.emplace_back(base + refcore::rva_handle_pool, 8u);
+        scatter(backend, r);
+        if (!r[0].ok() || r[0].data.size() < 8) return;
+        std::uint64_t pool = 0;
+        std::memcpy(&pool, r[0].data.data(), 8);
+        if (pool < 0x10000ULL) return;
+        std::vector<Read> r2;
+        r2.emplace_back(pool, 8u);
+        scatter(backend, r2);
+        if (!r2[0].ok() || r2[0].data.size() < 8) return;
+        std::uint64_t dt = 0;
+        std::memcpy(&dt, r2[0].data.data(), 8);
+        if (dt < 0x10000ULL) return;
+        st.pool = pool;
+        st.desc_table = dt;
+        st.meta_ok = true;
+    }
+    std::vector<std::uint32_t> need;
+    for (const auto &kv : st.tracks) {
+        if (need.size() >= static_cast<std::size_t>(key_budget)) break;
+        if (st.type_keys.find(kv.first) == st.type_keys.end()) need.push_back(kv.first);
+    }
+    if (need.empty()) return;
+    std::vector<std::uint32_t> descs;
+    for (const std::uint32_t h : need) {
+        const std::uint32_t d = refcore::split_handle(h).desc;
+        if (d >= st.tdesc.size()) continue;
+        const auto &e = st.tdesc[d];
+        if (e.ok && now - e.ms < 2000.0) continue;
+        if (std::find(descs.begin(), descs.end(), d) == descs.end()) descs.push_back(d);
+    }
+    if (!descs.empty()) {
+        std::vector<Read> rs;
+        rs.reserve(descs.size());
+        for (const std::uint32_t d : descs)
+            rs.emplace_back(st.desc_table + std::uint64_t(d) * refcore::desc_stride, refcore::desc_stride);
+        scatter(backend, rs);
+        for (std::size_t k = 0; k < descs.size(); ++k) {
+            auto &e = st.tdesc[descs[k]];
+            if (k >= rs.size() || !rs[k].ok() || rs[k].data.size() < refcore::desc_stride) {
+                e.ok = false;
+                e.ms = -1e9;
+                continue;
+            }
+            const auto pd = refcore::parse_desc(rs[k].data.data());
+            e.base = pd.base;
+            e.stride = pd.stride;
+            e.id = pd.id;
+            e.ms = now;
+            // Loot handles live in the 0x20-stride component family (desc rows ~959..964 live).
+            e.ok = refcore::desc_ok(pd) && pd.stride == 0x20u;
+        }
+    }
+    std::vector<std::uint32_t> cand;
+    for (const std::uint32_t h : need) {
+        const auto hr = refcore::split_handle(h);
+        if (hr.desc >= st.tdesc.size()) continue;
+        if (!st.tdesc[hr.desc].ok) continue;
+        cand.push_back(h);
+    }
+    if (cand.empty()) return;
+    std::vector<Read> rs;
+    rs.reserve(cand.size());
+    for (const std::uint32_t h : cand) {
+        const auto hr = refcore::split_handle(h);
+        const auto &e = st.tdesc[hr.desc];
+        rs.emplace_back(e.base + std::uint64_t(hr.index) * e.stride, 4u);
+    }
+    scatter(backend, rs);
+    for (std::size_t k = 0; k < cand.size(); ++k) {
+        ++st.key_reads;
+        if (k >= rs.size() || !rs[k].ok() || rs[k].data.size() < 4) continue;
+        st.type_keys.emplace(cand[k], u32(rs[k].data.data(), 0)); // non-0xC000xxxx -> no table name
+    }
+}
+
 // One feed tick: refresh the master header once per second, scan rec_slice records round-robin,
 // discover/repair the position lane, update tracks with expiry and publish loot entities.
 inline void step(Backend &backend, Address base, State &st, double now) {
@@ -260,6 +357,7 @@ inline void step(Backend &backend, Address base, State &st, double now) {
     st.live = 0;
     st.decor = 0;
     st.unknown = 0;
+    st.key_resolved = 0;
 
     // 1. Master table header: ptr@+8, stride@+0x10, count@+0x14.
     if (!st.header_ok || now - st.header_ms > header_refresh_ms) {
@@ -332,6 +430,8 @@ inline void step(Backend &backend, Address base, State &st, double now) {
                 ++fails;
                 continue;
             }
+            // Newly seen handle: drop any cached type key (a recycled slot may be a new type).
+            if (st.tracks.find(handle) == st.tracks.end()) st.type_keys.erase(handle);
             Track t;
             t.handle = handle;
             t.pool_kind = kind;
@@ -367,6 +467,9 @@ inline void step(Backend &backend, Address base, State &st, double now) {
         }
     }
 
+    // 3b. Resolve the ref type-key (desc-slot dword0) for new loot handles (budgeted).
+    if (st.lane.ok) resolve_type_keys(backend, base, st, now);
+
     // 4. Expire stale tracks and publish loot entities.
     for (auto it = st.tracks.begin(); it != st.tracks.end();) {
         if (now - it->second.seen_ms > track_timeout_ms)
@@ -379,21 +482,26 @@ inline void step(Backend &backend, Address base, State &st, double now) {
     std::unordered_map<std::uint64_t, int> seen_pos;
     for (const auto &kv : st.tracks) {
         const Track &t = kv.second;
+        // Exact ref type-key name (desc-slot dword0 -> ref_loot_type_keys.hpp): overrides the coarse
+        // record+0xA8 label for containers and any item whose key is unambiguous.
+        const typekey::Row *kr = nullptr;
+        if (const auto kit = st.type_keys.find(t.handle); kit != st.type_keys.end()) kr = typekey::find(kit->second);
+        if (kr) ++st.key_resolved;
         // Collapse stale master-pool duplicates (same def/tag at the same quantised position).
         const std::uint64_t dk = (std::uint64_t(t.def ? t.def : t.a8_unused) << 32) ^ (std::uint64_t(int(std::lround(t.pos[0] * 2.f)) & 0xFFFFF) << 12) ^ (std::uint64_t(int(std::lround(t.pos[1] * 2.f)) & 0xFFF) << 24) ^ std::uint64_t(int(std::lround(t.pos[2] * 2.f)) & 0xFFF);
         if (!seen_pos.emplace(dk, 1).second) continue;
-        if (t.def) ++st.decor;
+        if (t.def || kr) ++st.decor;
         else if (t.category == 0xFF) ++st.unknown;
         Entity e;
         e.id = loot_entity_id_base | static_cast<std::uint64_t>(t.handle);
         e.kind = EntityKind::Loot;
         e.label = "loot";
-        e.name = t.name;
+        e.name = kr ? kr->name : t.name;
         e.def = t.def;
         e.item_id = t.item_id;
-        e.category = t.category;
-        e.tier = t.tier;
-        e.is_item = t.is_item;
+        e.category = kr ? kr->category : t.category;
+        e.tier = kr ? kr->tier : t.tier;
+        e.is_item = kr ? (kr->is_item != 0) : t.is_item;
         e.opened = t.opened;
         e.feet = ::baseline::Vec3{t.pos[0], t.pos[1], t.pos[2]};
         e.head = ::baseline::Vec3{t.pos[0], t.pos[1], t.pos[2] + 0.35f};

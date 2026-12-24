@@ -1701,3 +1701,24 @@ both for containers and for the "Panacea"-type items; `+0xA8` can stay as fallba
 - Still open: how ref (or the game) enumerates H / where `item_id` (u16) is read from. Capture saved to
   ref-live-capture/2026-12-23-ref-match2.
 
+## 2026-12-23 (8) - offline: container exact names via loot type-key lane (desc slot dword0)
+
+- New `include/baseline/games/ref_loot_type_keys.hpp`: 23 keys harvested live from ref /loot
+  (desc-slot dword0 0xC000xxxx -> ref name / category / tier / is_item / pool_kind). Containers
+  are 1:1 (Strongbox 0xC0007844, Coffer 0xC0007754, Folio 0xC00075D4, Trunk 0xC00077F4,
+  Tool Cart 0xC0007714, Munitions Crate 0xC00076A4, Core Storage 0xC0007544, Medical Cabinet
+  0xC0007664, Fire Equipment Cabinet 0xC00075A4, Arms Locker 0xC0007834, DCON 0xC000ACE4,
+  Master Code Post (Red) 0xC000665C, Tick Nest 0xC000656C, UESC Drone Salvage 0xC000DFCC);
+  a few unambiguous items too (Sparkleaf 0xC0003B24, Dynamic Compounds 0xC0002E04, ...).
+  Ambiguous item keys (e.g. 0xC00040C4 -> 4 names) are deliberately not listed -> old fallback.
+- `item::resolve_type_keys`: budgeted (12 handles/tick) read of the desc row (same
+  desc/(h>>13)&0x3FF + (h&0x1FFF)*0x20 scheme as the skeleton component pools; desc table
+  via base+rva_handle_pool -> pool -> desc_table) -> dword0 key; desc rows cached 2 s;
+  freshly-seen handles drop their cached key (slot reuse).  Publish step overrides the coarse
+  record+0xA8 name/category/tier/is_item when the key is in the table.  Status:
+  `lootkey=resolved/keys lootkr=reads`.
+- Test: `test_type_key_lane` (fake desc table -> desc 961 slot -> 0xC00077F4 -> Trunk).
+- Offline only (ref not running at write time): live validation pending next match; key stability
+  across game restarts unverified (same-session check passed: 0xC0007844 Strongbox / 0xC00075D4
+  Folio matched in two matches).
+
