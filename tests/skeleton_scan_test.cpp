@@ -412,6 +412,8 @@ void test_type_key_lane() {
     CHECK(typekey::find(0xC00077F4u) && std::string(typekey::find(0xC00077F4u)->name) == "Trunk");
     CHECK(typekey::find(0xC0007844u) && std::string(typekey::find(0xC0007844u)->name) == "Strongbox");
     CHECK(typekey::find(0x12345678u) == nullptr); // not a 0xC000xxxx key
+    // Ambiguous item key: no name (several items share it) but the category is consistent.
+    CHECK(typekey::find(0xC00040C4u) == nullptr && typekey::hint(0xC00040C4u) && typekey::hint(0xC00040C4u)->category == 3);
     const std::uint32_t h = (961u << 13) | 1836u; // live-shaped loot handle: desc 961, index 1836
     const Address pool = 0x555500000000ULL, dt = 0x555500010000ULL, dbase = 0x555500050000ULL;
     auto drv = std::make_unique<MapDriver>();

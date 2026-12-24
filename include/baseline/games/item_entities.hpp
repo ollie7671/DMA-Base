@@ -485,7 +485,11 @@ inline void step(Backend &backend, Address base, State &st, double now) {
         // Exact ref type-key name (desc-slot dword0 -> ref_loot_type_keys.hpp): overrides the coarse
         // record+0xA8 label for containers and any item whose key is unambiguous.
         const typekey::Row *kr = nullptr;
-        if (const auto kit = st.type_keys.find(t.handle); kit != st.type_keys.end()) kr = typekey::find(kit->second);
+        const typekey::Hint *kh = nullptr;
+        if (const auto kit = st.type_keys.find(t.handle); kit != st.type_keys.end()) {
+            kr = typekey::find(kit->second);
+            if (!kr) kh = typekey::hint(kit->second); // ambiguous item key: category hint only
+        }
         if (kr) ++st.key_resolved;
         // Collapse stale master-pool duplicates (same def/tag at the same quantised position).
         const std::uint64_t dk = (std::uint64_t(t.def ? t.def : t.a8_unused) << 32) ^ (std::uint64_t(int(std::lround(t.pos[0] * 2.f)) & 0xFFFFF) << 12) ^ (std::uint64_t(int(std::lround(t.pos[1] * 2.f)) & 0xFFF) << 24) ^ std::uint64_t(int(std::lround(t.pos[2] * 2.f)) & 0xFFF);
@@ -499,7 +503,7 @@ inline void step(Backend &backend, Address base, State &st, double now) {
         e.name = kr ? kr->name : t.name;
         e.def = t.def;
         e.item_id = t.item_id;
-        e.category = kr ? kr->category : t.category;
+        e.category = kr ? kr->category : (kh ? kh->category : t.category);
         e.tier = kr ? kr->tier : t.tier;
         e.is_item = kr ? (kr->is_item != 0) : t.is_item;
         e.opened = t.opened;

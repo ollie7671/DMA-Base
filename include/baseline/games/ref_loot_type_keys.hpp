@@ -63,4 +63,29 @@ inline const Row *find(std::uint32_t key) {
     return nullptr;
 }
 
+// Ambiguous keys: several item names share one key (ref's type_hash is coarse for these - e.g.
+// 0xC00040C4 = Advanced Shield Charge / Patch Kit / Inferior Patch Kit / Shield Charge).
+// Only the category is listed, and only when every observed name for that key agreed on it;
+// the name stays with the old record-word heuristics / generic "Loot".
+struct Hint {
+    std::uint32_t key;
+    std::uint8_t category;
+};
+inline constexpr Hint hints[] = {
+    {0xC0003194u, 3}, // Fractal Circuit / Paradox Circuit (observed category 3)
+    {0xC00032D4u, 1}, // Alarmist / Entomologist / Exterminator / Opportunist / Secret Compartment (+Afterburner/Trick Reload/...)
+    {0xC0003604u, 1}, // Mechanized Holsters / Tag!
+    {0xC0003944u, 0}, // Volt Battery / Volt Cell
+    {0xC0003BBCu, 1}, // Finish the Job / Adrenal Converter / Balancing Act / Heat Siphon / Panic Response / Parting Gift
+    {0xC0004094u, 3}, // Cardio Kick / Energy Amp / Inferior Cardio Kick
+    {0xC00040C4u, 3}, // Advanced Shield Charge / Inferior Patch Kit / Patch Kit / Shield Charge
+};
+
+inline const Hint *hint(std::uint32_t key) {
+    if (!valid_key(key)) return nullptr;
+    for (const auto &h : hints)
+        if (h.key == key) return &h;
+    return nullptr;
+}
+
 } // namespace baseline::skeleton::item::typekey
