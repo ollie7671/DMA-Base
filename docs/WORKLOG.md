@@ -1639,3 +1639,43 @@ Coverage on ref captures: 365/611 loot rows hit; 34/35 container category+tier m
 
 ## 2026-12-23 (5) - ref live HTTP oracle inspection (ref running locally 127.0.0.1:27183, game pid 26928): captured 2026-12-23-ref-match (loot 333, kinds 5/9/19, players 3, ai incl Tick Queen). Findings: (a) ref loot pool kinds = 5 (Tick Nest), 9, 19 -> loot_kind() now includes 5; (b) ref name = type_hash (0x80B4AA5A Trunk etc., ref 351 table) for containers and item_id (e.g. 2657 Sparkleaf) for items; NEITHER is in the 0x150 record: record+0xA8 is a coarser TSV def_tag (e.g. 0x80aeb969 -> Trunk for Coffer/Core Storage/Trunk/ToolCart), +0xBC u16 is not an item id (reverted unknown-a8 item fallback); (c) located the loot instance ECS object H in memory [H+0]=handle (== rec+0x4C), H+0x18=type_hash, H+0x34 component header {0x80b4aa7a,0x80809fb7,0x370}, H+0x6C {0x80b4aa8e,0x8080acf1,0x1220} (found via /findmany for type_hash); no pointer from record/SObject to H, no discriminating dword in record/SObject; (d) /info fields: relation 0x52, squad 0x38, lifestate 0x1D0, downed 0x74 (class 0x80803936, field 0x2F247BFF, downed_tag 0x3997FB0E), camera_rva 0x389B43A0, vp_rva 0x389B4460; (e) /ai names added: Tick Queen (def 0x80A97490), UESC Scout (def 0x80A97676 hash 0xF87F7F06). Note: don't run MemProcFS (FPGA) while ref runs; use ref HTTP only.
 
+## 2026-12-23 (6) - ref loot naming internals decoded (static, from payload decompile)
+
+Goal: find where ref gets `/loot` `type_hash` + `item_id` so GojiWare can name containers/items exactly.
+
+What ref's loot code does (payload VA, image base 0x180000000):
+- `FUN_1801a4990(state, records_base, stride=0x150, ...)` walks the loot lane. Per 0x150 record:
+  `+0x04` flags, `+0x08` kind byte (bitmask 0x82200 = kinds 9/13/19 -> `loot_kind`), `+0x4C` handle,
+  `+0x0C` SObject self-handle.  The per-record RANDOM key used for position decrypt is read as
+  `u32(record + *(u32*)(state + 0x2a5))` and fed to the key-eval `FUN_1801cd170(state + 0x2d8, key, ...)`;
+  `FUN_180187240` XORs the 4 dwords at `record + *(u32*)(state+0x1524)` with that key and requires w==1.0f.
+  So state+0x2a5 = resolved offset of ref's "xor_key" (the value `/entities` calls xor_key), NOT type_hash.
+- Offsets are runtime-resolved: `FUN_1801834e0` scans record dwords (step 4) keeping candidates where
+  `FUN_1801cca00(u32)` passes (it is a range check: 0xFFF < v < *(u32*)0x180ccd2e4 (default 0x40000000)),
+  then scores candidates by whether the position XOR yields w==1 and finite coords. `FUN_18003e720` is just
+  `return *p`. So the "self-healing" is: candidate scan + validation, stored in state fields.
+- ref's loot cache rows used by the JSON writer (`FUN_180220650`, `/loot` + `/world`) are 0x90 bytes:
+  `+0x18` handle, `+0x1C` type_hash, `+0x62` item_id (u16), `+0x64` pool_kind, `+0x65` name[32], `+0x85` category,
+  `+0x86` tier, `+0x87` is_item, `+0x88` opened.
+- Name table = 352-entry sorted array at VA 0x18049caa0 (stride 0x18) binary-searched by type_hash (the
+  351-entry `ref_reftable.json`, includes AI hashes e.g. 0x80A636E6 "UESC Gear" and container hashes).
+  `FUN_18018a670` logs to `events` using a 25-entry table at 0x1804a0c70 for exfil/throwable hashes.
+- 0x28-byte candidate entries processed in `FUN_1801a4990` (vector at local_488) have `[0]=type_hash`,
+  `[1]=handle (low byte = kind)`, `[2..4]=pos`, `[5]=extra`. Loot row writes to the 0x90 row happen from
+  these candidates (via 0xf0 "def" cache `plVar43` keyed by FNV1a(type_hash) in state[0xe4]).
+- Empirically: the 0x150 record (master pool 0x1FAEF3AEE80 from RVA 0x34600F20, desc 972) contains NO field
+  equal to ref's type_hash in a match (checked all byte offsets across 338 loot rows: zero hits vs 437 known
+  hashes; also `+0xA8` is a coarse per-prefab hash shared by Coffer/Core Storage/Trunk, differs per Folio
+  instance -> not type level). So type_hash comes from a different lane/struct than the 0x150 record.
+- Live match 2026-12-23: `/loot` 338 rows = kinds 9:96, 19:196, 5:46 (kind 5 = Tick Nest, already added to
+  `loot_kind`). Our `loot_items` table matches ref's item ids (Sparkleaf 2657). Tallies: `/entities` 4 players
+  (Rook), `/ai` 18 seen.
+- H-struct found via `/findmany` on type_hash: per-instance heap object with `handle` at H+0x00 and
+  `type_hash` at H+0x18 (two instances of one hash are 0x7570 apart -> one is a 0x7570-stride table?),
+  followed by {hash,class,size} triples like {0x80b4aa7a,0x80809fb7,0x370}. No pointer to H found in the
+  heap scan (searched qword of H-address) -> linkage still unknown.
+
+Still open: which lane/struct ref reads `type_hash` from (needs one in-match ref-HTTP probe: search for the
+type_hash dword, walk to the owning lane/table). Then GojiWare reads type_hash -> reftags::find -> exact names
+both for containers and for the "Panacea"-type items; `+0xA8` can stay as fallback only.
+
