@@ -409,7 +409,7 @@ void test_ref_container_tags() {
 // table maps it to ref's exact container name/category/tier.
 void test_type_key_lane() {
     using namespace skeleton::item;
-    CHECK(typekey::find(0xC00077F4u) && std::string(typekey::find(0xC00077F4u)->name) == "Trunk");
+    CHECK(typekey::find(0xC0008264u) && std::string(typekey::find(0xC0008264u)->name) == "Trunk");
     CHECK(typekey::find(0xC0007844u) && std::string(typekey::find(0xC0007844u)->name) == "Strongbox");
     CHECK(typekey::find(0x12345678u) == nullptr); // not a 0xC000xxxx key
     // Ambiguous item key: no name (several items share it) but the category is consistent.
@@ -438,7 +438,7 @@ void test_type_key_lane() {
     {
         auto &row = m->blocks[dbase + 1836 * 0x20];
         row.assign(0x20, 0);
-        const std::uint32_t key = 0xC00077F4u;
+        const std::uint32_t key = 0xC0008264u;
         std::memcpy(row.data(), &key, 4);
     }
     Backend bk(std::move(drv));
@@ -450,7 +450,7 @@ void test_type_key_lane() {
     st.tracks[h] = t;
     resolve_type_keys(bk, 0x100000, st, 1000.0);
     const auto it = st.type_keys.find(h);
-    CHECK(it != st.type_keys.end() && it->second == 0xC00077F4u);
+    CHECK(it != st.type_keys.end() && it->second == 0xC0008264u);
     const auto *row = typekey::find(it->second);
     CHECK(row && std::string(row->name) == "Trunk" && row->pool_kind == 9 && row->category == 3 && row->tier == 1);
 }

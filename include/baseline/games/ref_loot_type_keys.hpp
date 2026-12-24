@@ -13,6 +13,10 @@
 // rest fall back to the record-word heuristics in item::classify.
 //
 // Values (name/category/tier/is_item/pool_kind) are ref's own /loot fields for that key.
+// UPDATED 2026-12-23 session 3 (PID 25420, 339 rows, 87 type_hashes): the key is a FAMILY id
+// (function of the type_hash, stable across sessions, several type_hashes can share one key).
+// Keys whose observed names disagreed (e.g. 0xC00077F4 = Trunk + High-End Strongbox) were moved
+// out of rows[] to hints (category only).  New single-name keys from this session were added.
 #include <cstdint>
 
 namespace baseline::skeleton::item::typekey {
@@ -27,31 +31,52 @@ struct Row {
 };
 
 inline constexpr Row rows[] = {
-    // Containers - unambiguous 1:1 with the ref name.
-    {0xC0007844u, "Strongbox", 2, 3, 0, 9},
-    {0xC0007754u, "Coffer", 2, 3, 0, 9},
-    {0xC00075D4u, "Folio", 2, 3, 0, 9},
-    {0xC00077F4u, "Trunk", 3, 1, 0, 9},
-    {0xC0007714u, "Tool Cart", 3, 1, 0, 9},
-    {0xC00076A4u, "Munitions Crate", 0, 1, 0, 9},
-    {0xC0007544u, "Core Storage", 4, 0, 0, 9},
-    {0xC0007664u, "Medical Cabinet", 4, 0, 0, 9},
-    {0xC00075A4u, "Fire Equipment Cabinet", 4, 0, 0, 9},
-    {0xC0007834u, "Arms Locker", 1, 2, 0, 9},
-    {0xC000ACE4u, "DCON", 4, 0, 0, 9},
-    {0xC000665Cu, "Master Code Post (Red)", 4, 0, 0, 9},
-    {0xC000656Cu, "Tick Nest", 4, 0, 0, 5},
-    {0xC000DFCCu, "UESC Drone Salvage", 1, 2, 0, 13},
-    // Lootable objects / items whose key was consistent across every live sample.
-    {0xC0005194u, "UESC Gear", 1, 2, 0, 19},
-    {0xC0004B44u, "Spore Sample", 3, 0, 1, 19},
-    {0xC0003B24u, "Sparkleaf", 3, 1, 1, 19},
-    {0xC0002E04u, "Dynamic Compounds", 3, 1, 1, 19},
-    {0xC0002E54u, "Data Card [300 EB]", 2, 2, 1, 19},
+    {0xC0002F94u, "Drinkable Cheeseburger", 2, 2, 1, 19},
+    {0xC0002FE4u, "Survey Drone Cartridge", 2, 2, 1, 19},
+    {0xC00033F4u, "Tick Nest", 4, 0, 0, 5},
     {0xC000338Cu, "Coordinate Datapad", 3, 0, 1, 19},
     {0xC0003584u, "8XS Base Pack", 1, 1, 1, 19},
+    {0xC0003B24u, "Sparkleaf", 3, 1, 1, 19},
+    {0xC0003B94u, "Reinforced Shields V1", 1, 1, 1, 19},
+    {0xC0003F14u, "Frost Mine", 3, 1, 1, 19},
+    {0xC0004054u, "Signal Jammer", 3, 1, 1, 19},
     {0xC000408Cu, "Advanced Ammo Crate", 3, 2, 1, 19},
+    {0xC0004744u, "Overrun AR", 1, 0, 1, 19},
+    {0xC0004784u, "V85 Circuit Breaker", 1, 0, 1, 19},
     {0xC00047A4u, "V11 Punch", 1, 0, 1, 19},
+    {0xC0004824u, "V22 Volt Thrower", 1, 0, 1, 19},
+    {0xC0004B44u, "Spore Sample", 3, 0, 1, 19},
+    {0xC0004C84u, "Retaliator LMG", 1, 0, 1, 19},
+    {0xC0005014u, "Tick Embryo", 4, 0, 0, 19},
+    {0xC0005194u, "UESC Gear", 1, 2, 0, 19},
+    {0xC0005C54u, "UESC Field Gear", 1, 2, 0, 19},
+    {0xC000653Cu, "Tick Nest", 4, 0, 0, 5},
+    {0xC000656Cu, "Tick Nest", 4, 0, 0, 5},
+    {0xC000665Cu, "Master Code Post (Red)", 4, 0, 0, 9},
+    {0xC0006A9Cu, "Cargo Box", 3, 1, 0, 9},
+    {0xC0006D54u, "Abandoned Gear", 2, 4, 0, 19},
+    {0xC0007544u, "Core Storage", 4, 0, 0, 9},
+    {0xC00075A4u, "Fire Equipment Cabinet", 4, 0, 0, 9},
+    {0xC00075D4u, "Folio", 2, 3, 0, 9},
+    {0xC0007634u, "Bioprinter", 4, 0, 0, 9},
+    {0xC0007664u, "Medical Cabinet", 4, 0, 0, 9},
+    {0xC00076A4u, "Munitions Crate", 0, 1, 0, 9},
+    {0xC00076B4u, "Arms Cabinet", 1, 2, 0, 9},
+    {0xC0007714u, "Tool Cart", 3, 1, 0, 9},
+    {0xC0007754u, "Coffer", 2, 3, 0, 9},
+    {0xC0007834u, "Arms Locker", 1, 2, 0, 9},
+    {0xC0007844u, "Strongbox", 2, 3, 0, 9},
+    {0xC0007AC4u, "Pinnacle Strongbox", 2, 5, 0, 9},
+    {0xC0008264u, "Trunk", 3, 1, 0, 9},
+    {0xC00082C4u, "Coffer", 2, 3, 0, 9},
+    {0xC000837Cu, "UESC Supply Crate", 3, 1, 0, 9},
+    {0xC000839Cu, "UESC Supply Crate", 3, 1, 0, 9},
+    {0xC00086E4u, "Folio", 2, 3, 0, 9},
+    {0xC0008EF4u, "Wall Safe", 2, 3, 0, 9},
+    {0xC0009CB4u, "Extraction Machine", 4, 0, 0, 9},
+    {0xC000ACE4u, "DCON", 4, 0, 0, 9},
+    {0xC000DFCCu, "UESC Drone Salvage", 1, 2, 0, 13},
+    {0xC001453Cu, "UESC Gear", 1, 2, 0, 13},
 };
 
 inline bool valid_key(std::uint32_t key) { return (key & 0xFFFF0000u) == 0xC0000000u; }
@@ -72,13 +97,19 @@ struct Hint {
     std::uint8_t category;
 };
 inline constexpr Hint hints[] = {
-    {0xC0003194u, 3}, // Fractal Circuit / Paradox Circuit (observed category 3)
-    {0xC00032D4u, 1}, // Alarmist / Entomologist / Exterminator / Opportunist / Secret Compartment (+Afterburner/Trick Reload/...)
-    {0xC0003604u, 1}, // Mechanized Holsters / Tag!
-    {0xC0003944u, 0}, // Volt Battery / Volt Cell
-    {0xC0003BBCu, 1}, // Finish the Job / Adrenal Converter / Balancing Act / Heat Siphon / Panic Response / Parting Gift
-    {0xC0004094u, 3}, // Cardio Kick / Energy Amp / Inferior Cardio Kick
-    {0xC00040C4u, 3}, // Advanced Shield Charge / Inferior Patch Kit / Patch Kit / Shield Charge
+    {0xC0002D84u, 2},
+    {0xC0002E04u, 3},
+    {0xC0002E54u, 2},
+    {0xC0003194u, 3},
+    {0xC00031C4u, 3},
+    {0xC00032D4u, 1},
+    {0xC0003604u, 1},
+    {0xC0003944u, 0},
+    {0xC0003BBCu, 1},
+    {0xC0003F44u, 3},
+    {0xC0004094u, 3},
+    {0xC00040C4u, 3},
+    {0xC0004764u, 1},
 };
 
 inline const Hint *hint(std::uint32_t key) {
