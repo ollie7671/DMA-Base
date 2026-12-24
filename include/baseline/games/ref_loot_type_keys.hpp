@@ -13,10 +13,13 @@
 // rest fall back to the record-word heuristics in item::classify.
 //
 // Values (name/category/tier/is_item/pool_kind) are ref's own /loot fields for that key.
-// UPDATED 2026-12-23 session 3 (PID 25420, 339 rows, 87 type_hashes): the key is a FAMILY id
-// (function of the type_hash, stable across sessions, several type_hashes can share one key).
-// Keys whose observed names disagreed (e.g. 0xC00077F4 = Trunk + High-End Strongbox) were moved
-// out of rows[] to hints (category only).  New single-name keys from this session were added.
+// UPDATED 2026-12-23 live session 4 (same game process, 640-row /loot sample) - keys are FRAGILE
+// family labels: with the larger sample four previous single-name keys turned out to span more
+// names (0xC0004054 Signal Jammer -> +Anti-Virus Pack, 0xC000408C Advanced Ammo Crate -> Ammo/
+// Enhanced Ammo Crate, 0xC0004744 Overrun AR -> +Longshot, 0xC0004C84 Retaliator LMG -> +Demolition
+// HMG) and were demoted to hints.  rows[] is the union (across sessions) of keys whose observed
+// names only ever agreed; anything still ambiguous gets a category hint only.  Treat rows[] as
+// best-effort: a name can still be one member of an unseen family.
 #include <cstdint>
 
 namespace baseline::skeleton::item::typekey {
@@ -31,20 +34,24 @@ struct Row {
 };
 
 inline constexpr Row rows[] = {
+    {0xC0002E14u, "UESC Cert", 4, 5, 1, 19},
     {0xC0002F94u, "Drinkable Cheeseburger", 2, 2, 1, 19},
     {0xC0002FE4u, "Survey Drone Cartridge", 2, 2, 1, 19},
-    {0xC00033F4u, "Tick Nest", 4, 0, 0, 5},
+    {0xC0002FFCu, "Lockbox Key", 4, 1, 1, 19},
     {0xC000338Cu, "Coordinate Datapad", 3, 0, 1, 19},
+    {0xC00033F4u, "Tick Nest", 4, 0, 0, 5},
     {0xC0003584u, "8XS Base Pack", 1, 1, 1, 19},
+    {0xC0003964u, "Inferior Self-Revive", 3, 0, 1, 19},
     {0xC0003B24u, "Sparkleaf", 3, 1, 1, 19},
     {0xC0003B94u, "Reinforced Shields V1", 1, 1, 1, 19},
+    {0xC0003BD4u, "Tarax Seed", 3, 2, 1, 19},
     {0xC0003F14u, "Frost Mine", 3, 1, 1, 19},
-    {0xC0004054u, "Signal Jammer", 3, 1, 1, 19},
-    {0xC000408Cu, "Advanced Ammo Crate", 3, 2, 1, 19},
-    {0xC0004744u, "Overrun AR", 1, 0, 1, 19},
+    {0xC0003FE4u, "Claymore Mine", 3, 0, 1, 19},
+    {0xC00040F4u, "Red Signal Flare", 3, 0, 1, 19},
     {0xC0004784u, "V85 Circuit Breaker", 1, 0, 1, 19},
     {0xC00047A4u, "V11 Punch", 1, 0, 1, 19},
     {0xC0004824u, "V22 Volt Thrower", 1, 0, 1, 19},
+    {0xC0004A8Cu, "UESC Drone Salvage", 1, 2, 0, 19},
     {0xC0004B44u, "Spore Sample", 3, 0, 1, 19},
     {0xC0004C84u, "Retaliator LMG", 1, 0, 1, 19},
     {0xC0005014u, "Tick Embryo", 4, 0, 0, 19},
@@ -58,24 +65,36 @@ inline constexpr Row rows[] = {
     {0xC0007544u, "Core Storage", 4, 0, 0, 9},
     {0xC00075A4u, "Fire Equipment Cabinet", 4, 0, 0, 9},
     {0xC00075D4u, "Folio", 2, 3, 0, 9},
+    {0xC000760Cu, "Folio", 2, 3, 0, 9},
     {0xC0007634u, "Bioprinter", 4, 0, 0, 9},
     {0xC0007664u, "Medical Cabinet", 4, 0, 0, 9},
     {0xC00076A4u, "Munitions Crate", 0, 1, 0, 9},
     {0xC00076B4u, "Arms Cabinet", 1, 2, 0, 9},
     {0xC0007714u, "Tool Cart", 3, 1, 0, 9},
     {0xC0007754u, "Coffer", 2, 3, 0, 9},
+    {0xC00077DCu, "High-End Strongbox", 2, 4, 0, 9},
     {0xC0007834u, "Arms Locker", 1, 2, 0, 9},
     {0xC0007844u, "Strongbox", 2, 3, 0, 9},
+    {0xC000786Cu, "Foot Locker", 3, 1, 0, 9},
     {0xC0007AC4u, "Pinnacle Strongbox", 2, 5, 0, 9},
+    {0xC0007ECCu, "UESC-FB Strongbox", 2, 3, 0, 9},
+    {0xC0007F3Cu, "UESC-FB Strongbox", 2, 3, 0, 19},
     {0xC0008264u, "Trunk", 3, 1, 0, 9},
     {0xC00082C4u, "Coffer", 2, 3, 0, 9},
+    {0xC0008334u, "Cache Duffel", 2, 3, 0, 9},
     {0xC000837Cu, "UESC Supply Crate", 3, 1, 0, 9},
     {0xC000839Cu, "UESC Supply Crate", 3, 1, 0, 9},
+    {0xC0008434u, "Cache Case", 2, 3, 0, 9},
+    {0xC0008674u, "Lockbox", 2, 3, 0, 9},
+    {0xC00086A4u, "Lockbox", 2, 3, 0, 9},
     {0xC00086E4u, "Folio", 2, 3, 0, 9},
     {0xC0008EF4u, "Wall Safe", 2, 3, 0, 9},
+    {0xC0008FDCu, "Trunk", 3, 1, 0, 9},
     {0xC0009CB4u, "Extraction Machine", 4, 0, 0, 9},
     {0xC000ACE4u, "DCON", 4, 0, 0, 9},
+    {0xC000DF6Cu, "UESC Crate", 3, 1, 0, 9},
     {0xC000DFCCu, "UESC Drone Salvage", 1, 2, 0, 13},
+    {0xC000DFFCu, "UESC Crate", 3, 1, 0, 9},
     {0xC001453Cu, "UESC Gear", 1, 2, 0, 13},
 };
 
@@ -97,9 +116,9 @@ struct Hint {
     std::uint8_t category;
 };
 inline constexpr Hint hints[] = {
-    {0xC0002D84u, 2},
     {0xC0002E04u, 3},
     {0xC0002E54u, 2},
+    {0xC0003094u, 1},
     {0xC0003194u, 3},
     {0xC00031C4u, 3},
     {0xC00032D4u, 1},
@@ -107,9 +126,14 @@ inline constexpr Hint hints[] = {
     {0xC0003944u, 0},
     {0xC0003BBCu, 1},
     {0xC0003F44u, 3},
+    {0xC0004044u, 3},
+    {0xC0004054u, 3},
+    {0xC000408Cu, 3},
     {0xC0004094u, 3},
     {0xC00040C4u, 3},
+    {0xC0004744u, 1},
     {0xC0004764u, 1},
+    {0xC0008544u, 2},
 };
 
 inline const Hint *hint(std::uint32_t key) {
