@@ -1722,3 +1722,14 @@ both for containers and for the "Panacea"-type items; `+0xA8` can stay as fallba
   across game restarts unverified (same-session check passed: 0xC0007844 Strongbox / 0xC00075D4
   Folio matched in two matches).
 
+## 2026-12-23 (9) - offline: type-key category hints for ambiguous item keys
+
+- `ref_loot_type_keys.hpp` gained `hints[]` (key -> category only) for item keys shared by several
+  names, listed only where every observed name agreed on the category: 0xC0003194/3,
+  0xC00032D4/1, 0xC0003604/1, 0xC0003944/0, 0xC0003BBC/1, 0xC0004094/3, 0xC00040C4/3.
+  publish uses `hint` when the key has no unique name (category set, name keeps the old path).
+- Build stuck note: the first background build's cl.exe hung with an orphaned MSBuild/cmake
+  (killed + reran with output redirected to a log); incremental builds work fine.
+- Tests: 19/19 ctest pass (skeleton_tests incl. test_type_key_lane + hint check); exe copied to
+  GojiWare-LATEST.
+
